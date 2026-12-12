@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The WordPress import guide links to the Justflows Export plugin.** [Justflows Export plugin](docs/IMPORT-WORDPRESS.md#justflows-export-plugin) now points to the plugin's latest release, to download `justflows-export.zip`, and to its source. ([#392](https://github.com/JustFlows/justflows-ce/issues/392))
+
 ## [1.4.0]
 
 ### Added

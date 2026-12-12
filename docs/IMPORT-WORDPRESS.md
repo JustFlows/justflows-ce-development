@@ -262,8 +262,12 @@ front page and posts page, the site logo and icon, and the theme's own images.
 It packs all of that, the normal export file and, optionally, the uploads
 folder into one `.zip` that the importer reads.
 
-Install the plugin's `justflows-export.zip` in WordPress under **Plugins → Add
-New → Upload Plugin**. It needs WordPress 6.2 or later, PHP 7.4 or later and
+Download `justflows-export.zip` from the
+[latest release](https://github.com/JustFlows/justflows-wordpress/releases/latest)
+of the plugin and install it in WordPress under **Plugins → Add New → Upload
+Plugin**. The source is at
+[JustFlows/justflows-wordpress](https://github.com/JustFlows/justflows-wordpress).
+It needs WordPress 6.2 or later, PHP 7.4 or later and
 the PHP `zip` extension. The plugin is maintained apart from Justflows itself,
 under GPL-2.0-or-later like WordPress.
 
