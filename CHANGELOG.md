@@ -7,6 +7,11 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The repository root can no longer be published to npm by accident.** The root `package.json` is now `"private": true`, so a stray `npm publish` from the repository root is refused instead of publishing the whole monorepo under the `justflows` name. The npm package itself will be built from the production release. ([#382](https://github.com/JustFlows/justflows-ce/issues/382))
+- **The WordPress import guide links to the Justflows Export plugin.** [Justflows Export plugin](docs/IMPORT-WORDPRESS.md#justflows-export-plugin) now points to the plugin's latest release, to download `justflows-export.zip`, and to its source. ([#392](https://github.com/JustFlows/justflows-ce/issues/392))
+
 ## [1.4.0]
 
 ### Added
