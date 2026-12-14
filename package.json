@@ -1,7 +1,7 @@
 {
   "name": "justflows",
   "version": "1.4.0",
-  "private": false,
+  "private": true,
   "description": "The open-source platform for building the web",
   "license": "MIT",
   "homepage": "https://github.com/JustFlows/justflows-ce#readme",
