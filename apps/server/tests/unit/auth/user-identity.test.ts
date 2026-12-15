@@ -5,17 +5,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 interface Row { id: string; site_id: string; email: string; username: string; display_name: string; role: string }
 
 const rows: Row[] = [];
+/** Every lookup the code ran, to check what reaches the database. */
+const queries: Array<{ sql: string; params: string[] }> = [];
 const state = vi.hoisted(() => ({ raceOnUpdate: "" }));
 const clearUserResets = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock("../../../src/lib/database/db.js", () => ({
   getDb: async () => ({
     query: async (sql: string, params: string[]) => {
-      if (/WHERE site_id = \? AND email = \? AND id <> \?/.test(sql)) {
-        return rows.filter((row) => row.site_id === params[0] && row.email === params[1] && row.id !== params[2]);
+      queries.push({ sql, params });
+      const skip = (row: Row) => !/ AND id <> \?/.test(sql) || row.id !== params[2];
+      if (/WHERE site_id = \? AND email = \?/.test(sql)) {
+        return rows.filter((row) => row.site_id === params[0] && row.email === params[1] && skip(row));
       }
-      if (/WHERE site_id = \? AND LOWER\(username\) = \? AND id <> \?/.test(sql)) {
-        return rows.filter((row) => row.site_id === params[0] && row.username.toLowerCase() === params[1] && row.id !== params[2]);
+      if (/WHERE site_id = \? AND LOWER\(username\) = \?/.test(sql)) {
+        return rows.filter((row) => row.site_id === params[0] && row.username.toLowerCase() === params[1] && skip(row));
       }
       if (/WHERE id = \? AND site_id = \?/.test(sql)) return rows.filter((row) => row.id === params[0] && row.site_id === params[1]);
       return [];
@@ -39,11 +43,19 @@ const member = (): Row => ({ id: "user-1", site_id: "site-1", email: "old@exampl
 
 beforeEach(() => {
   rows.length = 0;
+  queries.length = 0;
   state.raceOnUpdate = "";
   clearUserResets.mockClear();
 });
 
 describe("changeUserIdentity", () => {
+  it("changes nothing and reads nothing when neither email nor username is given", async () => {
+    rows.push(member());
+    expect(await changeUserIdentity("site-1", "user-1", {})).toMatchObject({ ok: true, emailChanged: false, usernameChanged: false });
+    expect(queries).toEqual([]);
+    expect(rows[0]).toMatchObject({ email: "old@example.com", username: "sam" });
+  });
+
   it("changes any account's email, normalised, and drops reset links sent to the old address", async () => {
     rows.push(member());
     expect(await changeUserIdentity("site-1", "user-1", { email: " New@Example.com " })).toEqual({
@@ -118,6 +130,20 @@ describe("findIdentityConflict", () => {
     expect(await findIdentityConflict("site-1", { username: "SAM" })).toMatchObject({ status: 409, field: "username" });
     expect(await findIdentityConflict("site-1", { email: "old@example.com", username: "sam" }, "user-1")).toBeNull();
     expect(await findIdentityConflict("site-1", { email: "new@example.com", username: "new" })).toBeNull();
+  });
+
+  it("never compares ids with an empty string, which PostgreSQL rejects for its UUID ids", async () => {
+    await findIdentityConflict("site-1", { email: "new@example.com", username: "new" });
+    expect(queries).toHaveLength(2);
+    for (const { sql, params } of queries) {
+      expect(sql).not.toContain("id <> ?");
+      expect(params).not.toContain("");
+    }
+
+    queries.length = 0;
+    await findIdentityConflict("site-1", { email: "new@example.com" }, "user-1");
+    expect(queries[0]).toMatchObject({ params: ["site-1", "new@example.com", "user-1"] });
+    expect(queries[0]!.sql).toContain("id <> ?");
   });
 });
 

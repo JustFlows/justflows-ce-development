@@ -543,6 +543,11 @@ export async function updateUser(
   const storedRole = role ?? (roleId && assignable.has(roleId) ? roleId : undefined);
 
   const targetRole = target.role;
+  /**
+   * What the actor may hand out, worked out before looking at what the
+   * request changes, so no field in the body decides whether it is checked.
+   */
+  const authority = await delegationAuthority(actor, db);
   if (storedRole || accessChanged) {
     if (
       storedRole &&
@@ -555,7 +560,6 @@ export async function updateUser(
   }
 
   if (storedRole || accessChanged) {
-    const authority = await delegationAuthority(actor, db);
     if (!authority.unrestricted) {
       // Administrators are only managed by administrators.
       if (targetRole === "administrator") {
@@ -606,28 +610,24 @@ export async function updateUser(
   }
 
   const identityChanged = patch.email !== undefined || patch.username !== undefined;
-  if (identityChanged) {
-    /**
-     * Whoever controls an administrator's email can reset its password, so
-     * only an administrator changes it, as with an administrator's role.
-     */
-    if (
-      patch.email !== undefined &&
-      target.role === "administrator" &&
-      targetUserId !== actor.userId &&
-      !(await delegationAuthority(actor, db)).unrestricted
-    ) {
-      return { status: 403, body: { error: "Only an administrator can change another administrator" } };
-    }
-    const { changeUserIdentity } = await import("./user-identity.js");
-    const changed = await changeUserIdentity(actor.siteId, targetUserId, {
-      ...(patch.email !== undefined ? { email: patch.email } : {}),
-      ...(patch.username !== undefined ? { username: patch.username } : {}),
-    });
-    if (!changed.ok) return { status: changed.status, body: { error: changed.error, ...(changed.field ? { field: changed.field } : {}) } };
-    if (changed.usernameChanged) audit(actor, "user.username_changed", targetUserId, "username changed by staff");
-    if (changed.emailChanged) await afterEmailChange(actor, targetUserId, changed.before);
+  /**
+   * Whoever controls an administrator's email can reset its password, so
+   * only an administrator changes another administrator's email, as with
+   * their role.
+   */
+  const guardsAdministrator = target.role === "administrator" && targetUserId !== actor.userId && !authority.unrestricted;
+  if (guardsAdministrator && patch.email !== undefined) {
+    return { status: 403, body: { error: "Only an administrator can change another administrator" } };
   }
+  /** Runs for every update; with no email or username in the body it changes nothing. */
+  const { changeUserIdentity } = await import("./user-identity.js");
+  const changed = await changeUserIdentity(actor.siteId, targetUserId, {
+    ...(patch.email !== undefined ? { email: patch.email } : {}),
+    ...(patch.username !== undefined ? { username: patch.username } : {}),
+  });
+  if (!changed.ok) return { status: changed.status, body: { error: changed.error, ...(changed.field ? { field: changed.field } : {}) } };
+  if (changed.usernameChanged) audit(actor, "user.username_changed", targetUserId, "username changed by staff");
+  if (changed.emailChanged) await afterEmailChange(actor, targetUserId, changed.before);
 
   if (fields.length === 0 && !accessChanged && !identityChanged) {
     return { status: 400, body: { error: "No fields to update" } };

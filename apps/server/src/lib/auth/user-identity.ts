@@ -39,17 +39,23 @@ export async function findIdentityConflict(
   exceptUserId = "",
 ): Promise<IdentityConflict | null> {
   const db = await getDb();
+  /**
+   * Only compare ids when there is one to skip: on PostgreSQL `id` is a UUID,
+   * and `id <> ''` fails there instead of matching every row.
+   */
+  const except = exceptUserId ? " AND id <> ?" : "";
+  const exceptParams = exceptUserId ? [exceptUserId] : [];
   if (values.email !== undefined) {
     const taken = await db.query<{ id: string }>(
-      "SELECT id FROM users WHERE site_id = ? AND email = ? AND id <> ? LIMIT 1",
-      [siteId, values.email.toLowerCase(), exceptUserId],
+      `SELECT id FROM users WHERE site_id = ? AND email = ?${except} LIMIT 1`,
+      [siteId, values.email.toLowerCase(), ...exceptParams],
     );
     if (taken[0]) return { status: 409, error: EMAIL_TAKEN, field: "email" };
   }
   if (values.username !== undefined) {
     const taken = await db.query<{ id: string }>(
-      "SELECT id FROM users WHERE site_id = ? AND LOWER(username) = ? AND id <> ? LIMIT 1",
-      [siteId, values.username.toLowerCase(), exceptUserId],
+      `SELECT id FROM users WHERE site_id = ? AND LOWER(username) = ?${except} LIMIT 1`,
+      [siteId, values.username.toLowerCase(), ...exceptParams],
     );
     if (taken[0]) return { status: 409, error: USERNAME_TAKEN, field: "username" };
   }
@@ -88,6 +94,10 @@ export async function changeUserIdentity(
   userId: string,
   input: { email?: string; username?: string },
 ): Promise<IdentityResult> {
+  /** Nothing asked for: no lookup, nothing changed. */
+  if (input.email === undefined && input.username === undefined) {
+    return { ok: true, before: { email: "", username: "", role: "", displayName: "" }, emailChanged: false, usernameChanged: false };
+  }
   let email: string | undefined;
   let username: string | undefined;
   if (input.email !== undefined) {

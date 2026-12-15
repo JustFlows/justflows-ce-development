@@ -78,11 +78,12 @@ const fakeDb = {
       const [siteId] = params;
       return users.filter((u) => u.site_id === siteId) as unknown as T[];
     }
-    if (/FROM users WHERE site_id = \? AND LOWER\(username\) = \? AND id <> \?/i.test(sql)) {
+    /** The id to skip is only sent when there is one (see findIdentityConflict). */
+    if (/FROM users WHERE site_id = \? AND LOWER\(username\) = \?(?: AND id <> \?)? LIMIT/i.test(sql)) {
       const [siteId, username, except] = params;
       return users.filter((u) => u.site_id === siteId && u.username.toLowerCase() === username && u.id !== except) as unknown as T[];
     }
-    if (/FROM users WHERE site_id = \? AND email = \? AND id <> \?/i.test(sql)) {
+    if (/SELECT id FROM users WHERE site_id = \? AND email = \?(?: AND id <> \?)? LIMIT/i.test(sql)) {
       const [siteId, email, except] = params;
       return users.filter((u) => u.site_id === siteId && u.email === email && u.id !== except) as unknown as T[];
     }
