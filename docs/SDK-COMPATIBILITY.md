@@ -18,6 +18,7 @@ version, separate from the Justflows version. See
 
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
+| 1.11.0 | 0.3.1        | next release (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
 | 1.9.0  | —            | 1.3.0 (mail thread headers)                                        |
 | 1.8.0  | —            | 1.3.0 (design per email send)                                      |
@@ -147,6 +148,42 @@ See [Plugins](PLUGINS.md#sidebar-badges).
 optional (`DashboardPanelSchema`, `AdminActionSchema`, and the
 `PluginDashboardPanel` and `PluginAdminAction` types are exported). Hosts that
 do not know them ignore them. See [Plugins](PLUGINS.md#home-cards).
+
+### SDK 1.11.0 — guest accounts
+
+Additive and optional. `ctx.users.ensureGuest({ email, name }, actor)` returns
+the site account for that email, or makes a guest account (role `guest`, no
+password, no access) for someone who booked, bought, or asked for help without
+signing up (`PluginGuestInput`, `PluginGuestResult`). It needs the new manifest
+permission `users:guests`, or `users:manage`. Older hosts do not have it, so
+call it as `ctx.users.ensureGuest?.(…)`; older hosts also refuse a manifest
+that lists `users:guests`, so declare it only together with an engines range
+that needs a host with SDK 1.11.0. See [Permissions](PERMISSIONS.md).
+
+Also additive: `ctx.users.updateAccount(target, { displayName, email, username }, actor)`
+changes an account for a staff member, from a plugin screen that shows the
+account (a CRM contact, say), under the same rules as **Users**: the host reads
+the actor from the database and requires that they hold `users:manage` on the
+site, only an administrator changes another administrator's email, and an
+email or username another account uses is refused with `409` and `field`
+(`PluginAccountFields`, `PluginUpdateAccountResult`). It needs the
+`users:manage` manifest permission. Call it as `ctx.users.updateAccount?.(…)`.
+
+Also additive: `email.received` (and `ctx.mail.importInbound` messages) carry
+`automated: true` when a machine sent the message: an out-of-office reply, a
+bounce, a mailing list, newsletter or notification. Older hosts leave it out,
+so treat a missing value as mail from a person.
+
+Also additive: numbered pages. `ctx.databases.count(table, where, { range,
+contains })` returns how many rows match; `find` takes `offset` (with
+`orderBy`, at most 100,000) and `contains` (every word of `text` in one of up
+to 8 text `columns`, ignoring case), and `find` and `count` take `in` (up to
+4 columns, each matching any of up to 500 values; an empty list matches
+nothing). Older hosts have no `count` and ignore `offset`, `contains` and
+`in`, so call `ctx.databases.count?.(…)` and keep a cursor
+list for them. `@justflows/admin-bridge` 0.3.1 adds `pagination()` and
+`pageItems()`, the admin's numbered-pages control. See
+[Plugins](PLUGINS.md#numbered-pages-totals-and-search-sdk-1110).
 
 ### SDK 1.10.0 — mailbox status and import
 

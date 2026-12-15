@@ -10,8 +10,9 @@ import { finding, matches, permissions, scannedCodeFiles } from "./util.js";
  * Mirrors the checks in the plugin loader and runtime.
  */
 export const API_PERMISSIONS: ReadonlyArray<{ pattern: RegExp; permission: string; alternatives?: string[]; api: string }> = [
-  { pattern: /\.users\.(create|addRole|removeRole|sendPasswordSetup|delete|updateProfile|get)\s*\(/g, permission: "users:manage", api: "ctx.users (manage)" },
+  { pattern: /\.users\.(create|addRole|removeRole|sendPasswordSetup|delete|updateProfile|updateAccount|get)\s*\(/g, permission: "users:manage", api: "ctx.users (manage)" },
   { pattern: /\.users\.(find|search)\s*\(/g, permission: "users:read", alternatives: ["users:manage"], api: "ctx.users.find/search" },
+  { pattern: /\.users\.ensureGuest\s*\??\.?\(/g, permission: "users:guests", alternatives: ["users:manage"], api: "ctx.users.ensureGuest" },
   { pattern: /\.content\.(ensureType|ensurePage)\s*\(/g, permission: "content:create", api: "ctx.content.ensureType/ensurePage" },
   { pattern: /\.content\.(deleteType|deletePages|deleteCreatedBy)\s*\(/g, permission: "content:delete", api: "ctx.content (delete)" },
   { pattern: /\.content\.(listPublished|getPublished|listTypes)\s*\??\.?\(/g, permission: "content:read", api: "ctx.content (read)" },

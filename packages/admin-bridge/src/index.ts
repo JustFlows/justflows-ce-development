@@ -136,11 +136,18 @@ export interface AdminBridge {
   destroy(): void;
 }
 
+/**
+ * The page's content height. The document element's `scrollHeight` is never
+ * smaller than the frame itself, so a page that gets shorter (a long list, then
+ * a short tab) would keep its old height and show empty space below. Its box
+ * height and the body's `scrollHeight` follow the content both ways, margins
+ * and overflowing popovers included.
+ */
 function currentHeight(element: Element): number {
   const rect = element.getBoundingClientRect();
   return Math.max(
     Math.ceil(rect.height),
-    element.scrollHeight,
+    element === document.documentElement ? 0 : element.scrollHeight,
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- runtime guard: `document.body` is null while a script in <head> runs
     document.body ? document.body.scrollHeight : 0,
   );
@@ -311,4 +318,4 @@ export {
 } from "./design.js";
 
 export { ADMIN_ICONS, icon, iconMarkup, isAdminIconName, lineIconFor, type AdminIconName } from "./icons.js";
-export { applyAdminStyles, asCards, button, card, field, pill, table, toast, type ButtonVariant } from "./primitives.js";
+export { applyAdminStyles, asCards, button, card, field, pageItems, pagination, pill, table, toast, type ButtonVariant, type PaginationLabels } from "./primitives.js";

@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RedirectsPage from "../../../../src/pages/admin/settings/RedirectsPage";
-vi.mock("../../../../src/i18n/I18nProvider", () => ({ useT: () => ({ t: (key: string) => key }) }));
+vi.mock("../../../../src/i18n/I18nProvider", () => ({ useT: () => ({ t: (key: string) => key, locale: "en" }) }));
 const input = {
   id: "bd922cab-6845-4035-bbdb-4fabbe06f87a",
   source: "/old",
@@ -50,7 +50,7 @@ describe("RedirectsPage", () => {
     await user.type(screen.getByLabelText("redirects.target"), "/replacement");
     await user.selectOptions(screen.getByLabelText("redirects.status"), "308");
     await user.click(screen.getByRole("button", { name: "redirects.save" }));
-    await screen.findByRole("status");
+    await screen.findByText("redirects.saved");
     const call = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(call[0]).toBe("/api/redirects");
     expect(JSON.parse(String(call[1]?.body))).toEqual({
@@ -85,7 +85,7 @@ describe("RedirectsPage", () => {
   it("disables an existing rule", async () => {
     render(<RedirectsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "redirects.disable" }));
-    await screen.findByRole("status");
+    await screen.findByText("redirects.saved");
     const call = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === "PUT")!;
     expect(call[0]).toBe(`/api/redirects/${input.id}`);
     expect(JSON.parse(String(call[1]?.body)).enabled).toBe(false);
@@ -135,5 +135,32 @@ describe("RedirectsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Offline");
     await userEvent.click(screen.getByRole("button", { name: "redirects.retry" }));
     await screen.findByLabelText("redirects.source");
+  });
+  it("pages the rules and the 404 log with numbered pages", async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+      const params = new URL(String(url), "http://x").searchParams;
+      const page = Number(params.get("page") ?? 1);
+      return new Response(
+        JSON.stringify(
+          String(url).includes("not-found")
+            ? { entries: [{ ...entries[0], path: `/missing-${page}` }], total: 120, page, pageSize: 50 }
+            : { ...config, rules: [{ ...input, source: `/old-${page}` }], total: 75, page, pageSize: 50 },
+        ),
+      );
+    });
+    const user = userEvent.setup();
+    render(<RedirectsPage />);
+    await screen.findByText("/old-1");
+    const calls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(calls).toContain("/api/redirects?page=1&pageSize=50");
+    expect(calls).toContain("/api/redirects/not-found?page=1&pageSize=50");
+    const log = screen.getByRole("navigation", { name: "redirects.notFound" });
+    await user.click(within(log).getByRole("button", { name: /pagination.next/ }));
+    await screen.findByText("/missing-2");
+    expect(vi.mocked(fetch).mock.calls.at(-2)![0]).toBe("/api/redirects?page=1&pageSize=50");
+    const rules = screen.getByRole("navigation", { name: "redirects.rules" });
+    await user.click(within(rules).getByRole("button", { name: /pagination.next/ }));
+    await screen.findByText("/old-2");
+    expect(screen.getByText("/missing-2")).toBeInTheDocument();
   });
 });

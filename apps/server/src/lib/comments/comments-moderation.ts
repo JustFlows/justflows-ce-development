@@ -52,37 +52,42 @@ export interface ListCommentsQuery {
   status?: string;
   limit?: number;
   page?: number;
+  /**
+   * Move a page past the end back to the last page (the admin list). API
+   * callers that walk pages until one comes back empty leave this off.
+   */
+  clampPage?: boolean;
 }
 
 export async function listComments(
   siteId: string,
   query: ListCommentsQuery,
-): Promise<{ comments: Record<string, unknown>[]; total: number; page: number; limit: number }> {
+): Promise<{ comments: Record<string, unknown>[]; total: number; page: number; limit: number; pageSize: number }> {
   const status = COMMENT_STATUSES.has(query.status ?? "") ? (query.status as string) : "pending";
   const limit = Math.min(Math.max(Number(query.limit ?? 30) || 30, 1), 100);
-  const page = Math.min(Math.max(Number(query.page ?? 1) || 1, 1), 100_000);
-  const offset = (page - 1) * limit;
+  const requested = Math.min(Math.max(Number(query.page ?? 1) || 1, 1), 100_000);
 
   const db = await getDb();
-  const [rows, countRows] = await Promise.all([
-    db.query<Record<string, unknown>>(
-      `SELECT c.id, c.parent_id, c.content_id, c.author_name, c.author_email, c.author_url,
-              c.body, c.status, c.created_at, c.edited_at,
-              c.spam_score, c.spam_reasons, c.held_reason, c.ip_address,
-              co.title AS content_title, co.slug AS content_slug
-         FROM comments c
-         LEFT JOIN content co ON c.content_id = co.id
-        WHERE c.site_id = ? AND c.status = ?
-        ORDER BY c.created_at DESC
-        LIMIT ? OFFSET ?`,
-      [siteId, status, limit, offset],
-    ),
-    db.query<{ total: number }>(
-      "SELECT COUNT(*) AS total FROM comments WHERE site_id = ? AND status = ?",
-      [siteId, status],
-    ),
-  ]);
-  return { comments: rows, total: Number(countRows[0]?.total ?? 0), page, limit };
+  const countRows = await db.query<{ total: number }>(
+    "SELECT COUNT(*) AS total FROM comments WHERE site_id = ? AND status = ?",
+    [siteId, status],
+  );
+  const total = Number(countRows[0]?.total ?? 0);
+  const page = query.clampPage ? Math.min(requested, Math.max(1, Math.ceil(total / limit))) : requested;
+  const offset = (page - 1) * limit;
+  const rows = await db.query<Record<string, unknown>>(
+    `SELECT c.id, c.parent_id, c.content_id, c.author_name, c.author_email, c.author_url,
+            c.body, c.status, c.created_at, c.edited_at,
+            c.spam_score, c.spam_reasons, c.held_reason, c.ip_address,
+            co.title AS content_title, co.slug AS content_slug
+       FROM comments c
+       LEFT JOIN content co ON c.content_id = co.id
+      WHERE c.site_id = ? AND c.status = ?
+      ORDER BY c.created_at DESC, c.id DESC
+      LIMIT ? OFFSET ?`,
+    [siteId, status, limit, offset],
+  );
+  return { comments: rows, total, page, limit, pageSize: limit };
 }
 
 const STATUS_MAP = {

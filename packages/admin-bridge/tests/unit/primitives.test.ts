@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ADMIN_ICONS, applyAdminStyles, asCards, button, card, field, icon, iconMarkup, lineIconFor, pill, table, toast } from "../../src/index.js";
+import { ADMIN_ICONS, applyAdminStyles, asCards, button, card, field, icon, iconMarkup, lineIconFor, pageItems, pagination, pill, table, toast } from "../../src/index.js";
 
 afterEach(() => {
   document.head.innerHTML = "";
@@ -90,5 +90,58 @@ describe("primitives", () => {
     expect(toast("Failed.", { tone: "error" }).getAttribute("role")).toBe("alert");
     vi.advanceTimersByTime(4000);
     expect(document.body.contains(message)).toBe(false);
+  });
+});
+
+describe("pagination", () => {
+  it("numbers the first, last and nearby pages, with gaps", () => {
+    expect(pageItems(1, 1)).toEqual([1]);
+    expect(pageItems(1, 3)).toEqual([1, 2, 3]);
+    expect(pageItems(1, 10)).toEqual([1, 2, null, 10]);
+    expect(pageItems(6, 20)).toEqual([1, null, 5, 6, 7, null, 20]);
+    expect(pageItems(3, 20)).toEqual([1, 2, 3, 4, null, 20]);
+    expect(pageItems(99, 7)).toEqual([1, null, 6, 7]);
+  });
+
+  it("shows the total and the pages, and asks for the page chosen", () => {
+    const onPage = vi.fn();
+    const nav = pagination({ page: 2, pageSize: 50, total: 1234, onPage, locale: "en" });
+    expect(nav.getAttribute("aria-label")).toBe("Pages");
+    expect(nav.querySelector(".jf-pagination__total")?.textContent).toBe("51–100 of 1,234");
+    const numbers = [...nav.querySelectorAll(".jf-pagination__page")].map((node) => node.textContent);
+    expect(numbers).toEqual(["1", "2", "3", "25"]);
+    expect(nav.querySelector("[aria-current='page']")?.textContent).toBe("2");
+    expect(nav.querySelector(".jf-pagination__gap")?.textContent).toBe("…");
+    (nav.querySelectorAll<HTMLButtonElement>(".jf-pagination__page")[3])!.click();
+    expect(onPage).toHaveBeenLastCalledWith(25);
+    const [previous, next] = nav.querySelectorAll<HTMLButtonElement>(".jf-pagination__step");
+    previous!.click();
+    expect(onPage).toHaveBeenLastCalledWith(1);
+    next!.click();
+    expect(onPage).toHaveBeenLastCalledWith(3);
+  });
+
+  it("speaks the admin's language, hides for an empty list and shows only the total for one page", () => {
+    const nav = pagination({ page: 1, pageSize: 50, total: 120, onPage: () => undefined, locale: "nl", labels: { label: "Pagina's", previous: "Vorige", next: "Volgende", range: "{from}–{to} van {total}", page: "Pagina {page}" } });
+    expect(nav.querySelector(".jf-pagination__total")?.textContent).toBe("1–50 van 120");
+    expect(nav.querySelector(".jf-pagination__step")?.textContent).toContain("Vorige");
+    expect((nav.querySelector(".jf-pagination__step") as HTMLButtonElement).disabled).toBe(true);
+    expect(nav.querySelector(".jf-pagination__page")?.getAttribute("aria-label")).toBe("Pagina 1");
+    expect(pagination({ page: 1, pageSize: 50, total: 0, onPage: () => undefined }).hidden).toBe(true);
+    const one = pagination({ page: 1, pageSize: 50, total: 12, onPage: () => undefined, locale: "en" });
+    expect(one.textContent).toBe("1–12 of 12");
+    expect(one.querySelector("button")).toBeNull();
+  });
+
+  it("loads its own styles once when the app keeps its own stylesheet", () => {
+    pagination({ page: 1, pageSize: 10, total: 30, onPage: () => undefined });
+    pagination({ page: 1, pageSize: 10, total: 30, onPage: () => undefined });
+    expect(document.querySelectorAll("#jf-admin-bridge-pagination")).toHaveLength(1);
+    expect(document.getElementById("jf-admin-bridge-pagination")?.textContent).toContain(".jf-pagination__page");
+  });
+
+  it("blocks other pages while one loads", () => {
+    const nav = pagination({ page: 2, pageSize: 10, total: 30, onPage: () => undefined, disabled: true });
+    expect([...nav.querySelectorAll<HTMLButtonElement>("button")].filter((node) => !node.disabled).map((node) => node.textContent)).toEqual(["2"]);
   });
 });

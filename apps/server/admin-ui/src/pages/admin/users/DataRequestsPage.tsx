@@ -2,6 +2,10 @@ import { FormEvent, useEffect, useState } from "react";
 import { useSession } from "@components/SessionProvider";
 import { useT } from "../../../i18n/I18nProvider";
 import PersonalDataPanel from "./PersonalDataPanel";
+import { Pagination } from "@components/ui/Pagination";
+
+/** Requests per page in either list. */
+const PAGE_SIZE = 25;
 
 type Request = {
   id: string;
@@ -32,16 +36,27 @@ function RemovalRequests() {
   const { t } = useT();
   const [scope, setScope] = useState<"open" | "handled">("open");
   const [requests, setRequests] = useState<Request[] | null>(null);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [declining, setDeclining] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
-  async function load(next = scope) {
-    const result = await send<{ requests: Request[] }>(`/api/privacy-requests/requests?scope=${next}`, "GET");
+  /** Loads one page of `next`; after a complete or decline the current page loads again (the server clamps past the end). */
+  async function load(next = scope, target = page) {
+    setLoading(true);
+    const result = await send<{ requests: Request[]; total?: number; page?: number }>(
+      `/api/privacy-requests/requests?scope=${next}&page=${target}&pageSize=${PAGE_SIZE}`,
+      "GET",
+    );
+    setLoading(false);
     setRequests(result.ok ? result.data.requests : []);
+    setTotal(result.ok ? result.data.total ?? result.data.requests.length : 0);
+    setPage(result.ok ? result.data.page ?? target : 1);
   }
-  useEffect(() => { void load(scope); }, [scope]);
+  useEffect(() => { void load(scope, 1); }, [scope]);
 
   const who = (request: Request) => request.displayName ?? (request.email || t("privacy.deletedAccount"));
   const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : "");
@@ -118,6 +133,14 @@ function RemovalRequests() {
             )}
           </div>
         ))}
+        <Pagination
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={total}
+          onPage={(next) => { setDeclining(null); void load(scope, next); }}
+          label={scope === "open" ? t("privacy.openTitle") : t("privacy.handledTitle")}
+          disabled={loading || busy !== null}
+        />
       </div>
     </div>
   );

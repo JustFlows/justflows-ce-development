@@ -58,6 +58,7 @@ describe("EditUserPage as an administrator", () => {
 
     expect(await screen.findByDisplayValue("Member One")).toBeInTheDocument();
     expect(screen.getByDisplayValue("member@example.com")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("member")).toBeInTheDocument();
     expect(screen.getByLabelText("Role")).toHaveValue("subscriber");
   });
 
@@ -225,5 +226,100 @@ describe("EditUserPage detail sections", () => {
     expect(screen.getByText("content:read")).toBeInTheDocument();
     expect(screen.getByText("auth.login")).toBeInTheDocument();
     expect(screen.getByText("127.0.0.1")).toBeInTheDocument();
+  });
+});
+
+describe("EditUserPage email and username", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function mockUser(user: Record<string, unknown>, calls: unknown[], role = "administrator", reply?: () => Promise<Response>): void {
+    mockFetch(role, (input, init) => {
+      if (init?.method === "PATCH") {
+        calls.push(JSON.parse(String(init.body)));
+        return reply ? reply() : jsonResponse({ ok: true });
+      }
+      if (String(input) === "/api/users/member-1") return jsonResponse({ user });
+      return undefined;
+    });
+  }
+
+  it("lets staff change a member's email and username and sends only what changed", async () => {
+    const calls: unknown[] = [];
+    mockUser(USER, calls);
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    const email = screen.getByLabelText("Email address");
+    const username = screen.getByLabelText("Username");
+    expect(email).toBeEnabled();
+    expect(username).toBeEnabled();
+    expect(screen.getByText(/signed out everywhere/)).toBeInTheDocument();
+    await user.clear(email);
+    await user.type(email, "New@Example.com");
+    await user.clear(username);
+    await user.type(username, "@member.two");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(calls).toEqual([{ displayName: "Member One", email: "new@example.com", username: "member.two" }]));
+  });
+
+  it("leaves email and username out when they did not change", async () => {
+    const calls: unknown[] = [];
+    mockUser(USER, calls);
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(calls).toEqual([{ displayName: "Member One" }]));
+  });
+
+  it("shows the server's answer when the value is taken", async () => {
+    mockUser(USER, [], "administrator", () => jsonResponse({ error: "Another account on this site already uses that username.", field: "username" }, 409));
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    await user.clear(screen.getByLabelText("Username"));
+    await user.type(screen.getByLabelText("Username"), "taken");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByText("Another account on this site already uses that username.")).toBeInTheDocument();
+  });
+
+  it("explains a guest account and shows its placeholder address as an empty field", async () => {
+    mockUser({ ...USER, role: "guest", email: "0b7c2f8e-1111-4222-8333-444455556666@guest.invalid" }, []);
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    expect(screen.getByLabelText("Email address")).toHaveValue("");
+    expect(screen.getByText(/A guest account/)).toBeInTheDocument();
+  });
+
+  it("keeps another administrator's email read-only for staff who are not administrators", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role: "manager", capabilities: ["users:manage", "users:read"] });
+        return jsonResponse({ user: { ...USER, role: "administrator" } });
+      }),
+    );
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    expect(screen.getByLabelText("Email address")).toBeDisabled();
+    expect(screen.getByLabelText("Username")).toBeEnabled();
+  });
+
+  it("keeps both read-only for staff who cannot manage users", async () => {
+    mockUser(USER, [], "editor");
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    expect(screen.getByLabelText("Email address")).toBeDisabled();
+    expect(screen.getByLabelText("Username")).toBeDisabled();
   });
 });

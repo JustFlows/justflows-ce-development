@@ -18,6 +18,29 @@ function json(body: unknown, status = 200): Promise<Response> {
 const NEWS = "11111111-1111-4111-8111-111111111111";
 const SPRING = "22222222-2222-4222-8222-222222222222";
 
+/** What `GET /api/content?page=` answers: the type, status and term filters run on the server. */
+function contentPage(url: string) {
+  const params = new URL(url, "http://admin.test").searchParams;
+  const type = params.get("type");
+  const status = params.get("status");
+  const term = params.get("term");
+  const narrowed = rows.filter((row) => (!type || row.type === type) && (!term || (term === NEWS && row.id === "a")));
+  const items = narrowed.filter((row) => !status || row.status === status);
+  return {
+    items,
+    total: items.length,
+    page: 1,
+    pageSize: 50,
+    statusCounts: {
+      all: narrowed.length,
+      published: narrowed.filter((row) => row.status === "published").length,
+      draft: narrowed.filter((row) => row.status === "draft").length,
+      scheduled: 0,
+    },
+    nextCursor: null,
+  };
+}
+
 function mockFetch(refuse: string[] = []) {
   const calls: Array<{ method: string; url: string; body?: unknown }> = [];
   vi.stubGlobal(
@@ -26,8 +49,7 @@ function mockFetch(refuse: string[] = []) {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
       calls.push({ method, url, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
-      if (url.startsWith("/api/content?") && url.includes(`term=${NEWS}`)) return json({ items: [rows[0]], nextCursor: null });
-      if (url.startsWith("/api/content?")) return json({ items: rows, nextCursor: null });
+      if (url.startsWith("/api/content?")) return json(contentPage(url));
       if (url === "/api/taxonomies") {
         return json({ taxonomies: [{ slug: "category", name: "Categories", contentTypes: ["post"] }, { slug: "tag", name: "Tags", contentTypes: ["post", "recipe"] }] });
       }
@@ -96,7 +118,7 @@ describe("one content list for every type", () => {
     expect(screen.getByRole("tab", { name: /Draft.*2/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Draft/ }));
     expect(screen.getByTestId("search")).toHaveTextContent("status=draft");
-    expect(screen.queryByRole("link", { name: "Rye is back" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Rye is back" })).toBeNull());
     expect(screen.getByRole("link", { name: "Holiday breads" })).toBeInTheDocument();
   });
 

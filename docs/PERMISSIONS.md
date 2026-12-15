@@ -19,11 +19,14 @@ exposes. Sensitive permissions are called out in Admin:
   `ctx.cache.registerStore` (used only while active on the main site; see
   [Cache](CACHE.md#plugin-cache-stores))
 
+`users:guests` is not sensitive: it lets a plugin add guest accounts with
+`ctx.users.ensureGuest` (see below), which cannot sign in and grant nothing.
+
 The full enum is `PluginPermissionSchema` in `packages/sdk/src/plugin.ts`:
 content/media/users/settings CRUD, `admin:extend`, `jobs:register`,
 `diagnostics:publish`,
 `auth:hook`, `network:outbound`, `mail:send`, `mail:transport`, `mail:templates`,
-`files:private`, `cache:store`.
+`files:private`, `cache:store`, `users:guests`.
 
 `content:create` is required for `ctx.content.ensureType` and `ensurePage`.
 Publishing a page also requires `content:publish`. Deleting a type and its
@@ -208,3 +211,37 @@ role first), or `null`. It needs `users:manage` and is optional on older
 hosts. Call it from a `user.created` or `user.updated` action to react to
 role changes, for example to create your own record for anyone who gains your
 role, including a role ticked under Admin → Settings → People & roles → Users.
+
+`ctx.users.ensureGuest({ email, name }, actor)` returns the site account for
+someone who booked, bought, or asked for help without signing up, so the
+plugin stores a user id instead of its own copy of their name and email. It
+needs `users:guests` (or `users:manage`) and is optional on older hosts.
+
+- With an email, the existing account for that email is returned as it is,
+  whatever its role; its name and roles are never changed. Otherwise a guest
+  account is made and `created` is `true`.
+- A guest has the role `guest`, which grants no capabilities, and no password.
+  It cannot sign in with a password, a passkey, or single sign-on, and it does
+  not count towards the site's user limit.
+- Without an email (a name only), a new guest is made on every call, with a
+  placeholder address on the reserved `guest.invalid` domain that is never
+  mailed. Keep the id it returns.
+- A new guest fires `user.created` and writes the audit event
+  `user.guest_created`, naming the plugin.
+- `ctx.users.delete` (with `users:manage`) also removes an unclaimed guest,
+  for example one made for demo data. A claimed guest is the person's own
+  account and is refused like any other.
+
+The person claims the account by proving the email is theirs: through
+**Forgot password**, or by signing up with that email, which mails them a link
+instead of refusing the address. Finishing the link sets their password and
+turns the guest into a normal account in the site's default role
+(`user.updated`, audit event `user.guest_claimed`). Claiming needs a free
+place under the site's user limit.
+
+`ctx.users.updateAccount(target, { displayName, email, username }, actor)`
+(SDK 1.11.0, `users:manage`) changes any account for a staff member, from a
+plugin screen that shows it. The plugin gains nothing of its own: the host
+reads `actor` from the database, refuses anyone who does not hold
+`users:manage` on the site, and applies the rules of **Users** (see
+[Changing an email or username](AUTH.md#changing-an-email-or-username)).

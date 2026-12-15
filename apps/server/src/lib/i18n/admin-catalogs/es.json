@@ -296,6 +296,7 @@
       "media:upload": "Subir archivos a tu biblioteca de medios",
       "media:delete": "Eliminar archivos de tu biblioteca de medios",
       "users:read": "Ver tus usuarios y sus correos",
+      "users:guests": "Añadir cuentas de invitado para quienes reservan, compran o piden ayuda sin registrarse",
       "users:manage": "Crear, cambiar y eliminar cuentas de usuario",
       "settings:read": "Leer los ajustes de tu sitio",
       "settings:manage": "Cambiar los ajustes de tu sitio",
@@ -419,6 +420,7 @@
       "emptyTitle": "Todavía no hay nada aquí",
       "emptyCreateFirst": "Crea tu primera entrada o página para empezar.",
       "emptyNoMatches": "No hay contenido que coincida con los filtros actuales.",
+      "searchCapped": "Se muestran las primeras {count} coincidencias. Añade palabras o filtros para acotar la búsqueda.",
       "colTitle": "Título",
       "colType": "Tipo",
       "colLanguage": "Idioma",
@@ -432,7 +434,6 @@
       "edit": "Editar",
       "publishedDraftBadge": "Publicado — cambios en borrador",
       "newItem": "+ Nuevo: {label}",
-      "filteredCount": "{count} de {total}",
       "statusAll": "Todos",
       "statusDraft": "Borrador",
       "statusPublished": "Publicado",
@@ -2438,8 +2439,6 @@
     "firstSeen": "Primer acceso",
     "lastSeen": "Último acceso",
     "createFrom404": "Crear redirección desde este error 404",
-    "previous": "Anterior",
-    "next": "Siguiente",
     "help": "Tienen prioridad las rutas exactas, después los prefijos más largos y luego las expresiones regulares. Los prefijos terminan en / y exponen el sufijo como $1. Las expresiones regulares admiten ^/antiguo/([^/]+)$, grupos de dígitos (\\d+) y un (.*) final. Usa $1–$9 en los destinos. Las rutas de la plataforma tienen prioridad; las reglas gestionadas sustituyen al contenido público. Las cadenas de consulta entrantes se descartan, salvo ?p= para identificar contenido.",
     "csvHelp": "Importa hasta 500 filas (1 MiB). Si una fila es inválida o está duplicada, se rechaza toda la importación. Exporta para obtener la cabecera necesaria: source,kind,targetType,target,status,enabled.",
     "suggestionsHelp": "Los cambios de slug y de enlace permanente ya tienen redirecciones 301 automáticas. Revisa una URL anterior para crear una regla gestionada con el estado y el destino que elijas. Si desactivas esa regla, vuelve a aplicarse el tratamiento automático de enlaces permanentes.",
@@ -2610,6 +2609,7 @@
     "forgotPasswordLink": "¿Has olvidado tu contraseña?",
     "register": {
       "registrationFailed": "El registro falló",
+      "emailed": "Hemos enviado un enlace a esa dirección de correo. Ábrelo para elegir tu contraseña y completar tu cuenta.",
       "checking": "Comprobando…",
       "closedHeading": "El registro está cerrado",
       "heading": "Crear una cuenta",
@@ -2773,14 +2773,11 @@
     },
     "onContent": "en: {title}",
     "spamScore": "Puntuación de spam {score}/100",
-    "pageOf": "Página {page} de {totalPages}",
     "reasonExternal": "servicio antispam externo: {detail}",
     "flaggedFallback": "marcado",
     "noComments": "No hay comentarios ({tab})",
     "replyIndicator": "respuesta",
     "editedLabel": "editado",
-    "previous": "Anterior",
-    "next": "Siguiente",
     "heldReason": {
       "blocklist": "coincidió con una regla de bloqueo",
       "externalSpam": "marcado por un servicio antispam externo",
@@ -5723,7 +5720,11 @@
       "resetFactorsFailed": "No se pudieron quitar los factores de inicio de sesión.",
       "resetFactorsNotice": "Llaves de acceso, aplicación de autenticación y códigos de recuperación quitados. Se ha cerrado la sesión de la cuenta en todas partes.",
       "birthDate": "Fecha de nacimiento",
-      "birthDateHint": "Opcional. Los complementos la usan para comprobar límites de edad. Solo la ven los administradores y el miembro."
+      "birthDateHint": "Opcional. Los complementos la usan para comprobar límites de edad. Solo la ven los administradores y el miembro.",
+      "guestEmailHint": "Una cuenta de invitado: todavía nadie inicia sesión con ella. Puedes corregir el correo electrónico aquí sin riesgo.",
+      "emailChangeHint": "Es la dirección con la que la persona inicia sesión. Si la cambias, se cerrarán todas sus sesiones y la dirección anterior recibirá un aviso.",
+      "ownEmailHint": "Es la dirección con la que inicias sesión. La dirección anterior recibirá un aviso.",
+      "usernameHint": "Letras, números, puntos, guiones bajos y guiones. Debe ser único en este sitio."
     },
     "roles": {
       "failedToLoadRoles": "No se pudieron cargar los roles",
@@ -5785,6 +5786,9 @@
     "joined": "Alta",
     "loadingUsers": "Cargando usuarios…",
     "noUsersFound": "No se encontraron usuarios.",
+    "searchPlaceholder": "Buscar usuarios…",
+    "showGuests": "Mostrar invitados ({count})",
+    "guestsHint": "Personas que reservaron, compraron o pidieron ayuda sin registrarse. No pueden iniciar sesión hasta completar su cuenta desde un enlace enviado por correo.",
     "editUser": "Editar",
     "removing": "Eliminando…",
     "remove": "Quitar",
@@ -6849,5 +6853,12 @@
   },
   "backups": {
     "subtitle": "Descarga, programa y restaura copias de este sitio."
+  },
+  "pagination": {
+    "label": "Páginas",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "range": "{from}–{to} de {total}",
+    "page": "Página {page}"
   }
 }

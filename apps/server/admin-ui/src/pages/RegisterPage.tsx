@@ -76,6 +76,7 @@ export default function RegisterPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [closed, setClosed] = useState(false);
+  const [emailed, setEmailed] = useState(false);
   const [checking, setChecking] = useState(true);
   const [canReset, setCanReset] = useState(false);
 
@@ -140,10 +141,16 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = (await res.json()) as { error?: string; role?: string; redirectTo?: string };
+      const data = (await res.json()) as { error?: string; role?: string; redirectTo?: string; emailed?: boolean };
 
       if (!res.ok) {
         setError(data.error ?? t("auth.register.registrationFailed"));
+        return;
+      }
+
+      /** The email belongs to a guest account: the person finishes it from the link mailed to them. */
+      if (data.emailed) {
+        setEmailed(true);
         return;
       }
 
@@ -181,6 +188,15 @@ export default function RegisterPage() {
         {checking ? (
           <div className="jf-auth__body">
             <div className="jf-skeleton" style={{ height: 180 }} />
+          </div>
+        ) : emailed ? (
+          <div className="jf-auth__body">
+            <p className="jf-field__hint" role="status" style={{ margin: 0 }}>
+              {t("auth.register.emailed")}
+            </p>
+            <Link className="jf-btn jf-btn--primary jf-btn--block" to="/login">
+              {t("auth.signInCta")}
+            </Link>
           </div>
         ) : closed ? (
           <div className="jf-auth__body">

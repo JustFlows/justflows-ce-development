@@ -2231,6 +2231,18 @@ select.jf-input {
 }
 
 /* Selected rows (components/ui/SelectionBar) */
+/* Numbered pages under a list (components/ui/Pagination.tsx; the same rules ship in @justflows/admin-bridge). */
+.jf-pagination { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 0; font-size: 0.83rem; color: var(--jf-text-2); }
+.jf-pagination__total { color: var(--jf-text-3); font-variant-numeric: tabular-nums; }
+.jf-pagination__pages { display: inline-flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+.jf-pagination__page, .jf-pagination__step { min-width: 2.1rem; height: 2.1rem; padding: 0 0.6rem; border: 1px solid var(--jf-border); border-radius: var(--jf-radius-sm); background: var(--jf-surface); color: var(--jf-text-2); font: inherit; font-size: 0.83rem; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.jf-pagination__page:hover:not(:disabled):not([aria-current]), .jf-pagination__step:hover:not(:disabled) { background: var(--jf-surface-3, var(--jf-surface-2)); color: var(--jf-text); border-color: var(--jf-border-strong); }
+.jf-pagination__page:focus-visible, .jf-pagination__step:focus-visible { outline: none; box-shadow: var(--jf-ring, 0 0 0 2px var(--jf-accent)); }
+.jf-pagination__page[aria-current="page"] { background: var(--jf-accent); border-color: var(--jf-accent); color: var(--jf-accent-contrast); cursor: default; }
+.jf-pagination__page:disabled, .jf-pagination__step:disabled { opacity: 0.5; cursor: not-allowed; }
+.jf-pagination__gap { min-width: 1.5rem; text-align: center; color: var(--jf-text-3); }
+@media (max-width: 560px) { .jf-pagination { justify-content: center; } .jf-pagination__step { padding: 0 0.5rem; } }
+
 .jf-selectionbar {
   display: flex;
   flex-wrap: wrap;

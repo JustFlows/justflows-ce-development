@@ -38,6 +38,8 @@ vi.mock("../../../src/lib/i18n/languages-db.js", () => ({
 const {
   saveRedirects,
   recordNotFound,
+  listNotFound,
+  countNotFound,
   redirectContext,
   canonicalRedirectTarget,
   materializeRedirects,
@@ -56,6 +58,26 @@ beforeEach(() => {
   state.redirects = {};
   vi.clearAllMocks();
   execute.mockResolvedValue(0);
+});
+describe("404 log pages", () => {
+  it("reads one page with LIMIT and OFFSET in the last 30 days", async () => {
+    await listNotFound("site", 50, 50);
+    const [sql, params] = query.mock.calls.find(([text]) => String(text).includes("FROM redirect_not_found")) as unknown as [string, unknown[]];
+    expect(sql).toContain("ORDER BY last_seen DESC, path_hash LIMIT ? OFFSET ?");
+    expect(params.slice(-2)).toEqual([50, 50]);
+    expect(params[0]).toBe("site");
+  });
+  it("keeps 100 rows per read by default and caps the page size", async () => {
+    await listNotFound("site", 0, 10_000);
+    const params = (query.mock.calls.at(-1) as unknown as [string, unknown[]])[1];
+    expect(params.slice(-2)).toEqual([100, 0]);
+  });
+  it("counts the same 30-day window", async () => {
+    expect(await countNotFound("site")).toBe(0);
+    const [sql, params] = query.mock.calls.at(-1) as unknown as [string, unknown[]];
+    expect(sql).toContain("SELECT COUNT(*) AS total FROM redirect_not_found WHERE site_id = ? AND last_seen >= ?");
+    expect(params[0]).toBe("site");
+  });
 });
 describe("redirect persistence", () => {
   it("locks the site and validates an entire import before writing", async () => {

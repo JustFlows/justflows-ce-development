@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  countRows,
   deleteRows,
   incrementRows,
   insertRow,
@@ -142,5 +143,52 @@ describe("plugin row SQL", () => {
     expect(isRetryableTransactionError({ code: "40P01" })).toBe(true);
     expect(isRetryableTransactionError({ errno: 1213 })).toBe(true);
     expect(isRetryableTransactionError({ code: "23505" })).toBe(false);
+  });
+});
+
+describe("numbered pages and text search", () => {
+  it("skips to a page only with an order, and bounds how far", () => {
+    const page = selectRows("t", "s", {}, { orderBy: [{ column: "name" }, { column: "id" }], limit: 50, offset: 100 }, "postgres");
+    expect(page.sql).toBe('SELECT * FROM "t" WHERE "site_id" = ? ORDER BY "name" ASC, "id" ASC LIMIT 50 OFFSET 100');
+    expect(selectRows("t", "s", {}, { orderBy: [{ column: "id" }], offset: 10_000_000 }, "mysql").sql).toContain("OFFSET 100000");
+    expect(selectRows("t", "s", {}, { orderBy: [{ column: "id" }], offset: -5 }, "mysql").sql).not.toContain("OFFSET");
+    expect(() => selectRows("t", "s", {}, { offset: 20 }, "postgres")).toThrow(/orderBy/);
+  });
+
+  it("searches text columns literally and ignoring case", () => {
+    const found = selectRows("t", "s", { archived: 0 }, { contains: { columns: ["name", "email"], text: " 50%_Off\\ " } }, "postgres");
+    expect(found.sql).toBe(`SELECT * FROM "t" WHERE "site_id" = ? AND "archived" = ? AND (LOWER("name") LIKE ? ESCAPE '\\' OR LOWER("email") LIKE ? ESCAPE '\\') LIMIT 100`);
+    const both = selectRows("t", "s", {}, { contains: { columns: ["name"], text: "Ann  Lee ann" } }, "mysql");
+    expect(both.sql).toBe("SELECT * FROM `t` WHERE `site_id` = ? AND (LOWER(`name`) LIKE ?) AND (LOWER(`name`) LIKE ?) LIMIT 100");
+    expect(both.params).toEqual(["s", "%ann%", "%lee%"]);
+    expect(found.params).toEqual(["s", 0, "%50\\%\\_off\\\\%", "%50\\%\\_off\\\\%"]);
+    expect(selectRows("t", "s", {}, { contains: { columns: ["name"], text: "ann" } }, "mariadb").sql).toContain("LOWER(`name`) LIKE ?)");
+    expect(selectRows("t", "s", {}, { contains: { columns: ["name"], text: "  " } }, "postgres").sql).toBe('SELECT * FROM "t" WHERE "site_id" = ? LIMIT 100');
+    expect(() => selectRows("t", "s", {}, { contains: { columns: [], text: "a" } }, "postgres")).toThrow(/contains/);
+    expect(() => selectRows("t", "s", {}, { contains: { columns: ["bad col"], text: "a" } }, "postgres")).toThrow(/identifier/);
+  });
+
+  it("counts with the same filters as find", () => {
+    const counted = countRows("t", "s", { status: "lead" }, { range: { created_at: { gte: "2026-01-01" } }, contains: { columns: ["name"], text: "Ann" } }, "postgres");
+    expect(counted.sql).toBe(`SELECT COUNT(*) AS n FROM "t" WHERE "site_id" = ? AND "status" = ? AND "created_at" >= ? AND (LOWER("name") LIKE ? ESCAPE '\\')`);
+    expect(counted.params).toEqual(["s", "lead", "2026-01-01", "%ann%"]);
+  });
+});
+
+describe("matching a list of values", () => {
+  it("reads rows for several keys in one statement, without repeats", () => {
+    const found = selectRows("lines", "s", { kind: "item" }, { in: { order_id: ["o1", "o2", "o1"] }, orderBy: [{ column: "id" }], limit: 500 }, "postgres");
+    expect(found.sql).toBe('SELECT * FROM "lines" WHERE "site_id" = ? AND "kind" = ? AND "order_id" IN (?, ?) ORDER BY "id" ASC LIMIT 500');
+    expect(found.params).toEqual(["s", "item", "o1", "o2"]);
+    const counted = countRows("payments", "s", {}, { in: { order_id: ["o1"], status: ["paid", "captured"] } }, "mysql");
+    expect(counted.sql).toBe("SELECT COUNT(*) AS n FROM `payments` WHERE `site_id` = ? AND `order_id` IN (?) AND `status` IN (?, ?)");
+  });
+
+  it("matches nothing for an empty list and refuses nulls and oversized lists", () => {
+    expect(selectRows("t", "s", {}, { in: { id: [] } }, "postgres").sql).toBe('SELECT * FROM "t" WHERE "site_id" = ? AND 1 = 0 LIMIT 100');
+    expect(() => selectRows("t", "s", {}, { in: { id: [null as never] } }, "postgres")).toThrow(/null/);
+    expect(() => selectRows("t", "s", {}, { in: { id: Array.from({ length: 501 }, (_, n) => n) } }, "postgres")).toThrow(/500/);
+    expect(() => selectRows("t", "s", {}, { in: { a: [1], b: [1], c: [1], d: [1], e: [1] } }, "postgres")).toThrow(/columns/);
+    expect(() => selectRows("t", "s", {}, { in: { "bad col": [1] } }, "postgres")).toThrow(/identifier/);
   });
 });

@@ -95,6 +95,48 @@ export interface InboundThreadFields {
   inReplyTo?: string;
   references?: string[];
   date?: string;
+  /** Set (true) only when {@link isAutomatedMail} says the message was sent by a machine. */
+  automated?: boolean;
+}
+
+/** A raw header line as the mail parser gives it: the lower-case name and the whole line. */
+export interface InboundHeaderLine {
+  key: string;
+  line: string;
+}
+
+/** Senders that only machines use: bounces and no-reply addresses. */
+const MACHINE_SENDER = /^(mailer-daemon|postmaster|no[-_.]?reply|do[-_.]?not[-_.]?reply|bounces?)([+-][^@]*)?@/i;
+
+function headerValue(lines: readonly InboundHeaderLine[], name: string): string | null {
+  const found = lines.find((item) => item.key.toLowerCase() === name);
+  if (!found) return null;
+  const colon = found.line.indexOf(":");
+  return (colon >= 0 ? found.line.slice(colon + 1) : found.line).replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Whether a received message was sent by a machine rather than a person:
+ * auto-replies (out of office), bounces, mailing lists, newsletters and
+ * notifications. Uses the RFC 3834 `Auto-Submitted` header, `Precedence`,
+ * the auto-reply headers mail servers add, list headers (`List-Id`,
+ * `List-Unsubscribe`), delivery reports, an empty `Return-Path`, and
+ * no-reply or mailer-daemon senders. Plugins use it to keep such mail out
+ * of places that answer people, such as ticket replies.
+ */
+export function isAutomatedMail(lines: readonly InboundHeaderLine[], from: string): boolean {
+  const autoSubmitted = headerValue(lines, "auto-submitted");
+  if (autoSubmitted !== null && autoSubmitted !== "" && !autoSubmitted.startsWith("no")) return true;
+  const precedence = headerValue(lines, "precedence");
+  if (precedence !== null && /^(bulk|junk|list|auto[_-]reply)\b/.test(precedence)) return true;
+  for (const name of ["x-autoreply", "x-autorespond", "x-auto-reply", "list-id", "list-unsubscribe"]) {
+    if (headerValue(lines, name) !== null) return true;
+  }
+  const returnPath = headerValue(lines, "return-path");
+  if (returnPath !== null && /^<\s*>$/.test(returnPath)) return true;
+  const contentType = headerValue(lines, "content-type");
+  if (contentType !== null && contentType.startsWith("multipart/report")) return true;
+  return MACHINE_SENDER.test(normalizeMailAddress(from));
 }
 
 export function inboundThreadFields(input: {
@@ -104,6 +146,9 @@ export function inboundThreadFields(input: {
   inReplyTo?: string | undefined;
   references?: string | readonly string[] | undefined;
   date?: Date | undefined;
+  /** The raw header lines and sender, to tell automated mail apart. */
+  headerLines?: readonly InboundHeaderLine[] | undefined;
+  from?: string | undefined;
 }): InboundThreadFields {
   const out: InboundThreadFields = {};
   const name = (input.fromName ?? "").replace(/[\r\n\0]/g, " ").trim().slice(0, 200);
@@ -117,6 +162,7 @@ export function inboundThreadFields(input: {
   const references = messageIdList(input.references);
   if (references.length) out.references = references;
   if (input.date instanceof Date && Number.isFinite(input.date.getTime())) out.date = input.date.toISOString();
+  if (input.headerLines && isAutomatedMail(input.headerLines, input.from ?? "")) out.automated = true;
   return out;
 }
 

@@ -302,6 +302,7 @@
       "media:upload": "Przesyłać pliki do biblioteki mediów",
       "media:delete": "Usuwać pliki z biblioteki mediów",
       "users:read": "Widzieć użytkowników i ich adresy e-mail",
+      "users:guests": "Dodawać konta gości dla osób, które rezerwują, kupują lub proszą o pomoc bez rejestracji",
       "users:manage": "Tworzyć, zmieniać i usuwać konta użytkowników",
       "settings:read": "Czytać ustawienia witryny",
       "settings:manage": "Zmieniać ustawienia witryny",
@@ -427,10 +428,10 @@
       "statusPublished": "Opublikowano",
       "statusScheduled": "Zaplanowane",
       "allLanguages": "Wszystkie języki",
-      "filteredCount": "{count} z {total}",
       "emptyTitle": "Jeszcze nic tu nie ma",
       "emptyCreateFirst": "Aby rozpocząć, utwórz swój pierwszy post lub stronę.",
       "emptyNoMatches": "Żadna treść nie pasuje do bieżących filtrów.",
+      "searchCapped": "Wyświetlono pierwsze {count} wyników. Dodaj słowa lub filtry, aby zawęzić wyszukiwanie.",
       "colTitle": "Tytuł",
       "colType": "Wpisz",
       "colLanguage": "Język",
@@ -2516,9 +2517,7 @@
     "referrer": "Najnowsza osoba polecająca",
     "firstSeen": "Pierwszy raz widziany",
     "lastSeen": "Ostatnio widziany",
-    "createFrom404": "Utwórz przekierowanie z tego błędu 404",
-    "previous": "Poprzedni",
-    "next": "Następny"
+    "createFrom404": "Utwórz przekierowanie z tego błędu 404"
   },
   "search": {
     "title": "Wyszukiwanie w witrynie",
@@ -2618,6 +2617,7 @@
       "displayNameLabel": "Nazwa wyświetlana",
       "optionalHint": "(opcjonalnie)",
       "registrationFailed": "Rejestracja nie powiodła się",
+      "emailed": "Wysłaliśmy link na ten adres e-mail. Otwórz go, aby ustawić hasło i dokończyć zakładanie konta.",
       "creatingAccount": "Tworzę konto…",
       "createAccountCta": "Utwórz konto →",
       "haveAccount": "Masz już konto?",
@@ -3054,10 +3054,7 @@
     "edit": "Edytuj",
     "blockEmail": "Zablokuj e-mail",
     "blockDomain": "Zablokuj domenę",
-    "blockIp": "Zablokuj adres IP",
-    "previous": "Poprzedni",
-    "next": "Następny",
-    "pageOf": "Strona {page} z {totalPages}"
+    "blockIp": "Zablokuj adres IP"
   },
   "headerLibrary": {
     "loading": "Ładowanie nagłówków…",
@@ -6025,6 +6022,9 @@
     "joined": "Dołączył",
     "loadingUsers": "Ładowanie użytkowników…",
     "noUsersFound": "Nie znaleziono żadnych użytkowników.",
+    "searchPlaceholder": "Szukaj użytkowników…",
+    "showGuests": "Pokaż gości ({count})",
+    "guestsHint": "Osoby, które zarezerwowały, kupiły lub poprosiły o pomoc bez rejestracji. Mogą się zalogować dopiero po dokończeniu konta przez link wysłany e-mailem.",
     "editUser": "Edytuj",
     "remove": "Usuń",
     "removing": "Usuwam…",
@@ -6114,7 +6114,11 @@
       "resetFactorsFailed": "Nie udało się usunąć składników logowania.",
       "resetFactorsNotice": "Usunięto klucze dostępu, aplikację uwierzytelniającą i kody odzyskiwania. Konto zostało wylogowane wszędzie.",
       "birthDate": "Data urodzenia",
-      "birthDateHint": "Opcjonalnie. Wtyczki używają jej do sprawdzania limitów wieku. Widzą ją tylko administratorzy i członek."
+      "birthDateHint": "Opcjonalnie. Wtyczki używają jej do sprawdzania limitów wieku. Widzą ją tylko administratorzy i członek.",
+      "guestEmailHint": "Konto gościa: nikt się jeszcze na nie nie loguje. Możesz tu bezpiecznie poprawić adres e-mail.",
+      "emailChangeHint": "Tym adresem ta osoba się loguje. Po zmianie zostanie wylogowana na wszystkich urządzeniach, a stary adres dostanie powiadomienie.",
+      "ownEmailHint": "Tym adresem się logujesz. Stary adres dostanie powiadomienie.",
+      "usernameHint": "Litery, cyfry, kropki, podkreślenia i łączniki. Musi być unikalna w tej witrynie."
     },
     "roles": {
       "title": "Role i możliwości",
@@ -7078,5 +7082,12 @@
   },
   "backups": {
     "subtitle": "Pobieraj, planuj i przywracaj kopie tej witryny."
+  },
+  "pagination": {
+    "label": "Strony",
+    "previous": "Poprzednia",
+    "next": "Następna",
+    "range": "{from}–{to} z {total}",
+    "page": "Strona {page}"
   }
 }

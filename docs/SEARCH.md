@@ -13,7 +13,9 @@ Public Roadmap: [#101](https://github.com/JustFlows/justflows-ce/issues/101).
   Scope is a visitor-facing default, not an access-control boundary.
 - **Admin → Content** searches the database instead of filtering only the first
   loaded page. Results honor the user's site, ownership, content-type, and locale
-  scope. Type/status filters and pagination are sent to the server.
+  scope. Type/status filters and pagination are sent to the server. Results
+  come 20 to a page with page numbers and the total; past the first 2,000
+  matches the screen asks for a narrower search.
 - **Admin → Settings → Tools → Site search** controls which content types appear publicly,
   optional anonymous metrics, and **Rebuild search index**. Managing these tools
   requires `settings:manage`. Default public types are `page`, `post`, and

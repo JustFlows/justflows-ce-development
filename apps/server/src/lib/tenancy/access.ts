@@ -3,6 +3,7 @@
 import { getControlDb, getDb } from "../database/db.js";
 import { getTenantContext } from "./context.js";
 import { multisiteEnabled } from "./multisite.js";
+import { GUEST_ROLE } from "../auth/guest-role.js";
 
 export interface LoginAccount {
   id: string;
@@ -56,7 +57,8 @@ export async function findLoginAccount(siteId: string, email: string): Promise<L
       [siteId, siteId, siteId, email, siteId],
     );
     const row = rows[0];
-    if (!row?.role) return null;
+    /** A guest account has no sign-in until the person claims it by email. */
+    if (!row?.role || row.role === GUEST_ROLE) return null;
     return { ...row, siteId, homeSiteId: String(row.homeSiteId) };
   }
 
@@ -65,7 +67,7 @@ export async function findLoginAccount(siteId: string, email: string): Promise<L
     [siteId, email],
   );
   const row = rows[0];
-  if (!row) return null;
+  if (!row || row.role === GUEST_ROLE) return null;
   return {
     id: String(row.id),
     homeSiteId: String(row.site_id),

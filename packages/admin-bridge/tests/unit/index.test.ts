@@ -103,6 +103,23 @@ describe("createAdminBridge", () => {
     expect(parentPost).toHaveBeenCalledWith({ source: "justflows-admin-plugin", type: "visibility", visible: false }, origin);
   });
 
+  it("lets the frame shrink when the page gets shorter", () => {
+    const root = document.documentElement;
+    /** The document element's scrollHeight stays at the frame's old height; its box and the body follow the content. */
+    Object.defineProperty(root, "scrollHeight", { configurable: true, get: () => 2000 });
+    Object.defineProperty(document.body, "scrollHeight", { configurable: true, get: () => 401 });
+    vi.spyOn(root, "getBoundingClientRect").mockReturnValue({ height: 470.4 } as DOMRect);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    const stop = createAdminBridge().autoResize();
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "resize", height: 471 }, origin);
+    stop();
+    Reflect.deleteProperty(root, "scrollHeight");
+    Reflect.deleteProperty(document.body, "scrollHeight");
+  });
+
   it("forwards navigate requests and reports height", () => {
     const bridge = createAdminBridge();
     bridge.navigate("/admin/plugins/acme.forms/submissions");

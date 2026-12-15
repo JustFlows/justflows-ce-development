@@ -46,6 +46,7 @@ vi.mock("../../../src/lib/database/db.js", () => ({ getDb: async () => fakeDb, r
 const {
   auditLog,
   listAuditLog,
+  countAuditLog,
   pruneAuditLog,
   exportSecurityAuditLog,
   deleteSecurityAuditLog,
@@ -166,6 +167,24 @@ describe("reading the trail", () => {
     expect(read.params).toContain("auth.login");
     expect(read.params).toContain("integrity.failed");
     expect(read.params).not.toContain("content.published");
+  });
+
+  it("skips earlier pages with OFFSET and keeps the order stable", async () => {
+    await listAuditLog({ siteId: "site-1", limit: 50, page: 3, action: "auth.login" });
+    const read = statements.find((s) => /SELECT \* FROM audit_log/i.test(s.sql))!;
+    expect(read.sql).toContain("ORDER BY occurred_at DESC, id DESC LIMIT ? OFFSET ?");
+    expect(read.params.slice(-2)).toEqual([50, 100]);
+    expect(read.params).toContain("auth.login");
+  });
+
+  it("counts with the same filters as the list", async () => {
+    const total = await countAuditLog({ siteId: "site-1", view: "security", action: "auth.login" });
+    const read = statements.find((s) => /SELECT COUNT\(\*\) AS total FROM audit_log/i.test(s.sql))!;
+    expect(read.sql).toContain("site_id = ?");
+    expect(read.sql).toContain("action IN");
+    expect(read.sql).toContain("action = ?");
+    expect(read.params[0]).toBe("site-1");
+    expect(typeof total).toBe("number");
   });
 
   it("maps rows to camelCase for the API", async () => {

@@ -24,7 +24,9 @@ import {
   upsertWorkingRevision,
 } from "../../lib/content/content-revisions.js";
 import { diffSnapshots, DEFAULT_REVISION_MAX_HISTORY } from "@justflows/content";
-import { resolveContentLocale } from "../../lib/i18n/languages-db.js";
+import { getDefaultLocale, resolveContentLocale } from "../../lib/i18n/languages-db.js";
+import { contentPageParams, pageContentList } from "../../lib/content/content-list-page.js";
+import { sqlTimestamp } from "../../lib/database/sql-time.js";
 import { invalidateContentCache } from "../../lib/content/content-public.js";
 import { ContentTermsSchema, getContentTerms, setContentTerms, TaxonomyError } from "../../lib/content/taxonomies-db.js";
 import { getRuntimeHooks } from "../../lib/plugins/plugin-runtime.js";
@@ -182,6 +184,53 @@ router.get("/", requireSession, async (req, res) => {
       revisionReach === "none"
         ? ""
         : `LEFT JOIN revisions w ON w.content_id = c.id AND w.site_id = c.site_id AND w.${revisionColumn("kind")} = 'working'`;
+
+    /**
+     * `page` asks for numbered pages: `{ items, total, page, pageSize,
+     * statusCounts }`, with the Content screen's filters in SQL (see
+     * content-list-page.ts). Without it the cursor list below answers as before.
+     */
+    if (req.query.page !== undefined) {
+      if (term !== undefined && !TERM_ID_RE.test(term)) {
+        res.status(400).json({ error: "Invalid term" });
+        return;
+      }
+      const updated = req.query.updated;
+      const days = updated === "7d" ? 7 : updated === "30d" ? 30 : 0;
+      /** The status tabs read the visible set without a status, as the cursor list without `status` does. */
+      const visible = editorialListFilter({ reach, status: undefined, actorId: session.userId });
+      if ("error" in visible) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+      const [resolvedLocale, scopeLocales, defaultLocale] = await Promise.all([
+        locale && locale !== "all" ? resolveContentLocale(locale, session.siteId) : Promise.resolve(undefined),
+        Promise.all((readScope?.locales ?? []).map((code) => resolveContentLocale(code, session.siteId))),
+        getDefaultLocale(session.siteId),
+      ]);
+      const result = await pageContentList(db, {
+        siteId: session.siteId,
+        userId: session.userId,
+        ...contentPageParams(req.query),
+        ...(type && type !== "all" ? { type } : {}),
+        ...(resolvedLocale ? { locale: resolvedLocale } : {}),
+        status: status || "all",
+        mine: req.query.author === "me",
+        ...(days ? { updatedSince: sqlTimestamp(new Date(Date.now() - days * 86_400_000)) } : {}),
+        ...(term ? { term } : {}),
+        group: req.query.group === "1",
+        defaultLocale,
+        scopeLocales,
+        ownOnly: readScope?.ownership === "self",
+        editorial: visible,
+        revisionSelect,
+        revisionJoin,
+        revisionParams: revisionReach === "own" ? [session.userId] : [],
+      });
+      res.json({ ...result, nextCursor: null });
+      return;
+    }
+
     let sql = `SELECT c.id, c.type, c.title, c.slug, c.locale, c.translation_group_id, c.excerpt, c.status,
               c.author_id, c.publish_on, c.unpublish_on, c.published_at, c.created_at, c.updated_at, c.version,
               au.display_name AS author_name,

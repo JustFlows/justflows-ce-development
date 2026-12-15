@@ -14,6 +14,8 @@ import {
   emitUserEvent,
   getUserWithAccess,
   listUsers,
+  listUsersPage,
+  type ListUsersPageQuery,
   updateUser,
   type CreateUserInput,
   type UserAdminActor,
@@ -173,9 +175,13 @@ function fromScope<T>(result: ScopeResult<T>, map: (scope: SiteUsersScope, value
   return map(result.scope, result.value);
 }
 
-export async function listSiteUsers(siteId: string): Promise<Outcome> {
+/**
+ * The website's users and assignable roles. With `query` (see usersPageQuery)
+ * one page plus `total`, `page`, `pageSize` and `guests`; without it, every user.
+ */
+export async function listSiteUsers(siteId: string, query?: ListUsersPageQuery | null): Promise<Outcome> {
   const result = await withSiteUsers(siteId, async () => ({
-    users: await listUsers(siteId),
+    ...(query ? await listUsersPage(siteId, query) : { users: await listUsers(siteId) }),
     roles: (await listAssignableRoles()).map((role) => ({ id: role.id, label: role.label })),
   }));
   return fromScope(result, (scope, value) => ({ status: 200, body: { site: scope, ...value } }));

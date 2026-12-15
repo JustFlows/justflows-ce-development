@@ -161,6 +161,20 @@ describe("justflows check", () => {
     expect(p001.map((item) => [item.message.split(" needs")[0], item.line])).toEqual([["ctx.content (read)", 2]]);
   });
 
+  it("needs users:guests (or users:manage) for ensureGuest", async () => {
+    const source = [
+      "export async function activate(ctx) {",
+      "  await ctx.users.ensureGuest?.({ email: 'a@b.c' }, { userId: '', role: '' });",
+      "}",
+    ].join("\n");
+    const missing = await checkPackage(pkg({ ...clean, "src/index.ts": source }), { coreVersion: "0.4.4" });
+    expect(missing.findings.filter((item) => item.rule === "JF-P001").map((item) => item.message.split(" needs")[0])).toEqual(["ctx.users.ensureGuest"]);
+    for (const permission of ["users:guests", "users:manage"]) {
+      const granted = await checkPackage(pkg({ ...clean, "justflows.json": manifest({ permissions: [permission] }), "src/index.ts": source }), { coreVersion: "0.4.4" });
+      expect(granted.findings.filter((item) => item.rule === "JF-P001")).toEqual([]);
+    }
+  });
+
   it("finds dangerous code but ignores comments, tests, and build scripts", async () => {
     const report = await checkPackage(
       pkg({

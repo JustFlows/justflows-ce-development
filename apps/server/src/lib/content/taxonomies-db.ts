@@ -291,6 +291,46 @@ export async function listTerms(siteId: string, taxonomySlug: string): Promise<T
   return rows.map(serializeTerm);
 }
 
+/** One numbered page of a taxonomy's terms, by name, with the taxonomy's term total. */
+export interface TermPage {
+  terms: TermDefinition[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * A numbered page of a taxonomy's terms in name order (a flat list: parents
+ * are not kept with their children). `page` counts from 1 and moves back to
+ * the last page when it runs past the end.
+ */
+export async function pageTerms(
+  siteId: string,
+  taxonomySlug: string,
+  options: { page: number; pageSize?: number },
+): Promise<TermPage> {
+  const taxonomy = await requireTaxonomy(siteId, taxonomySlug);
+  const pageSize = Math.max(1, Math.min(Number.isFinite(options.pageSize) ? Math.floor(options.pageSize!) : 50, 200));
+  const db = await getDb();
+  const counted = await db.query<{ total: number | string }>(
+    "SELECT COUNT(*) AS total FROM terms WHERE site_id = ? AND taxonomy_id = ?",
+    [siteId, taxonomy.id],
+  );
+  const total = Number(counted[0]?.total ?? 0);
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.floor(Number(options.page)) || 1), last);
+  if (!total) return { terms: [], total, page, pageSize };
+  const rows = await db.query<TermRow>(
+    `SELECT ${TERM_COLUMNS},
+       (SELECT COUNT(*) FROM content_terms ct JOIN content c ON c.id = ct.content_id
+        WHERE ct.term_id = t.id AND c.site_id = t.site_id AND c.trashed_at IS NULL) AS count
+     FROM terms t JOIN taxonomies x ON x.id = t.taxonomy_id
+     WHERE t.site_id = ? AND t.taxonomy_id = ? ORDER BY t.name, t.id LIMIT ? OFFSET ?`,
+    [siteId, taxonomy.id, pageSize, (page - 1) * pageSize],
+  );
+  return { terms: rows.map(serializeTerm), total, page, pageSize };
+}
+
 async function getTerm(siteId: string, taxonomyId: string, termId: string): Promise<TermDefinition | null> {
   const db = await getDb();
   const rows = await db.query<TermRow>(

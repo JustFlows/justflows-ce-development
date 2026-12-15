@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Pagination } from "@components/ui/Pagination";
 import { useT } from "../../../i18n/I18nProvider";
 
 interface MediaItem {
@@ -47,9 +48,25 @@ function isImage(mimeType: string) {
   return mimeType.startsWith("image/") && mimeType !== "image/svg+xml";
 }
 
+/** Media items per page of the grid. */
+const PAGE_SIZE = 40;
+
+interface MediaListPage {
+  items?: MediaItem[];
+  total?: number;
+  page?: number;
+  error?: string;
+}
+
 export default function MediaPage() {
   const { t } = useT();
   const [items, setItems] = useState<MediaItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  /** A page change is loading: the grid stays until the next page arrives. */
+  const [paging, setPaging] = useState(false);
+  const pageRef = useRef(1);
+  const gridRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -61,6 +78,35 @@ export default function MediaPage() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const anyPending = items.some((item) => item.variantsPending);
 
+  /** Fetch one numbered page; the server moves a page past the end back to the last one. */
+  async function fetchPage(toPage: number): Promise<void> {
+    const res = await fetch(`/api/media?page=${toPage}&pageSize=${PAGE_SIZE}`);
+    const data = (await res.json()) as MediaListPage;
+    if (!res.ok) throw new Error(data.error ?? t("media.loadFailed"));
+    setItems(data.items ?? []);
+    setTotal(data.total ?? data.items?.length ?? 0);
+    pageRef.current = data.page ?? toPage;
+    setPage(pageRef.current);
+  }
+
+  /** Reload the page on screen, after an upload, a trash or a variant run. */
+  function refresh(): Promise<void> {
+    return fetchPage(pageRef.current).catch(() => undefined);
+  }
+
+  async function goToPage(next: number) {
+    setPaging(true);
+    setError("");
+    try {
+      await fetchPage(next);
+      gridRef.current?.scrollIntoView?.({ block: "start" });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPaging(false);
+    }
+  }
+
   // Refresh the grid while variants build in the background, so the badge
   // turns to "Responsive" without a reload. Stops after five minutes.
   useEffect(() => {
@@ -69,8 +115,7 @@ export default function MediaPage() {
     const timer = setInterval(async () => {
       if (Date.now() - startedAt > 5 * 60_000) return clearInterval(timer);
       try {
-        const res = await fetch("/api/media");
-        if (res.ok) setItems(((await res.json()) as { items?: MediaItem[] }).items ?? []);
+        await fetchPage(pageRef.current);
       } catch {
         // keep polling
       }
@@ -81,10 +126,7 @@ export default function MediaPage() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await fetch("/api/media");
-        const data = (await res.json()) as { items?: MediaItem[]; error?: string };
-        if (!res.ok) throw new Error(data.error ?? t("media.loadFailed"));
-        setItems(data.items ?? []);
+        await fetchPage(1);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
       } finally {
@@ -105,7 +147,9 @@ export default function MediaPage() {
       const res = await fetch("/api/media", { method: "POST", body: form });
       const data = (await res.json()) as MediaItem & { error?: string };
       if (!res.ok) throw new Error(data.error ?? t("media.uploadFailed"));
-      setItems((i) => [data, ...i]);
+      /** A new upload is the newest item: show the first page, where it lands. */
+      pageRef.current = 1;
+      await refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -125,7 +169,7 @@ export default function MediaPage() {
       setError(data.error ?? t("media.trashFailed"));
       return;
     }
-    setItems((current) => current.filter((candidate) => candidate.id !== item.id));
+    await refresh();
     setSelected((s) => (s?.id === item.id ? null : s));
   }
 
@@ -142,8 +186,7 @@ export default function MediaPage() {
           pollRef.current = null;
           setRegenBusy(false);
           // Refresh the grid so the "Responsive" badges update.
-          const list = await fetch("/api/media");
-          if (list.ok) setItems(((await list.json()) as { items?: MediaItem[] }).items ?? []);
+          await refresh();
         }
       } catch {
         // keep polling
@@ -173,7 +216,7 @@ export default function MediaPage() {
       <header className="jf-pagehead">
         <div className="jf-pagehead__text">
           <h1>{t("media.title")}</h1>
-          <p>{loading ? "…" : t("media.fileCount", { count: items.length })}</p>
+          <p>{loading ? "…" : t("media.fileCount", { count: total })}</p>
         </div>
         <div className="jf-pagehead__actions">
           <button className="jf-btn jf-btn--primary" onClick={() => inputRef.current?.click()}>
@@ -267,7 +310,7 @@ export default function MediaPage() {
           </div>
         </div>
       ) : (
-        <div className="jf-cardgrid jf-cardgrid--sm">
+        <div className="jf-cardgrid jf-cardgrid--sm" ref={gridRef}>
           {items.map((item) => (
             <div key={item.id} className="jf-card">
               <button
@@ -331,6 +374,8 @@ export default function MediaPage() {
           ))}
         </div>
       )}
+
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={(next) => void goToPage(next)} disabled={loading || paging} />
 
       {selected && (
         <MediaDetailDialog

@@ -57,6 +57,25 @@ const TOKENS_CSS = `
 :where(:root[data-jf-theme="dark"]) {${DARK_TOKENS}}
 `;
 
+/**
+ * The pagination control's rules, also loaded on their own by `pagination()`
+ * so an app that keeps its own stylesheet can use it. Copied from the
+ * admin's stylesheet; keep in step.
+ */
+const PAGINATION_CSS = `
+.jf-pagination { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; padding: 0.75rem 0; font-size: 0.83rem; color: var(--jf-text-2); }
+.jf-pagination__total { color: var(--jf-text-3); font-variant-numeric: tabular-nums; }
+.jf-pagination__pages { display: inline-flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; }
+.jf-pagination__page, .jf-pagination__step { min-width: 2.1rem; height: 2.1rem; padding: 0 0.6rem; border: 1px solid var(--jf-border); border-radius: var(--jf-radius-sm); background: var(--jf-surface); color: var(--jf-text-2); font: inherit; font-size: 0.83rem; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.jf-pagination__page:hover:not(:disabled):not([aria-current]), .jf-pagination__step:hover:not(:disabled) { background: var(--jf-surface-3, var(--jf-surface-2)); color: var(--jf-text); border-color: var(--jf-border-strong); }
+.jf-pagination__page:focus-visible, .jf-pagination__step:focus-visible { outline: none; box-shadow: var(--jf-ring, 0 0 0 2px var(--jf-accent)); }
+.jf-pagination__page[aria-current="page"] { background: var(--jf-accent); border-color: var(--jf-accent); color: var(--jf-accent-contrast); cursor: default; }
+.jf-pagination__page:disabled, .jf-pagination__step:disabled { opacity: 0.5; cursor: not-allowed; }
+.jf-pagination__gap { min-width: 1.5rem; text-align: center; color: var(--jf-text-3); }
+@media (max-width: 560px) { .jf-pagination { justify-content: center; } .jf-pagination__step { padding: 0 0.5rem; } }
+`;
+const PAGINATION_STYLE_ID = "jf-admin-bridge-pagination";
+
 /** Copied from the admin's own stylesheet (apps/server/admin-ui/src/styles/admin.css); keep in step. */
 const PRIMITIVES_CSS = `
 .jf-icon { display: block; flex-shrink: 0; }
@@ -121,7 +140,7 @@ export function applyAdminStyles(): void {
   if (document.getElementById(PRIMITIVES_STYLE_ID)) return;
   const style = document.createElement("style");
   style.id = PRIMITIVES_STYLE_ID;
-  style.textContent = TOKENS_CSS + PRIMITIVES_CSS;
+  style.textContent = TOKENS_CSS + PRIMITIVES_CSS + PAGINATION_CSS;
   document.head.prepend(style);
 }
 
@@ -276,4 +295,144 @@ export function toast(message: string, options: { tone?: "ok" | "error" | "neutr
     element.remove();
   }, options.timeout ?? 4000);
   return element;
+}
+
+/**
+ * The page buttons of a numbered list: always the first and last page, the
+ * current page with `around` pages on each side, and `null` for a gap shown
+ * as "…". A gap of exactly one page shows that page instead. The admin's own
+ * lists use the same rules.
+ *
+ *   pageItems(6, 20) → [1, null, 5, 6, 7, null, 20]
+ */
+export function pageItems(page: number, pages: number, around = 1): Array<number | null> {
+  const last = Math.max(1, Math.trunc(pages) || 1);
+  const current = Math.min(Math.max(1, Math.trunc(page) || 1), last);
+  const shown = new Set<number>([1, last]);
+  for (let n = current - around; n <= current + around; n += 1) if (n >= 1 && n <= last) shown.add(n);
+  const sorted = [...shown].sort((a, b) => a - b);
+  const items: Array<number | null> = [];
+  sorted.forEach((n, index) => {
+    const before = sorted[index - 1];
+    if (before !== undefined && n - before === 2) items.push(before + 1);
+    else if (before !== undefined && n - before > 2) items.push(null);
+    items.push(n);
+  });
+  return items;
+}
+
+/** The words of `pagination`, for the admin's language. `{from}`, `{to}`, `{total}` and `{page}` are filled in. */
+export interface PaginationLabels {
+  label?: string;
+  previous?: string;
+  next?: string;
+  /** "{from}–{to} of {total}" */
+  range?: string;
+  /** "Page {page}", read out for each number. */
+  page?: string;
+}
+
+const PAGINATION_LABELS: Required<PaginationLabels> = {
+  label: "Pages",
+  previous: "Previous",
+  next: "Next",
+  range: "{from}–{to} of {total}",
+  page: "Page {page}",
+};
+
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
+/**
+ * Numbered pages under a list, with the total: "1–50 of 1,234", Previous,
+ * the page numbers and Next, like the admin's own lists. `page` counts from
+ * 1; `onPage` gets the page to load. Returns an empty element for an empty
+ * list; with one page only the total shows. Build it again after each load.
+ * Its styles load with `applyAdminStyles()`, or on their own the first time
+ * when the app keeps its own stylesheet; they use the admin's `--jf-*` tokens.
+ */
+export function pagination(options: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPage: (page: number) => void;
+  labels?: PaginationLabels;
+  /** For the numbers, such as "nl"; the document's language by default. */
+  locale?: string;
+  disabled?: boolean;
+}): HTMLElement {
+  if (!document.getElementById(PRIMITIVES_STYLE_ID) && !document.getElementById(PAGINATION_STYLE_ID)) {
+    const style = document.createElement("style");
+    style.id = PAGINATION_STYLE_ID;
+    style.textContent = PAGINATION_CSS;
+    document.head.append(style);
+  }
+  const words = { ...PAGINATION_LABELS, ...options.labels };
+  const nav = document.createElement("nav");
+  nav.className = "jf-pagination";
+  nav.setAttribute("aria-label", words.label);
+  const total = Math.max(0, Math.trunc(options.total) || 0);
+  if (!total) {
+    nav.hidden = true;
+    return nav;
+  }
+  const size = Math.max(1, Math.trunc(options.pageSize) || 1);
+  const pages = Math.max(1, Math.ceil(total / size));
+  const current = Math.min(Math.max(1, Math.trunc(options.page) || 1), pages);
+  const locale = options.locale || document.documentElement.lang || undefined;
+  const number = (value: number) => {
+    try {
+      return value.toLocaleString(locale);
+    } catch {
+      return String(value);
+    }
+  };
+  const status = document.createElement("span");
+  status.className = "jf-pagination__total";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  status.textContent = fill(words.range, { from: number((current - 1) * size + 1), to: number(Math.min(current * size, total)), total: number(total) });
+  nav.append(status);
+  if (pages === 1) return nav;
+  const row = document.createElement("span");
+  row.className = "jf-pagination__pages";
+  const step = (text: string, target: number, off: boolean, before: boolean) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "jf-pagination__step";
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = before ? "‹ " : " ›";
+    if (before) button.append(arrow, text);
+    else button.append(text, arrow);
+    button.disabled = off;
+    button.addEventListener("click", () => options.onPage(target));
+    return button;
+  };
+  row.append(step(words.previous, current - 1, Boolean(options.disabled) || current === 1, true));
+  for (const item of pageItems(current, pages)) {
+    if (item === null) {
+      const gap = document.createElement("span");
+      gap.className = "jf-pagination__gap";
+      gap.setAttribute("aria-hidden", "true");
+      gap.textContent = "…";
+      row.append(gap);
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "jf-pagination__page";
+    button.textContent = number(item);
+    button.setAttribute("aria-label", fill(words.page, { page: number(item) }));
+    if (item === current) button.setAttribute("aria-current", "page");
+    else {
+      button.disabled = Boolean(options.disabled);
+      button.addEventListener("click", () => options.onPage(item));
+    }
+    row.append(button);
+  }
+  row.append(step(words.next, current + 1, Boolean(options.disabled) || current === pages, false));
+  nav.append(row);
+  return nav;
 }

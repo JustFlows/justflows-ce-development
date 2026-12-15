@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const runs: Array<{ sql: string; params: unknown[] }> = [];
 const users: Record<string, { id: string; email: string; display_name: string; role: string; username: string }> = {
   "user-1": { id: "user-1", email: "sam@example.com", display_name: "Sam", role: "bookings-staff", username: "sam" },
+  "walk-in": { id: "walk-in", email: "0b6f7d3e-0000-4000-8000-000000000000@guest.invalid", display_name: "Walk-in", role: "guest", username: "walk-in-abc123" },
 };
 const sendTemplateMail = vi.fn(async (_input: { to: string; key: string; values: Record<string, string> }) => ({ ok: true as const }));
 const auditLog = vi.fn();
@@ -63,5 +64,10 @@ describe("sendPasswordSetup", () => {
     sendTemplateMail.mockResolvedValueOnce({ ok: false, error: "smtp down" } as never);
     expect(await sendPasswordSetup("site-1", "user-1", { userId: "admin", role: "administrator" })).toMatchObject({ ok: false, status: 502 });
     expect(auditLog).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: "failure" }));
+  });
+
+  it("never mails a guest's placeholder address", async () => {
+    expect(await sendPasswordSetup("site-1", "walk-in", { userId: "admin", role: "administrator" })).toMatchObject({ ok: false, status: 409 });
+    expect(sendTemplateMail).not.toHaveBeenCalled();
   });
 });

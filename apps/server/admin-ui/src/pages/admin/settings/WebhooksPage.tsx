@@ -1,5 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useT } from "../../../i18n/I18nProvider";
+import { Pagination } from "@components/ui/Pagination";
+
+/** Deliveries per page of the history. */
+const PAGE_SIZE = 50;
 
 type Endpoint = { id: string; name: string; url: string; events: string[]; active: boolean };
 type Delivery = {
@@ -31,6 +35,9 @@ export default function WebhooksPage() {
   const [endpoints, setEndpoints] = useState<Endpoint[]>([]);
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [deliveryTotal, setDeliveryTotal] = useState(0);
+  const [deliveryPage, setDeliveryPage] = useState(1);
+  const [pageLoading, setPageLoading] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [editing, setEditing] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
@@ -38,14 +45,28 @@ export default function WebhooksPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  async function load() {
-    const [config, history] = await Promise.all([
+  async function loadDeliveries(page: number) {
+    const history = await json<{ deliveries: Delivery[]; total?: number; page?: number }>(
+      `/api/webhooks/deliveries/history?page=${page}&pageSize=${PAGE_SIZE}`,
+    );
+    setDeliveries(history.deliveries);
+    setDeliveryTotal(history.total ?? history.deliveries.length);
+    setDeliveryPage(history.page ?? page);
+  }
+  /** Endpoints and the current page of the history; a save or redelivery stays on that page. */
+  async function load(page = deliveryPage) {
+    const [config] = await Promise.all([
       json<{ endpoints: Endpoint[]; eventTypes: string[] }>("/api/webhooks"),
-      json<{ deliveries: Delivery[] }>("/api/webhooks/deliveries/history"),
+      loadDeliveries(page),
     ]);
     setEndpoints(config.endpoints);
     setEventTypes(config.eventTypes);
-    setDeliveries(history.deliveries);
+  }
+  function turnPage(page: number) {
+    setPageLoading(true);
+    void loadDeliveries(page)
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setPageLoading(false));
   }
   useEffect(() => {
     void load()
@@ -345,6 +366,16 @@ export default function WebhooksPage() {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="jf-card__body">
+          <Pagination
+            page={deliveryPage}
+            pageSize={PAGE_SIZE}
+            total={deliveryTotal}
+            onPage={turnPage}
+            label={t("webhooks.deliveries")}
+            disabled={pageLoading}
+          />
         </div>
       </section>
     </div>

@@ -177,6 +177,11 @@ request re-renders with the new `srcset`. Run it after changing widths, formats,
 or quality. Progress and per-file failures are shown while it runs.
 
 `POST /api/media/regenerate` starts it (administrators only, rate-limited);
+The media library shows 40 items to a page with page numbers and the total,
+covering the whole library. `GET /api/media?page=&pageSize=&kind=` (at most
+200 a page) returns `{ items, total, page, pageSize }`; without `page` it
+returns the newest items as before.
+
 `GET /api/media/regenerate/status` returns progress. One run per process at a
 time.
 

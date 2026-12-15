@@ -4,7 +4,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireRole } from "../../middleware/auth.js";
 import { auditFromRequest } from "../../lib/security/audit-log.js";
-import { listTrash, purgeTrashItem, restoreTrashItem } from "../../lib/content/trash.js";
+import { listTrash, pageTrash, purgeTrashItem, restoreTrashItem } from "../../lib/content/trash.js";
 import { invalidatePublicPages } from "../../lib/cache/public-cache.js";
 import { param } from "../../lib/http/params.js";
 
@@ -18,6 +18,16 @@ const BulkSchema = z.object({
 });
 
 router.get("/", requireRole("administrator", "editor"), async (req, res) => {
+  /** With `page`, a numbered page and the totals; without it, every item as before. */
+  if (req.query.page !== undefined) {
+    res.json(
+      await pageTrash(req.session!.siteId, {
+        page: Number(req.query.page),
+        pageSize: Number(req.query.pageSize ?? req.query.limit ?? "50"),
+      }),
+    );
+    return;
+  }
   res.json({ items: await listTrash(req.session!.siteId) });
 });
 

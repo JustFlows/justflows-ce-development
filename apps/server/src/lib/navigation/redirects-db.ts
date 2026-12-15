@@ -290,16 +290,26 @@ export interface NotFoundRow {
   firstSeen: string;
   lastSeen: string;
 }
-export async function listNotFound(siteId: string, offset = 0): Promise<NotFoundRow[]> {
+/** The 404 log keeps the last 30 days; older rows are not shown or counted. */
+function notFoundCutoff(): string {
+  return new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 19).replace("T", " ");
+}
+/** How many missed paths the 404 log shows, for its numbered pages. */
+export async function countNotFound(siteId: string): Promise<number> {
+  const rows = await (await getDb()).query<{ total: number | string }>(
+    "SELECT COUNT(*) AS total FROM redirect_not_found WHERE site_id = ? AND last_seen >= ?",
+    [siteId, notFoundCutoff()],
+  );
+  return Number(rows[0]?.total ?? 0);
+}
+/** Missed paths, most recent first: `limit` (1–100, default 100) rows after `offset`. */
+export async function listNotFound(siteId: string, offset = 0, limit = 100): Promise<NotFoundRow[]> {
+  const take = Math.min(Math.max(Math.trunc(limit) || 100, 1), 100);
   const rows = await (
     await getDb()
   ).query<{ path: string; hits: number; referrer: string; first_seen: string; last_seen: string }>(
-    "SELECT path, hits, referrer, first_seen, last_seen FROM redirect_not_found WHERE site_id = ? AND last_seen >= ? ORDER BY last_seen DESC, path_hash LIMIT 100 OFFSET ?",
-    [
-      siteId,
-      new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 19).replace("T", " "),
-      offset,
-    ],
+    "SELECT path, hits, referrer, first_seen, last_seen FROM redirect_not_found WHERE site_id = ? AND last_seen >= ? ORDER BY last_seen DESC, path_hash LIMIT ? OFFSET ?",
+    [siteId, notFoundCutoff(), take, offset],
   );
   return rows.map((r) => ({
     path: r.path,

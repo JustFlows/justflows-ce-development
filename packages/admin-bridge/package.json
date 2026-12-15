@@ -1,6 +1,6 @@
 {
   "name": "@justflows/admin-bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": false,
   "description": "Justflows admin bridge — the tiny postMessage client a plugin's admin app uses to talk to the admin shell",
   "repository": {

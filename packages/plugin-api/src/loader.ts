@@ -184,6 +184,7 @@ const NULL_DATABASES: PluginDatabasesApi = {
   upsert: async () => undefined,
   findOne: async () => undefined,
   find: async () => [],
+  count: async () => 0,
   delete: async () => undefined,
   insert: async () => false,
   update: async () => 0,
@@ -898,10 +899,15 @@ export class PluginLoader {
           if (!users.delete || !users.find) {
             return { ok: false, status: 501, error: "Deleting users is not available in this runtime." };
           }
-          /** Only accounts wholly this plugin's: every role they hold is one it registered. */
+          /**
+           * Only accounts wholly this plugin's: every role they hold is one it
+           * registered, or `guest` (an unclaimed guest account, which grants
+           * nothing and belongs to no plugin). A claimed guest has a real role
+           * and is refused.
+           */
           const user = await users.find(target);
           if (!user) return { ok: false, status: 404, error: "User not found." };
-          const own = user.roles.length > 0 && user.roles.every((role) => this.roleRegistry.get(role)?.pluginId === pluginId);
+          const own = user.roles.length > 0 && user.roles.every((role) => role === "guest" || this.roleRegistry.get(role)?.pluginId === pluginId);
           if (!own) return { ok: false, status: 403, error: "Plugins can only delete users whose every role they registered." };
           return users.delete({ userId: user.id }, actor);
         },
@@ -920,6 +926,27 @@ export class PluginLoader {
           const own = user.roles.length > 0 && user.roles.every((role) => this.roleRegistry.get(role)?.pluginId === pluginId);
           if (!self && !own) return { ok: false, status: 403, error: "Plugins can only update the acting member's own account, or accounts whose every role they registered." };
           return users.updateProfile({ userId: user.id }, fields, actor);
+        },
+        /** The host checks the acting staff member's own `users:manage` and the Users rules. */
+        updateAccount: async (target, fields, actor) => {
+          if (!permissions.has("users:manage")) {
+            throw new Error(`Plugin "${pluginId}" cannot update users without the "users:manage" permission`);
+          }
+          const users = this.usersFactory(pluginId, siteId, permissions);
+          if (!users.updateAccount) {
+            return { ok: false, status: 501, error: "Updating accounts is not available in this runtime." };
+          }
+          return users.updateAccount(target, fields ?? {}, actor);
+        },
+        ensureGuest: async (input, actor) => {
+          if (!permissions.has("users:guests") && !permissions.has("users:manage")) {
+            throw new Error(`Plugin "${pluginId}" cannot add guest accounts without the "users:guests" permission`);
+          }
+          const users = this.usersFactory(pluginId, siteId, permissions);
+          if (!users.ensureGuest) {
+            return { ok: false, status: 501, error: "Guest accounts are not available in this runtime." };
+          }
+          return users.ensureGuest(input, actor);
         },
         get: async (userId) => {
           if (!permissions.has("users:manage")) {

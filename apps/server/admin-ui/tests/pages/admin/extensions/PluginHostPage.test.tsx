@@ -296,67 +296,51 @@ describe("PluginHostPage", () => {
     expect(screen.queryByRole("link", { name: "Import" })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/setup"))).toBe(false);
     expect(
-      fetchMock.mock.calls.some(([input]) => String(input).includes("/api/content?type=product")),
+      fetchMock.mock.calls.some(([input]) => String(input) === "/api/content?page=1&pageSize=50&group=1&type=product"),
     ).toBe(true);
   });
 
-  it("lists the default language once when a product has translations", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        withSession((path) => {
-          if (path.includes("/api/plugins/admin-menu")) return jsonResponse({ items: shopMenu });
-          if (path.includes("/api/content-types")) {
-            return jsonResponse({ types: [{ slug: "product", label: "Product" }] });
-          }
-          if (path.includes("/api/languages/active")) {
-            return jsonResponse({
-              languages: [
-                { code: "en-US", isDefault: true },
-                { code: "nl-NL", isDefault: false },
-              ],
-            });
-          }
-          if (path.includes("/api/content?")) {
-            return jsonResponse({
-              items: [
-                {
-                  id: "prod-nl",
-                  type: "product",
-                  title: "",
-                  slug: "kids-raincoat",
-                  locale: "nl-NL",
-                  translationGroupId: "prod-en",
-                  status: "draft",
-                  updatedAt: "2026-09-24T00:00:00.000Z",
-                },
-                {
-                  id: "prod-en",
-                  type: "product",
-                  title: "Kids raincoat",
-                  slug: "kids-raincoat",
-                  locale: "en-US",
-                  translationGroupId: "prod-en",
-                  status: "published",
-                  updatedAt: "2026-09-24T00:00:00.000Z",
-                },
-                {
-                  id: "prod-only-nl",
-                  type: "product",
-                  title: "Alleen Nederlands",
-                  slug: "alleen-nederlands",
-                  locale: "nl-NL",
-                  translationGroupId: "prod-only-nl",
-                  status: "draft",
-                  updatedAt: "2026-09-23T00:00:00.000Z",
-                },
-              ],
-            });
-          }
-          return jsonResponse({});
-        }),
-      ),
+  it("lists what the server groups: one row per translation group", async () => {
+    const fetchMock = vi.fn(
+      withSession((path) => {
+        if (path.includes("/api/plugins/admin-menu")) return jsonResponse({ items: shopMenu });
+        if (path.includes("/api/content-types")) {
+          return jsonResponse({ types: [{ slug: "product", label: "Product" }] });
+        }
+        if (path.includes("/api/content?")) {
+          /** `group=1`: the server already picked the default-language entry of each group. */
+          return jsonResponse({
+            items: [
+              {
+                id: "prod-en",
+                type: "product",
+                title: "Kids raincoat",
+                slug: "kids-raincoat",
+                locale: "en-US",
+                translationGroupId: "prod-en",
+                status: "published",
+                updatedAt: "2026-09-24T00:00:00.000Z",
+              },
+              {
+                id: "prod-only-nl",
+                type: "product",
+                title: "Alleen Nederlands",
+                slug: "alleen-nederlands",
+                locale: "nl-NL",
+                translationGroupId: "prod-only-nl",
+                status: "draft",
+                updatedAt: "2026-09-23T00:00:00.000Z",
+              },
+            ],
+            total: 2,
+            page: 1,
+            pageSize: 50,
+          });
+        }
+        return jsonResponse({});
+      }),
     );
+    vi.stubGlobal("fetch", fetchMock);
 
     renderHost("/admin/plugins/justflows.store/products");
 
@@ -365,11 +349,14 @@ describe("PluginHostPage", () => {
       "/admin/content/prod-en",
     );
     expect(screen.getAllByText("/kids-raincoat")).toHaveLength(1);
-    expect(screen.getAllByText("nl-NL")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Alleen Nederlands" })).toHaveAttribute(
       "href",
       "/admin/content/prod-only-nl",
     );
+    const contentCalls = fetchMock.mock.calls.map(([input]) => String(input)).filter((url) => url.includes("/api/content?"));
+    expect(contentCalls.every((url) => url.includes("group=1"))).toBe(true);
+    /** The server picks the default language; the page no longer reads the language list. */
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/languages/active"))).toBe(false);
   });
 
   it("links the product list to a separate import page", async () => {
@@ -572,7 +559,7 @@ describe("PluginHostPage", () => {
     );
   });
 
-  it("pages through every product until the content cursor is exhausted", async () => {
+  it("numbers the product pages with the total and asks the server for each page", async () => {
     const fetchMock = vi.fn(
       withSession((path) => {
         if (path.includes("/api/plugins/admin-menu")) {
@@ -582,34 +569,22 @@ describe("PluginHostPage", () => {
           return jsonResponse({ types: [{ slug: "product", label: "Product" }] });
         }
         if (path.includes("/api/content?")) {
-          if (path.includes("cursor=")) {
-            return jsonResponse({
-              items: [
-                {
-                  id: "prod-2",
-                  type: "product",
-                  title: "Second product",
-                  slug: "second",
-                  locale: "en-US",
-                  status: "published",
-                  updatedAt: "2026-08-27T00:00:00.000Z",
-                },
-              ],
-            });
-          }
+          const page = Number(new URL(path, "http://admin.test").searchParams.get("page"));
           return jsonResponse({
             items: [
               {
-                id: "prod-1",
+                id: `prod-${page}`,
                 type: "product",
-                title: "First product",
-                slug: "first",
+                title: `Product on page ${page}`,
+                slug: `p${page}`,
                 locale: "en-US",
                 status: "published",
                 updatedAt: "2026-08-28T00:00:00.000Z",
               },
             ],
-            nextCursor: "c1",
+            total: 120,
+            page,
+            pageSize: 50,
           });
         }
         return jsonResponse({});
@@ -619,9 +594,13 @@ describe("PluginHostPage", () => {
 
     renderHost("/admin/plugins/justflows.store/products");
 
-    expect(await screen.findByRole("link", { name: "First product" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Second product" })).toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("cursor=c1"))).toBe(true);
+    expect(await screen.findByRole("link", { name: "Product on page 1" })).toBeInTheDocument();
+    expect(screen.getByText("1–50 of 120")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+    expect(await screen.findByRole("link", { name: "Product on page 2" })).toBeInTheDocument();
+    expect(screen.getByText("51–100 of 120")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("page=2&pageSize=50&group=1&type=product"))).toBe(true);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("cursor="))).toBe(false);
   });
 
   it("shows an empty catalog when there are no product entries", async () => {

@@ -512,11 +512,19 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
     }
 
     const db = await getDb();
-    const existing = await db.query<{ id: string }>(
-      "SELECT id FROM users WHERE site_id = ? AND (email = ? OR username = ?) LIMIT 1",
+    const existing = await db.query<{ id: string; email: string; role: string }>(
+      "SELECT id, email, role FROM users WHERE site_id = ? AND (email = ? OR username = ?) LIMIT 2",
       [siteId, email, username],
     );
-    if (existing[0]) {
+    /**
+     * The email of a guest account (someone who booked or bought before) is
+     * not taken: the person proves it is theirs through an emailed link, and
+     * that link turns the guest into their account. The password typed here
+     * is not used, so nobody can take over a guest by knowing the address.
+     */
+    const { GUEST_ROLE } = await import("../../lib/auth/guest-role.js");
+    const guest = existing.find((row) => String(row.email) === email && String(row.role) === GUEST_ROLE);
+    if (existing.some((row) => row !== guest)) {
       res.status(409).json({ error: "That email or username is already registered" });
       return;
     }
@@ -530,6 +538,17 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
 
     if (!spendRegistrationFormToken(parsed.data.formToken ?? "")) {
       res.status(400).json({ error: REGISTRATION_REFRESH });
+      return;
+    }
+
+    if (guest) {
+      const { sendPasswordSetup } = await import("../../lib/auth/password-reset.js");
+      const mail = await sendPasswordSetup(siteId, String(guest.id), { userId: String(guest.id), role: GUEST_ROLE });
+      if (!mail.ok) {
+        res.status(503).json({ error: "We could not send the email to finish your account. Try again later." });
+        return;
+      }
+      res.status(202).json({ ok: true, emailed: true });
       return;
     }
 

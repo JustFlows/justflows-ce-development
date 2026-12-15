@@ -32,6 +32,7 @@ router.get("/", requireRole("administrator", "editor"), async (req, res) => {
       status: req.query.status as string | undefined,
       limit: Number(req.query.limit ?? "30"),
       page: Number(req.query.page ?? "1"),
+      clampPage: true,
     }),
   );
 });

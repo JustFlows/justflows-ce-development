@@ -30,7 +30,7 @@ import {
   updateSiteUser,
   type PlatformOperator,
 } from "../../lib/tenancy/site-users.js";
-import { CreateUserSchema } from "../../lib/auth/users-admin.js";
+import { CreateUserSchema, usersPageQuery } from "../../lib/auth/users-admin.js";
 import { STORED_ROLE_ID } from "../../lib/auth/rbac.js";
 import { PasswordSchema } from "../../lib/auth/password-policy.js";
 import { sendServerError } from "../../lib/http/send-error.js";
@@ -92,6 +92,34 @@ router.get("/overview", async (_req, res) => {
     settings: readSaasSettings(settings[0]?.value),
     installationPort: installationDatabasePort(),
   });
+});
+
+/**
+ * The Sites screen: one page of every workspace's websites, oldest first, with
+ * the workspace name and primary hostname. `page` from 1 (clamped to the last
+ * page), `pageSize` 1–200 (default 50); returns `total`, `page`, `pageSize`.
+ */
+router.get("/sites", async (req, res) => {
+  try {
+    const db = await getControlDb();
+    const one = (value: unknown) => (typeof value === "string" ? value : undefined);
+    const pageSize = Math.min(Math.max(Math.trunc(Number(one(req.query.pageSize) ?? one(req.query.limit) ?? 50)) || 50, 1), 200);
+    const counted = await db.query<{ total: number | string }>("SELECT COUNT(*) AS total FROM sites");
+    const total = Number(counted[0]?.total ?? 0);
+    const page = Math.min(Math.max(Math.trunc(Number(one(req.query.page) ?? 1)) || 1, 1), Math.max(1, Math.ceil(total / pageSize)));
+    const sites = await db.query(
+      `SELECT s.id, s.tenant_id, t.name AS tenant_name, s.name, s.url, s.status, d.hostname
+       FROM sites s
+       LEFT JOIN tenants t ON t.id = s.tenant_id
+       LEFT JOIN site_domains d ON d.site_id = s.id AND d.is_primary = ?
+       ORDER BY s.created_at ASC, s.id ASC
+       LIMIT ? OFFSET ?`,
+      [true, pageSize, (page - 1) * pageSize],
+    );
+    res.json({ sites, total, page, pageSize });
+  } catch (err) {
+    sendServerError(res, "platform sites", err);
+  }
 });
 
 function installationDatabasePort(): number {
@@ -233,7 +261,9 @@ const SiteUserPasswordSchema = z.object({ newPassword: PasswordSchema });
 
 router.get("/sites/:id/users", async (req, res) => {
   try {
-    send(res, await listSiteUsers(String(req.params.id)));
+    /** `page` pages the list (guests included unless `guests=0`); without it every user, as before. */
+    const query = usersPageQuery({ guests: "1", ...(req.query as Record<string, unknown>) });
+    send(res, await listSiteUsers(String(req.params.id), query));
   } catch (err) {
     sendServerError(res, "platform site users", err);
   }

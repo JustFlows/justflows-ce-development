@@ -6,6 +6,11 @@ import { useT } from "../../../i18n/I18nProvider";
 import PersonalDataPanel from "./PersonalDataPanel";
 import { AccountSecuritySections } from "../security/AccountSecurityPage";
 
+/** A guest made without an email has a placeholder on the reserved `.invalid` domain: show it as empty. */
+function shownEmail(value: string): string {
+  return value.toLowerCase().endsWith("@guest.invalid") ? "" : value.toLowerCase();
+}
+
 interface User {
   id: string;
   email: string;
@@ -89,6 +94,9 @@ export default function EditUserPage() {
 
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
+  /** Editable only for an unclaimed guest account; empty for a guest made without one. */
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [role, setRole] = useState("subscriber");
   const [additionalRoles, setAdditionalRoles] = useState<string[]>([]);
@@ -117,6 +125,8 @@ export default function EditUserPage() {
         const loaded = fromApi(data.user);
         setUser(loaded);
         setDisplayName(loaded.displayName);
+        setEmail(shownEmail(loaded.email));
+        setUsername(loaded.username);
         setBirthDate(loaded.birthDate);
         setRole(loaded.roleId);
         setAdditionalRoles(loaded.additionalRoles);
@@ -156,6 +166,9 @@ export default function EditUserPage() {
     return value.split(",").map((entry) => entry.trim()).filter(Boolean);
   }
 
+  /** Staff who manage users change any email; an administrator's only by an administrator or themselves, as on the server. */
+  const canEditEmail = Boolean(user) && canManage && (user?.role !== "administrator" || isAdministrator || session?.id === user?.id);
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!user) return;
@@ -182,6 +195,10 @@ export default function EditUserPage() {
         ownOnly !== (baselineScope.ownership === "self");
 
       const body: Record<string, unknown> = { displayName };
+      const nextEmail = email.trim().toLowerCase();
+      if (canEditEmail && nextEmail && nextEmail !== shownEmail(user.email)) body.email = nextEmail;
+      const nextUsername = username.trim().replace(/^@/, "");
+      if (canManage && nextUsername && nextUsername !== user.username) body.username = nextUsername;
       if (birthDate !== user.birthDate) body.birthDate = birthDate || null;
       if (roleChanged) {
         const selected = roles.find((entry) => entry.id === role);
@@ -213,6 +230,8 @@ export default function EditUserPage() {
         ? {
             ...current,
             displayName,
+            ...(typeof body.email === "string" ? { email: body.email } : {}),
+            ...(typeof body.username === "string" ? { username: body.username } : {}),
             roleId: role,
             additionalRoles: nextAdditional,
             grants,
@@ -352,11 +371,32 @@ export default function EditUserPage() {
             <div className="jf-grid jf-grid--2">
               <div className="jf-field">
                 <label className="jf-field__label" htmlFor="jf-edit-email">{t("users.edit.emailAddress")}</label>
-                <input id="jf-edit-email" className="jf-input" type="email" value={user.email} disabled />
+                <input
+                  id="jf-edit-email"
+                  className="jf-input"
+                  type="email"
+                  value={canEditEmail ? email : user.email}
+                  disabled={!canEditEmail}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                {canEditEmail ? (
+                  <span className="jf-field__hint">
+                    {t(user.role === "guest" ? "users.edit.guestEmailHint" : session?.id === user.id ? "users.edit.ownEmailHint" : "users.edit.emailChangeHint")}
+                  </span>
+                ) : null}
               </div>
               <div className="jf-field">
                 <label className="jf-field__label" htmlFor="jf-edit-username">{t("users.edit.username")}</label>
-                <input id="jf-edit-username" className="jf-input" value={`@${user.username}`} disabled />
+                <input
+                  id="jf-edit-username"
+                  className="jf-input"
+                  value={canManage ? username : `@${user.username}`}
+                  disabled={!canManage}
+                  maxLength={60}
+                  autoComplete="off"
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+                {canManage ? <span className="jf-field__hint">{t("users.edit.usernameHint")}</span> : null}
               </div>
             </div>
             <div className="jf-grid jf-grid--2">

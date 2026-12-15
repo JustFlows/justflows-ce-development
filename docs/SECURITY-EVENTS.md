@@ -11,6 +11,10 @@ site is also capped at 100,000 rows by default; `JF_AUDIT_MAX_ROWS_PER_SITE`
 accepts values from 1,000 through 1,000,000. Once the cap is reached, the
 oldest rows are removed first.
 
+The Audit log screen shows 50 events to a page with page numbers and the
+total, so older events stay reachable. `GET /api/audit` takes `page` and
+`pageSize` (at most 500); without `page` it returns the newest rows as before.
+
 Deleting security events requires the exact confirmation phrase shown in the
 administrator. Deletion affects only the selected site and leaves a new audit
 marker containing the number removed, not their contents.

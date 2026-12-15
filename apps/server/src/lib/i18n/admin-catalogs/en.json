@@ -296,6 +296,7 @@
       "media:upload": "Upload files to your media library",
       "media:delete": "Delete files from your media library",
       "users:read": "See your users and their email addresses",
+      "users:guests": "Add guest accounts for people who book, buy or ask for help without signing up",
       "users:manage": "Create, change and remove user accounts",
       "settings:read": "Read your site settings",
       "settings:manage": "Change your site settings",
@@ -421,10 +422,10 @@
       "statusPublished": "Published",
       "statusScheduled": "Scheduled",
       "allLanguages": "All languages",
-      "filteredCount": "{count} of {total}",
       "emptyTitle": "Nothing here yet",
       "emptyCreateFirst": "Create your first post or page to get started.",
       "emptyNoMatches": "No content matches the current filters.",
+      "searchCapped": "Showing the first {count} matches. Add words or filters to narrow the search.",
       "colTitle": "Title",
       "colType": "Type",
       "colLanguage": "Language",
@@ -2436,9 +2437,7 @@
     "referrer": "Latest referrer",
     "firstSeen": "First seen",
     "lastSeen": "Last seen",
-    "createFrom404": "Create redirect from this 404",
-    "previous": "Previous",
-    "next": "Next"
+    "createFrom404": "Create redirect from this 404"
   },
   "search": {
     "title": "Site search",
@@ -2536,6 +2535,7 @@
       "displayNameLabel": "Display name",
       "optionalHint": "(optional)",
       "registrationFailed": "Registration failed",
+      "emailed": "We sent a link to that email address. Open it to choose your password and finish your account.",
       "creatingAccount": "Creating account…",
       "createAccountCta": "Create account →",
       "haveAccount": "Already have an account?",
@@ -2960,10 +2960,7 @@
     "edit": "Edit",
     "blockEmail": "Block email",
     "blockDomain": "Block domain",
-    "blockIp": "Block IP",
-    "previous": "Previous",
-    "next": "Next",
-    "pageOf": "Page {page} of {totalPages}"
+    "blockIp": "Block IP"
   },
   "headerLibrary": {
     "loading": "Loading headers…",
@@ -5807,6 +5804,9 @@
     "joined": "Joined",
     "loadingUsers": "Loading users…",
     "noUsersFound": "No users found.",
+    "searchPlaceholder": "Search users…",
+    "showGuests": "Show guests ({count})",
+    "guestsHint": "People who booked, bought or asked for help without signing up. They cannot sign in until they finish their account from an emailed link.",
     "editUser": "Edit",
     "remove": "Remove",
     "removing": "Removing…",
@@ -5896,7 +5896,11 @@
       "resetFactorsFailed": "Could not remove the sign-in factors.",
       "resetFactorsNotice": "Passkeys, authenticator app and recovery codes removed. The account has been signed out everywhere.",
       "birthDate": "Date of birth",
-      "birthDateHint": "Optional. Plugins use it to check age limits. Only administrators and the member see it."
+      "birthDateHint": "Optional. Plugins use it to check age limits. Only administrators and the member see it.",
+      "guestEmailHint": "A guest account: nobody signs in with it yet. Fixing the email here is safe.",
+      "emailChangeHint": "This is the address they sign in with. When you change it, they are signed out everywhere and the old address gets a notice.",
+      "ownEmailHint": "This is the address you sign in with. The old address gets a notice.",
+      "usernameHint": "Letters, numbers, dots, underscores and hyphens. Must be unique on this site."
     },
     "roles": {
       "title": "Roles and capabilities",
@@ -6844,5 +6848,12 @@
   },
   "backups": {
     "subtitle": "Download, schedule and restore copies of this site."
+  },
+  "pagination": {
+    "label": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "range": "{from}–{to} of {total}",
+    "page": "Page {page}"
   }
 }

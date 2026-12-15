@@ -10,6 +10,7 @@ import {
   getTaxonomy,
   listTaxonomies,
   listTerms,
+  pageTerms,
   TaxonomyCreateSchema,
   TaxonomyError,
   TaxonomyPatchSchema,
@@ -90,6 +91,16 @@ router.delete("/:slug", requireCapability("settings:manage"), async (req, res) =
 
 router.get("/:slug/terms", requireCapability("content:read"), async (req, res) => {
   try {
+    /** With `page`, a numbered page and the total; without it, every term as before. */
+    if (req.query.page !== undefined) {
+      res.json(
+        await pageTerms(req.session!.siteId, param(req.params.slug), {
+          page: Number(req.query.page),
+          pageSize: Number(req.query.pageSize ?? req.query.limit ?? "50"),
+        }),
+      );
+      return;
+    }
     res.json({ terms: await listTerms(req.session!.siteId, param(req.params.slug)) });
   } catch (err) {
     sendTaxonomyError(res, err);

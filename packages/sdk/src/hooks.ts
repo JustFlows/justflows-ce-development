@@ -539,6 +539,15 @@ export interface EmailReceivedEvent {
   readonly inReplyTo?: string;
   readonly references?: readonly string[];
   readonly date?: string;
+  /**
+   * True when the message was sent by a machine, not a person (SDK 1.11.0):
+   * an auto-reply such as out of office, a bounce, a mailing list,
+   * newsletter or notification. Judged from `Auto-Submitted`, `Precedence`,
+   * auto-reply and list headers, delivery reports, and no-reply senders.
+   * Left out otherwise, and by hosts before 1.11.0. Use it to keep such mail
+   * from answering people automatically or opening work for them.
+   */
+  readonly automated?: boolean;
 }
 
 export interface EmailDeliveryEvent extends EmailDeliveryContext {

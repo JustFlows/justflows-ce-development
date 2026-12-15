@@ -8,7 +8,9 @@ const save = vi.fn(async (_site: string, rules: unknown[], _id?: string) =>
   rules.map((r) => ({ ...(r as object), id: "bd922cab-6845-4035-bbdb-4fabbe06f87a" })),
 );
 const clear = vi.fn();
-const list = vi.fn(async () => []);
+const list = vi.fn(async (): Promise<unknown[]> => []);
+const notFound = vi.fn(async (_site: string, _offset?: number, _limit?: number): Promise<unknown[]> => []);
+const countNotFound = vi.fn(async (_site: string) => 0);
 const audit = vi.fn();
 vi.mock("../../../../src/lib/auth/auth-session.js", () => ({
   resolveSession: async () => (role ? { siteId: "s1", userId: "u1", role } : null),
@@ -20,7 +22,8 @@ vi.mock("../../../../src/lib/auth/session.js", async (original) => ({
 vi.mock("../../../../src/lib/navigation/redirects-db.js", () => ({
   listRedirects: () => list(),
   saveRedirects: (site: string, rules: unknown[], id?: string) => save(site, rules, id),
-  listNotFound: async () => [],
+  listNotFound: (site: string, offset?: number, limit?: number) => notFound(site, offset, limit),
+  countNotFound: (site: string) => countNotFound(site),
   clearNotFound: () => clear(),
   redirectContext: async () => ({ history: [], content: [] }),
 }));
@@ -124,5 +127,29 @@ describe("redirect API", () => {
     const response = await send("", "POST", input);
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain("password");
+  });
+  it("pages the rules with a total and keeps the full list without page", async () => {
+    const rules = Array.from({ length: 120 }, (_, i) => ({ ...input, source: `/r${i}`, id: `id-${i}` }));
+    list.mockResolvedValue(rules);
+    const all = await (await send("", "GET")).json();
+    expect(all.rules).toHaveLength(120);
+    expect(all).not.toHaveProperty("total");
+    const second = await (await send("?page=2&pageSize=50", "GET")).json();
+    expect(second).toMatchObject({ total: 120, page: 2, pageSize: 50 });
+    expect(second.rules.map((r: { source: string }) => r.source)[0]).toBe("/r50");
+    const clamped = await (await send("?page=99&pageSize=50", "GET")).json();
+    expect(clamped.page).toBe(3);
+    expect(clamped.rules).toHaveLength(20);
+    expect((await send("?page=0", "GET")).status).toBe(400);
+    list.mockResolvedValue([]);
+  });
+  it("pages the 404 log by page with a total and keeps offset paging", async () => {
+    await send("/not-found?offset=100", "GET");
+    expect(notFound).toHaveBeenLastCalledWith("s1", 100, undefined);
+    expect(countNotFound).not.toHaveBeenCalled();
+    countNotFound.mockResolvedValueOnce(130);
+    const body = await (await send("/not-found?page=5&pageSize=50", "GET")).json();
+    expect(body).toMatchObject({ total: 130, page: 3, pageSize: 50 });
+    expect(notFound).toHaveBeenLastCalledWith("s1", 100, 50);
   });
 });

@@ -137,12 +137,12 @@ The API is limited to 120 requests/minute per client.
 
 | Method | Path                                | Body / response                                                  |
 | ------ | ----------------------------------- | ---------------------------------------------------------------- |
-| GET    | `/api/redirects`                    | `{ rules, content, suggestions }`                                |
+| GET    | `/api/redirects`                    | `{ rules, content, suggestions }`; with `page` (`pageSize` ≤ 100, default 50) `rules` is that page, plus `total`, `page`, `pageSize` |
 | POST   | `/api/redirects`                    | Rule body → `201 { rule }`                                       |
 | PUT    | `/api/redirects/:id`                | Complete rule body → `{ rule }`; set `enabled: false` to disable |
 | GET    | `/api/redirects/export`             | CSV attachment                                                   |
 | POST   | `/api/redirects/import`             | `{ "csv": "…" }` → `201 { rules }`                               |
-| GET    | `/api/redirects/not-found?offset=0` | `{ entries }`, newest first, 100 per page                        |
+| GET    | `/api/redirects/not-found?offset=0` | `{ entries }`, newest first, 100 per page; `?page=&pageSize=` returns `{ entries, total, page, pageSize }` |
 | DELETE | `/api/redirects/not-found`          | Clear the site's log → `{ ok: true }`                            |
 
 ```json

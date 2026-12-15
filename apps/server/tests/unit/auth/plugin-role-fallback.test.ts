@@ -82,4 +82,11 @@ describe("inactive plugin roles", () => {
     state.active = false;
     expect(await effectivePrimaryRole("site-1", "administrator")).toBe("administrator");
   });
+
+  it("keeps a guest a guest instead of giving it the default role", async () => {
+    state.defaultRole = "editor";
+    expect(await effectivePrimaryRole("site-1", "guest")).toBe("guest");
+    const access = await getEffectiveAccess("user-1", "site-1", "guest", dbWithAdditionalRoles([]) as unknown as DbClient);
+    expect(access.capabilities).toEqual([]);
+  });
 });

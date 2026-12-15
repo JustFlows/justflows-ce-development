@@ -6,6 +6,7 @@ const separateRow = { id: "db-1" };
 const separateDatabaseForSite = vi.fn();
 const borrowSeparateDatabase = vi.fn();
 const listUsers = vi.fn();
+const listUsersPage = vi.fn();
 
 vi.mock("../../../src/lib/database/db.js", async () => {
   const { AsyncLocalStorage } = await import("node:async_hooks");
@@ -19,6 +20,7 @@ vi.mock("../../../src/lib/database/db.js", async () => {
 vi.mock("../../../src/lib/tenancy/connections.js", () => ({ separateDatabaseForSite, borrowSeparateDatabase }));
 vi.mock("../../../src/lib/auth/users-admin.js", () => ({
   listUsers,
+  listUsersPage,
   createUser: vi.fn(),
   deleteUser: vi.fn(),
   emitUserEvent: vi.fn(),
@@ -69,6 +71,17 @@ describe("site users for platform operators", () => {
     expect(result.status).toBe(200);
     expect(listUsers).toHaveBeenCalledWith("site-b");
     expect(result.body).toMatchObject({ users: [{ id: "u1" }], site: { separateDatabase: true, userMode: "isolated" } });
+  });
+
+  it("pages the list when asked, keeping the site and roles", async () => {
+    control.query.mockResolvedValueOnce([site({ database_choice: "inherit" })]).mockResolvedValue([]);
+    listUsersPage.mockResolvedValue({ users: [{ id: "u2" }], total: 51, page: 2, pageSize: 50, guests: 0 });
+
+    const result = await listSiteUsers("site-b", { page: 2, pageSize: 50, guests: true, search: "" });
+
+    expect(listUsersPage).toHaveBeenCalledWith("site-b", { page: 2, pageSize: 50, guests: true, search: "" });
+    expect(listUsers).not.toHaveBeenCalled();
+    expect(result.body).toMatchObject({ users: [{ id: "u2" }], total: 51, page: 2, pageSize: 50, roles: [{ id: "administrator" }], site: { siteId: "site-b" } });
   });
 
   it("refuses instead of falling back when the separate database is unreachable", async () => {

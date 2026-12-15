@@ -204,6 +204,12 @@ import {
         captchaToken: await captchaToken(),
       });
       if (!ok) { show(typeof data.error === "string" ? data.error : "Registration failed. Please try again."); return; }
+      /** The email belongs to a guest account (an earlier booking or order): the emailed link finishes it. */
+      if (data.emailed === true) {
+        form.reset();
+        show("We sent a link to that email address. Open it to choose your password and finish your account.", "success");
+        return;
+      }
       window.location.assign(safePath(data.redirectTo, "/"));
       return;
     }

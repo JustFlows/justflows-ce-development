@@ -296,6 +296,7 @@
       "media:upload": "Téléverser des fichiers dans votre médiathèque",
       "media:delete": "Supprimer des fichiers de votre médiathèque",
       "users:read": "Voir vos utilisateurs et leurs adresses e-mail",
+      "users:guests": "Ajouter des comptes invités pour les personnes qui réservent, achètent ou demandent de l'aide sans s'inscrire",
       "users:manage": "Créer, modifier et supprimer des comptes",
       "settings:read": "Lire les réglages de votre site",
       "settings:manage": "Modifier les réglages de votre site",
@@ -419,6 +420,7 @@
       "emptyTitle": "Rien pour le moment",
       "emptyCreateFirst": "Créez votre premier article ou votre première page pour commencer.",
       "emptyNoMatches": "Aucun contenu ne correspond aux filtres actuels.",
+      "searchCapped": "Affichage des {count} premiers résultats. Ajoutez des mots ou des filtres pour affiner la recherche.",
       "colTitle": "Titre",
       "colType": "Type",
       "colLanguage": "Langue",
@@ -432,7 +434,6 @@
       "edit": "Modifier",
       "publishedDraftBadge": "Publié — modifications du brouillon",
       "newItem": "+ Nouveau : {label}",
-      "filteredCount": "{count} sur {total}",
       "statusAll": "Tous",
       "statusDraft": "Brouillon",
       "statusPublished": "Publié",
@@ -2438,8 +2439,6 @@
     "firstSeen": "Premier accès",
     "lastSeen": "Dernier accès",
     "createFrom404": "Créer une redirection depuis cette erreur 404",
-    "previous": "Précédent",
-    "next": "Suivant",
     "help": "Les chemins exacts sont prioritaires, puis les préfixes les plus longs, puis les expressions régulières. Les préfixes se terminent par / et exposent le suffixe dans $1. Les expressions régulières prennent en charge ^/ancien/([^/]+)$, les groupes de chiffres (\\d+) et un (.*) final. Utilisez $1–$9 dans les destinations. Les routes de la plateforme restent prioritaires ; les règles gérées remplacent le contenu public. Les chaînes de requête entrantes sont supprimées, sauf ?p= pour identifier un contenu.",
     "csvHelp": "Importez jusqu’à 500 lignes (1 MiB). Toute ligne invalide ou dupliquée entraîne le rejet de l’import entier. Exportez pour obtenir l’en-tête requis : source,kind,targetType,target,status,enabled.",
     "suggestionsHelp": "Les changements de slug et de permalien ont déjà des redirections 301 automatiques. Examinez une ancienne URL pour créer une règle gérée avec le statut et la destination de votre choix. Désactiver cette règle rétablit la gestion automatique des permaliens.",
@@ -2610,6 +2609,7 @@
     "forgotPasswordLink": "Vous avez oublié votre mot de passe ?",
     "register": {
       "registrationFailed": "L’inscription a échoué",
+      "emailed": "Nous avons envoyé un lien à cette adresse e-mail. Ouvrez-le pour choisir votre mot de passe et finaliser votre compte.",
       "checking": "Vérification…",
       "closedHeading": "Les inscriptions sont fermées",
       "heading": "Créer un compte",
@@ -2773,14 +2773,11 @@
     },
     "onContent": "sur : {title}",
     "spamScore": "Score de spam {score}/100",
-    "pageOf": "Page {page} sur {totalPages}",
     "reasonExternal": "service anti-spam externe : {detail}",
     "flaggedFallback": "signalé",
     "noComments": "Aucun commentaire ({tab})",
     "replyIndicator": "réponse",
     "editedLabel": "modifié",
-    "previous": "Précédent",
-    "next": "Suivant",
     "heldReason": {
       "blocklist": "correspond à une règle de blocage",
       "externalSpam": "signalé par un service anti-spam externe",
@@ -5723,7 +5720,11 @@
       "resetFactorsFailed": "Impossible de supprimer les facteurs de connexion.",
       "resetFactorsNotice": "Clés d’accès, application d’authentification et codes de récupération supprimés. Le compte a été déconnecté partout.",
       "birthDate": "Date de naissance",
-      "birthDateHint": "Facultatif. Les extensions l’utilisent pour vérifier les limites d’âge. Seuls les administrateurs et le membre la voient."
+      "birthDateHint": "Facultatif. Les extensions l’utilisent pour vérifier les limites d’âge. Seuls les administrateurs et le membre la voient.",
+      "guestEmailHint": "Un compte invité : personne ne s'y connecte encore. Vous pouvez corriger l'adresse e-mail ici sans risque.",
+      "emailChangeHint": "C'est l'adresse avec laquelle la personne se connecte. Si vous la modifiez, elle est déconnectée partout et l'ancienne adresse reçoit un avis.",
+      "ownEmailHint": "C'est l'adresse avec laquelle vous vous connectez. L'ancienne adresse reçoit un avis.",
+      "usernameHint": "Lettres, chiffres, points, tirets bas et tirets. Doit être unique sur ce site."
     },
     "roles": {
       "failedToLoadRoles": "Impossible de charger les rôles",
@@ -5785,6 +5786,9 @@
     "joined": "Inscrit le",
     "loadingUsers": "Chargement des utilisateurs…",
     "noUsersFound": "Aucun utilisateur trouvé.",
+    "searchPlaceholder": "Rechercher des utilisateurs…",
+    "showGuests": "Afficher les invités ({count})",
+    "guestsHint": "Personnes qui ont réservé, acheté ou demandé de l'aide sans s'inscrire. Elles ne peuvent se connecter qu'après avoir finalisé leur compte via un lien envoyé par e-mail.",
     "editUser": "Modifier",
     "removing": "Suppression…",
     "remove": "Supprimer",
@@ -6849,5 +6853,12 @@
   },
   "backups": {
     "subtitle": "Télécharger, planifier et restaurer des copies de ce site."
+  },
+  "pagination": {
+    "label": "Pages",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "range": "{from}–{to} sur {total}",
+    "page": "Page {page}"
   }
 }

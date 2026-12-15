@@ -27,6 +27,16 @@ const query = vi.fn(async (sql: string, params: unknown[] = []) => {
       .map((row) => ({ ...row, taxonomy: taxonomies.find((taxonomy) => taxonomy.id === row.taxonomy_id)!.slug }));
   if (sql.startsWith("SELECT id, parent_id FROM terms"))
     return terms.filter((row) => row.site_id === params[0] && row.taxonomy_id === params[1]);
+  if (sql.startsWith("SELECT COUNT(*) AS total FROM terms"))
+    return [{ total: String(terms.filter((row) => row.site_id === params[0] && row.taxonomy_id === params[1]).length) }];
+  if (sql.includes("LIMIT ? OFFSET ?")) {
+    const [site, taxonomy, limit, offset] = params as [string, string, number, number];
+    return terms
+      .filter((row) => row.site_id === site && row.taxonomy_id === taxonomy)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(offset, offset + limit)
+      .map((row) => ({ ...row, taxonomy: taxonomies.find((entry) => entry.id === row.taxonomy_id)!.slug, count: 0 }));
+  }
   if (sql.startsWith("SELECT id, taxonomy_id FROM terms"))
     return terms.filter((row) => row.site_id === params[0] && params.slice(1).includes(row.id));
   return [];
@@ -43,7 +53,7 @@ vi.mock("../../../src/lib/navigation/permalinks-db.js", () => ({
   withTermPermalinkHistory: (siteId: string, mutate: () => Promise<unknown>) => history(siteId, mutate),
 }));
 
-const { createTaxonomy, createTerm, listTaxonomies, setContentTerms, updateTerm, TaxonomyError } = await import(
+const { createTaxonomy, createTerm, listTaxonomies, pageTerms, setContentTerms, updateTerm, TaxonomyError } = await import(
   "../../../src/lib/content/taxonomies-db.js"
 );
 
@@ -117,5 +127,39 @@ describe("assigning terms to content", () => {
     await expect(setContentTerms("s1", { id: "p1", type: "post" }, { category: [RED] })).rejects.toBeInstanceOf(TaxonomyError);
     await expect(setContentTerms("s1", { id: "p1", type: "post" }, { genre: [] })).rejects.toThrow("Unknown taxonomy");
     expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("numbered pages of terms", () => {
+  beforeEach(() => {
+    terms = Array.from({ length: 7 }, (_, i) => ({
+      id: `00000000-0000-4000-8000-0000000001${String(i).padStart(2, "0")}`,
+      site_id: "s1",
+      taxonomy_id: TAG,
+      slug: `tag-${i}`,
+      name: `Tag ${i}`,
+      description: "",
+      parent_id: null,
+    }));
+  });
+
+  it("returns one page in name order with the taxonomy total", async () => {
+    const result = await pageTerms("s1", "tag", { page: 2, pageSize: 3 });
+    expect(result).toMatchObject({ total: 7, page: 2, pageSize: 3 });
+    expect(result.terms.map((term: { slug: string }) => term.slug)).toEqual(["tag-3", "tag-4", "tag-5"]);
+  });
+
+  it("moves a page past the end back to the last page", async () => {
+    const result = await pageTerms("s1", "tag", { page: 40, pageSize: 3 });
+    expect(result.page).toBe(3);
+    expect(result.terms.map((term: { slug: string }) => term.slug)).toEqual(["tag-6"]);
+  });
+
+  it("answers an empty taxonomy with page 1", async () => {
+    expect(await pageTerms("s1", "category", { page: 2 })).toEqual({ terms: [], total: 0, page: 1, pageSize: 50 });
+  });
+
+  it("refuses an unknown taxonomy", async () => {
+    await expect(pageTerms("s1", "nope", { page: 1 })).rejects.toBeInstanceOf(TaxonomyError);
   });
 });
