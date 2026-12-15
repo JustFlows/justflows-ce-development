@@ -47,7 +47,10 @@ body before parsing JSON.
 Non-2xx responses, timeouts, DNS failures, and connection errors retry through
 the jobs scheduler with exponential backoff. A delivery is marked failed after
 five attempts. Admin → Settings → Developer → Webhooks retains the latest delivery records, response
-status/body excerpt, error, and a manual **Redeliver** control.
+status/body excerpt, error, and a manual **Redeliver** control. The delivery
+history shows page numbers and the total; `GET /api/webhooks/deliveries/history`
+takes `page` and `pageSize` (at most 100), and without `page` returns the
+newest 100 as before.
 
 Endpoint URLs are checked when saved and immediately before delivery. Local,
 private, link-local, multicast, credential-bearing, and non-HTTP(S) targets are

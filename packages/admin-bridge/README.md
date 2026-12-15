@@ -49,6 +49,7 @@ Design helpers, exported beside `createAdminBridge`:
 | `homeCardMessage(text)` | a quiet line in place of the number (nothing yet, or no access) |
 | `applyAdminStyles()` | load the admin's primitive styles (buttons, fields, pills, cards, tables, toasts) and token defaults; opt in |
 | `button`, `field`, `pill`, `card`, `table`, `toast` | the admin's primitives as DOM elements |
+| `pagination({ page, pageSize, total, onPage, labels, locale })` | numbered pages with the total under a list, like the admin's own lists; loads its own styles. `pageItems(page, pages)` gives the numbers alone |
 | `icon(name)`, `iconMarkup(name)`, `ADMIN_ICONS`, `lineIconFor` | the admin's line icons, the same set the admin uses; `lineIconFor` maps a name or common emoji to one |
 
 See [Look like the admin](https://github.com/JustFlows/justflows-ce/blob/main/docs/PLUGINS.md#look-like-the-admin) for an example and the icon names.

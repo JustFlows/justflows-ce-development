@@ -296,6 +296,7 @@
       "media:upload": "Bestanden naar je mediabibliotheek uploaden",
       "media:delete": "Bestanden uit je mediabibliotheek verwijderen",
       "users:read": "Je gebruikers en hun e-mailadressen zien",
+      "users:guests": "Gastaccounts toevoegen voor mensen die boeken, kopen of om hulp vragen zonder zich aan te melden",
       "users:manage": "Gebruikersaccounts maken, wijzigen en verwijderen",
       "settings:read": "Je site-instellingen lezen",
       "settings:manage": "Je site-instellingen wijzigen",
@@ -419,6 +420,7 @@
       "emptyTitle": "Nog niets hier",
       "emptyCreateFirst": "Maak je eerste bericht of pagina om te beginnen.",
       "emptyNoMatches": "Er is geen inhoud die aan de huidige filters voldoet.",
+      "searchCapped": "De eerste {count} treffers worden getoond. Voeg woorden of filters toe om de zoekopdracht te verfijnen.",
       "colTitle": "Titel",
       "colType": "Type",
       "colLanguage": "Taal",
@@ -432,7 +434,6 @@
       "edit": "Bewerken",
       "publishedDraftBadge": "Gepubliceerd — conceptwijzigingen",
       "newItem": "+ Nieuw {label}",
-      "filteredCount": "{count} van {total}",
       "statusAll": "Alles",
       "statusDraft": "Concept",
       "statusPublished": "Gepubliceerd",
@@ -2435,8 +2436,6 @@
     "firstSeen": "Eerst gezien",
     "lastSeen": "Laatst gezien",
     "createFrom404": "Omleiding maken voor deze 404",
-    "previous": "Vorige",
-    "next": "Volgende",
     "help": "Exacte paden hebben voorrang, gevolgd door de langste voorvoegsels en regex. Voorvoegsels eindigen op /; het resterende pad is $1. Regex ondersteunt ^/oud/([^/]+)$, cijfergroepen (\\d+) en een afsluitende (.*). Gebruik $1–$9 in bestemmingen. Platformroutes hebben voorrang; beheerde regels gaan vóór openbare inhoud. Inkomende querystrings vervallen, behalve ?p= voor inhoudsidentiteiten.",
     "csvHelp": "Importeer maximaal 500 rijen (1 MiB). De hele import wordt geweigerd als een rij ongeldig of dubbel is. Exporteer om de vereiste kopregel te zien: source,kind,targetType,target,status,enabled.",
     "suggestionsHelp": "Wijzigingen in slugs en permalinks krijgen al automatisch een 301-omleiding. Controleer een oude URL om een beheerde regel te maken met de status en bestemming van je keuze. Als je die regel uitschakelt, geldt weer de automatische permalinkafhandeling.",
@@ -2607,6 +2606,7 @@
     "forgotPasswordLink": "Wachtwoord vergeten?",
     "register": {
       "registrationFailed": "Registratie mislukt",
+      "emailed": "We hebben een link naar dat e-mailadres gestuurd. Open de link om je wachtwoord te kiezen en je account af te maken.",
       "checking": "Controleren…",
       "closedHeading": "Registratie is gesloten",
       "heading": "Account aanmaken",
@@ -2770,14 +2770,11 @@
     },
     "onContent": "op: {title}",
     "spamScore": "Spamscore {score}/100",
-    "pageOf": "Pagina {page} van {totalPages}",
     "reasonExternal": "externe spamdienst: {detail}",
     "flaggedFallback": "gemarkeerd",
     "noComments": "Geen reacties met status ‘{tab}’",
     "replyIndicator": "antwoord",
     "editedLabel": "bewerkt",
-    "previous": "Vorige",
-    "next": "Volgende",
     "heldReason": {
       "blocklist": "voldeed aan een blokkeerregel",
       "externalSpam": "gemarkeerd door een externe spamdienst",
@@ -5720,7 +5717,11 @@
       "resetFactorsFailed": "De inlogfactoren konden niet worden verwijderd.",
       "resetFactorsNotice": "Passkeys, authenticator-app en herstelcodes verwijderd. Het account is overal uitgelogd.",
       "birthDate": "Geboortedatum",
-      "birthDateHint": "Optioneel. Plug-ins gebruiken haar om leeftijdsgrenzen te controleren. Alleen beheerders en het lid zien haar."
+      "birthDateHint": "Optioneel. Plug-ins gebruiken haar om leeftijdsgrenzen te controleren. Alleen beheerders en het lid zien haar.",
+      "guestEmailHint": "Een gastaccount: er logt nog niemand mee in. Je kunt het e-mailadres hier veilig corrigeren.",
+      "emailChangeHint": "Met dit adres logt de persoon in. Als je het wijzigt, wordt die overal uitgelogd en krijgt het oude adres een melding.",
+      "ownEmailHint": "Met dit adres log je zelf in. Het oude adres krijgt een melding.",
+      "usernameHint": "Letters, cijfers, punten, underscores en koppeltekens. Moet uniek zijn op deze site."
     },
     "roles": {
       "failedToLoadRoles": "Rollen konden niet worden geladen",
@@ -5782,6 +5783,9 @@
     "joined": "Lid sinds",
     "loadingUsers": "Gebruikers laden…",
     "noUsersFound": "Geen gebruikers gevonden.",
+    "searchPlaceholder": "Gebruikers zoeken…",
+    "showGuests": "Gasten tonen ({count})",
+    "guestsHint": "Mensen die zonder account boekten, kochten of om hulp vroegen. Ze kunnen pas inloggen als ze hun account afmaken via een gemailde link.",
     "editUser": "Bewerken",
     "removing": "Verwijderen…",
     "remove": "Verwijderen",
@@ -6846,5 +6850,12 @@
   },
   "backups": {
     "subtitle": "Kopieën van deze site downloaden, inplannen en terugzetten."
+  },
+  "pagination": {
+    "label": "Pagina's",
+    "previous": "Vorige",
+    "next": "Volgende",
+    "range": "{from}–{to} van {total}",
+    "page": "Pagina {page}"
   }
 }

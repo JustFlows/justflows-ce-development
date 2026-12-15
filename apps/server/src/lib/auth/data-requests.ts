@@ -172,6 +172,36 @@ export async function listDataRequests(siteId: string, scope: "open" | "handled"
   return rows.map((row) => fromRow(row, names));
 }
 
+export interface DataRequestsPage {
+  requests: DataRequest[];
+  /** Requests in this scope. */
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * One page of the requests in `scope`, in the same order as listDataRequests
+ * (open by due date, handled newest first). `page` from 1, clamped to the last
+ * page; `pageSize` 1–200 (default 50).
+ */
+export async function listDataRequestsPage(
+  siteId: string,
+  scope: "open" | "handled",
+  query: { page?: number; pageSize?: number } = {},
+): Promise<DataRequestsPage> {
+  const db = await getDb();
+  const pageSize = Math.min(Math.max(Math.trunc(Number(query.pageSize ?? 50)) || 50, 1), 200);
+  const where = scope === "open" ? "site_id = ? AND status = 'pending'" : "site_id = ? AND status <> 'pending'";
+  const order = scope === "open" ? "due_at ASC, id ASC" : "handled_at DESC, id DESC";
+  const counted = await db.query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM data_requests WHERE ${where}`, [siteId]);
+  const total = Number(counted[0]?.total ?? 0);
+  const page = Math.min(Math.max(Math.trunc(Number(query.page ?? 1)) || 1, 1), Math.max(1, Math.ceil(total / pageSize)));
+  const rows = await db.query<Row>(`SELECT * FROM data_requests WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`, [siteId, pageSize, (page - 1) * pageSize]);
+  const names = await namesOf(siteId, rows);
+  return { requests: rows.map((row) => fromRow(row, names)), total, page, pageSize };
+}
+
 export async function countOpenDataRequests(siteId: string): Promise<number> {
   const db = await getDb();
   const rows = await db.query<{ n: number | string }>("SELECT COUNT(*) AS n FROM data_requests WHERE site_id = ? AND status = 'pending'", [siteId]);

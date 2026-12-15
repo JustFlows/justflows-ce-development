@@ -304,6 +304,11 @@ all unrelated objects in a provider account. Local totals cover the configured
 uploads, private-file, and static-export folders, rather than database files,
 application dependencies, or the whole server disk.
 
+`GET /api/platform/sites?page=&pageSize=` lists the installation's sites one
+page at a time with the total (platform operator only), and
+`GET /api/platform/sites/:id/users` takes the same `page`, `pageSize`, `q` and
+`role` as `/api/users`, with guests included.
+
 `GET /api/diagnostics/storage` is installation-root administrator only.
 `GET /api/platform/sites/:id/storage` uses the platform operator guard. Both
 return a background measurement state and its latest report, including

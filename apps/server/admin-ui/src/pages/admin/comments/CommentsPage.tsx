@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { sanitizeRichText } from "@justflows/blocks";
 import { useT } from "../../../i18n/I18nProvider";
+import { Pagination } from "@components/ui/Pagination";
 
 interface Comment {
   id: string;
@@ -100,9 +101,11 @@ export default function CommentsPage() {
     setSelected(new Set());
     try {
       const res = await fetch(`/api/comments?status=${status}&page=${toPage}&limit=${PAGE_SIZE}`);
-      const data = (await res.json()) as { comments: Comment[]; total: number };
+      const data = (await res.json()) as { comments: Comment[]; total: number; page?: number };
       setComments(data.comments ?? []);
       setTotal(data.total ?? 0);
+      /** The server moves a page past the end (after a bulk action emptied it) back to the last page. */
+      if (data.page && data.page !== toPage) setPage(data.page);
     } finally {
       setLoading(false);
     }
@@ -209,8 +212,6 @@ export default function CommentsPage() {
     else next.add(id);
     setSelected(next);
   }
-
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="jf-page">
@@ -391,27 +392,7 @@ export default function CommentsPage() {
         )}
       </div>
 
-      {totalPages > 1 && (
-        <div className="jf-row" style={{ gap: "0.75rem", justifyContent: "center", marginTop: "1rem" }}>
-          <button
-            className="jf-btn jf-btn--ghost"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-          >
-            ← {t("comments.previous")}
-          </button>
-          <span className="jf-meta">
-            {t("comments.pageOf", { page, totalPages })}
-          </span>
-          <button
-            className="jf-btn jf-btn--ghost"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          >
-            {t("comments.next")} →
-          </button>
-        </div>
-      )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} disabled={loading} />
     </div>
   );
 }

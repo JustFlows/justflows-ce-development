@@ -12,6 +12,10 @@ import type {
 
 const IDENT = /^[a-z][a-z0-9_]{0,47}$/;
 const MAX_LIMIT = 500;
+/** The furthest a page may start, so a numbered page cannot ask the database to skip without bound. */
+export const MAX_OFFSET = 100_000;
+/** Columns one text search may look through. */
+const MAX_CONTAINS_COLUMNS = 8;
 
 export type RowStatement = { sql: string; params: PluginRowValue[] };
 
@@ -106,6 +110,106 @@ function afterClause(
   return { sql: `(${branches.join(" OR ")})`, params };
 }
 
+/** Values one `in` list may hold. */
+export const MAX_IN_VALUES = 500;
+/** Columns one statement may match against lists. */
+const MAX_IN_COLUMNS = 4;
+
+/**
+ * `col IN (?, ?, …)` for each listed column, so a page of rows can read their
+ * related rows in one statement. An empty list matches nothing (`1 = 0`).
+ * Throws on a null value, too many values, or too many columns.
+ */
+function inClause(
+  lists: PluginRowFindOptions["in"],
+  driver: PluginDatabaseDriver,
+): RowStatement {
+  const columns = Object.entries(lists ?? {});
+  if (columns.length > MAX_IN_COLUMNS) throw new Error(`\`in\` takes at most ${MAX_IN_COLUMNS} columns`);
+  const parts: string[] = [];
+  const params: PluginRowValue[] = [];
+  for (const [col, values] of columns) {
+    if (!Array.isArray(values)) throw new Error(`\`in\` for "${col}" needs a list`);
+    if (values.length > MAX_IN_VALUES) throw new Error(`\`in\` for "${col}" takes at most ${MAX_IN_VALUES} values`);
+    const unique = [...new Set(values)];
+    if (unique.some((value) => value === null || value === undefined)) throw new Error(`\`in\` for "${col}" cannot hold null`);
+    if (unique.length === 0) {
+      parts.push("1 = 0");
+      continue;
+    }
+    parts.push(`${quoteIdent(col, driver)} IN (${unique.map(() => "?").join(", ")})`);
+    params.push(...unique);
+  }
+  return { sql: parts.join(" AND "), params };
+}
+
+/** Words one text search may hold; more are ignored. */
+const MAX_CONTAINS_WORDS = 8;
+
+/**
+ * Case-insensitive text search: every word of the text must appear in one of
+ * the columns, `(LOWER(a) LIKE ? OR LOWER(b) LIKE ?) AND (…)`. Words are
+ * matched literally (`%`, `_` and the backslash are escaped), anywhere in the
+ * value. Empty text adds no condition.
+ */
+function containsClause(
+  contains: PluginRowFindOptions["contains"],
+  driver: PluginDatabaseDriver,
+): RowStatement {
+  const text = (contains?.text ?? "").trim().toLowerCase().slice(0, 200);
+  if (!contains || !text) return { sql: "", params: [] };
+  const columns = [...new Set(contains.columns)];
+  if (columns.length === 0 || columns.length > MAX_CONTAINS_COLUMNS) {
+    throw new Error(`\`contains\` needs 1 to ${MAX_CONTAINS_COLUMNS} columns`);
+  }
+  const escape = driver === "postgres" ? " ESCAPE '\\'" : "";
+  const words = [...new Set(text.split(/\s+/).filter(Boolean))].slice(0, MAX_CONTAINS_WORDS);
+  const groups: string[] = [];
+  const params: PluginRowValue[] = [];
+  for (const word of words) {
+    const pattern = `%${word.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    groups.push(`(${columns.map((col) => `LOWER(${quoteIdent(col, driver)}) LIKE ?${escape}`).join(" OR ")})`);
+    params.push(...columns.map(() => pattern));
+  }
+  return { sql: groups.join(" AND "), params };
+}
+
+/** The shared WHERE of `find` and `count`: site, equality, range, keyset and text search. */
+function filterClause(
+  siteId: string,
+  where: PluginRowMatch | undefined,
+  options: Pick<PluginRowFindOptions, "range" | "after" | "orderBy" | "contains" | "in"> | undefined,
+  driver: PluginDatabaseDriver,
+): RowStatement {
+  const parts = [
+    whereClause(siteId, where, driver),
+    inClause(options?.in, driver),
+    rangeClause(options?.range, driver),
+    afterClause(options?.after, options?.orderBy, driver),
+    containsClause(options?.contains, driver),
+  ];
+  return {
+    sql: parts.map((part) => part.sql).filter(Boolean).join(" AND "),
+    params: parts.flatMap((part) => part.params),
+  };
+}
+
+/** How many rows match, for a total under a paged list. */
+export function countRows(
+  table: string,
+  siteId: string,
+  where: PluginRowMatch | undefined,
+  options: Pick<PluginRowFindOptions, "range" | "contains" | "in"> | undefined,
+  driver: PluginDatabaseDriver,
+): RowStatement {
+  const filter = filterClause(siteId, where, {
+    ...(options?.range ? { range: options.range } : {}),
+    ...(options?.contains ? { contains: options.contains } : {}),
+    ...(options?.in ? { in: options.in } : {}),
+  }, driver);
+  return { sql: `SELECT COUNT(*) AS n FROM ${quoteIdent(table, driver)} WHERE ${filter.sql}`, params: filter.params };
+}
+
 export function selectRows(
   table: string,
   siteId: string,
@@ -113,14 +217,10 @@ export function selectRows(
   options: PluginRowFindOptions | undefined,
   driver: PluginDatabaseDriver,
 ): RowStatement {
-  const base = whereClause(siteId, where, driver);
-  const range = rangeClause(options?.range, driver);
-  const after = afterClause(options?.after, options?.orderBy, driver);
-  const filter = {
-    sql: [base.sql, range.sql, after.sql].filter(Boolean).join(" AND "),
-    params: [...base.params, ...range.params, ...after.params],
-  };
+  const filter = filterClause(siteId, where, options, driver);
   const limit = Math.min(Math.max(1, Math.trunc(options?.limit ?? 100) || 100), MAX_LIMIT);
+  const offset = Math.min(Math.max(0, Math.trunc(options?.offset ?? 0) || 0), MAX_OFFSET);
+  if (offset && !(options?.orderBy ?? []).length) throw new Error("`offset` needs `orderBy`");
   const order = (options?.orderBy ?? []).map(
     (item) => `${quoteIdent(item.column, driver)} ${item.direction === "desc" ? "DESC" : "ASC"}`,
   );
@@ -129,6 +229,7 @@ export function selectRows(
       `SELECT * FROM ${quoteIdent(table, driver)} WHERE ${filter.sql}` +
       (order.length ? ` ORDER BY ${order.join(", ")}` : "") +
       ` LIMIT ${limit}` +
+      (offset ? ` OFFSET ${offset}` : "") +
       (options?.lock ? " FOR UPDATE" : ""),
     params: filter.params,
   };

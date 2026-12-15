@@ -18,7 +18,7 @@ function setup(fail = false) {
       let ok = true;
       if (url === "/api/languages") data = { languages: [{ code: "en-US", isDefault: true }] };
       if (url === "/api/content-types") data = { types: [{ slug: "post", label: "Posts" }] };
-      if (url.startsWith("/api/content?")) data = { items: [] };
+      if (url.startsWith("/api/content?")) data = { items: [], total: 0, page: 1, pageSize: 50, statusCounts: { all: 0, published: 0, draft: 0, scheduled: 0 } };
       if (url.startsWith("/api/search?")) {
         ok = !fail;
         data = {
@@ -58,7 +58,7 @@ it("searches on the server and preserves query when paging", async () => {
   expect(
     await screen.findByRole("link", { name: "Found beyond the first page" }),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Next" }));
+  await user.click(screen.getByRole("button", { name: /Next/ }));
   await waitFor(() =>
     expect(
       calls.some(

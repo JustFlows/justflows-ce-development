@@ -29,7 +29,9 @@ must acknowledge that warning before the row and stored file are removed.
 Trash, restore, purge, and empty-trash operations are written to the audit log.
 All APIs are scoped to the signed-in user's site:
 
-- `GET /api/trash`
+- `GET /api/trash`: with `page` (and `pageSize`, default 50, at most 200) it
+  returns `{ items, total, page, pageSize, referencedTotal }`; without `page`,
+  every item as before
 - `POST /api/trash/restore` (up to 200 selected items)
 - `DELETE /api/trash/bulk` (up to 200 selected items)
 - `POST /api/trash/:type/:id/restore`

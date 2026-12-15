@@ -199,7 +199,8 @@ export function adminPrefetchPaths(originalUrl: string, locale = "en"): string[]
     paths.add("/api/languages");
     paths.add("/api/content-types");
   } else if (pathname === "/admin/users") {
-    paths.add("/api/users");
+    /** The first page UsersPage asks for (PAGE_SIZE 50), not every account. */
+    paths.add("/api/users?page=1&pageSize=50");
   } else if (pathname === "/admin/settings") {
     paths.add("/api/settings");
   } else if (pathname === "/admin/comments") {
@@ -215,8 +216,11 @@ export function adminPrefetchPaths(originalUrl: string, locale = "en"): string[]
     paths.add("/api/cache/stats");
   } else if (pathname === "/admin/settings/diagnostics") {
     paths.add("/api/diagnostics");
-  } else if (pathname === "/admin/platform/workspaces" || pathname === "/admin/platform/sites") {
+  } else if (pathname === "/admin/platform/workspaces") {
     paths.add("/api/platform/overview");
+  } else if (pathname === "/admin/platform/sites") {
+    /** PlatformSitesPage's first page (PAGE_SIZE 50). */
+    paths.add("/api/platform/sites?page=1&pageSize=50");
   } else if (pathname === "/admin/platform/defaults") {
     paths.add("/api/platform/quota-defaults");
   } else if (/^\/admin\/platform\/workspaces\/[^/]+$/.test(pathname)) {
@@ -224,7 +228,8 @@ export function adminPrefetchPaths(originalUrl: string, locale = "en"): string[]
     paths.add(`/api/platform/tenants/${encodeURIComponent(id)}`);
   } else if (/^\/admin\/platform\/sites\/[^/]+\/users$/.test(pathname)) {
     const id = pathname.split("/")[4] ?? "";
-    paths.add(`/api/platform/sites/${encodeURIComponent(id)}/users`);
+    /** PlatformSiteUsersPage's first page (PAGE_SIZE 50). */
+    paths.add(`/api/platform/sites/${encodeURIComponent(id)}/users?page=1&pageSize=50`);
   } else if (/^\/admin\/platform\/sites\/[^/]+$/.test(pathname)) {
     const id = pathname.split("/")[4] ?? "";
     paths.add(`/api/platform/sites/${encodeURIComponent(id)}`);
@@ -383,7 +388,8 @@ async function addDerivedResponses(
   if (pathname === "/admin/content") {
     // Admin content list spans every language; the site's default
     // published locale must never gate what admins can see here.
-    derived.add("/api/content");
+    /** Page 1 of the unfiltered list, as ContentListPage's contentListUrl() asks for it. */
+    derived.add("/api/content?page=1&pageSize=50&group=1");
   }
   if (/^\/admin\/content\/[^/]+$/.test(pathname)) {
     const id = pathname.split("/")[3]!;

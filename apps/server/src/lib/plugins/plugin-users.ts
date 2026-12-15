@@ -97,6 +97,44 @@ export function createPluginUsersApi(pluginId: string, siteId: string): PluginUs
       const result = await deleteUser(user.id, { siteId: site, userId: actor.userId, role: actor.role });
       return result.status < 400 ? { ok: true } : { ok: false, status: result.status, error: (result.body as { error?: string }).error ?? "Could not delete the user." };
     },
+    /** The loader has already checked the `users:guests` or `users:manage` permission. */
+    ensureGuest: async (input, actor) => {
+      const { ensureGuestUser } = await import("../auth/guests.js");
+      return ensureGuestUser(pluginCallSiteId(siteId), input ?? {}, actor, `plugin ${pluginId}`);
+    },
+    /**
+     * Staff editing an account from a plugin screen, under the Users rules
+     * (updateUser). The actor's role and capabilities are read from the
+     * database, not taken from the plugin: only staff who hold `users:manage`
+     * on this site may change an account.
+     */
+    updateAccount: async (target, fields, actor) => {
+      const { findUserRoles, updateUser } = await import("../auth/users-admin.js");
+      const { getEffectiveAccess } = await import("../auth/access-policy.js");
+      const site = pluginCallSiteId(siteId);
+      const staff = actor?.userId ? await findUserRoles(site, { userId: actor.userId }) : null;
+      const access = staff ? await getEffectiveAccess(staff.id, site, staff.role) : null;
+      if (!staff || !access?.capabilities.includes("users:manage")) {
+        return { ok: false, status: 403, error: "Only staff who manage users can change an account." };
+      }
+      const user = await findUserRoles(site, target);
+      if (!user) return { ok: false, status: 404, error: "User not found." };
+      const patch: { displayName?: string; email?: string; username?: string } = {};
+      if (typeof fields.displayName === "string") {
+        const name = fields.displayName.trim();
+        if (!name) return { ok: false, status: 400, error: "A display name cannot be empty." };
+        if (name !== user.displayName) patch.displayName = name;
+      }
+      if (typeof fields.email === "string") patch.email = fields.email;
+      if (typeof fields.username === "string") patch.username = fields.username;
+      if (Object.keys(patch).length === 0) return { ok: true, changed: false };
+      const result = await updateUser(user.id, patch, { siteId: site, userId: staff.id, role: staff.role });
+      const body = (result.body ?? {}) as { error?: string; field?: "email" | "username" };
+      if (result.status >= 400) {
+        return { ok: false, status: result.status, error: body.error ?? "Could not update the account.", ...(body.field ? { field: body.field } : {}) };
+      }
+      return { ok: true, changed: true };
+    },
     get: async (userId) => {
       const { getUserRoles } = await import("../auth/users-admin.js");
       return getUserRoles(pluginCallSiteId(siteId), userId);

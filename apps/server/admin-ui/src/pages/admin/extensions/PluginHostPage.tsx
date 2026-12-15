@@ -8,7 +8,7 @@ import { navLabel, type PluginMenuItem } from "../../../config/admin-nav";
 import { internalAdminPath, publicAdminPath } from "../../../admin-path";
 import { useT } from "../../../i18n/I18nProvider";
 import PluginSetupWizard from "./PluginSetupWizard";
-import { catalogRowsForDefaultLanguage } from "../../../lib/translation-groups";
+import { Pagination } from "../../../components/ui/Pagination";
 
 /**
  * Host shell for an admin path a plugin contributed (manifest `adminMenu` or
@@ -22,9 +22,10 @@ import { catalogRowsForDefaultLanguage } from "../../../lib/translation-groups";
  * items (for example `/admin/plugins/acme.forms/entries`) never mount the
  * wizard. When several menu paths could match, the longest path wins so
  * `/admin/plugins/acme.forms` does not steal `.../forms/entries`. A menu
- * item with `contentType` lists CMS entries of that type from `/api/content`,
- * one row per translation group in the site's default language. Other
- * languages stay on the content editor. When the plugin has a
+ * item with `contentType` lists CMS entries of that type from `/api/content`
+ * in numbered pages of 50 (`page`, `group=1`): one row per translation group,
+ * the server picking the site's default language. Other languages stay on
+ * the content editor. When the plugin has a
  * `{path}/bulk-edit` page, the selected rows are handed to it through
  * `sessionStorage` (`BULK_SELECTION_KEY`) because a long id list does not fit
  * in a URL.
@@ -317,41 +318,29 @@ type ContentListItem = {
   hasWorkingRevision?: boolean;
 };
 
-function defaultLocaleFrom(body: unknown): string {
-  const languages = (body as { languages?: Array<{ code?: string; isDefault?: boolean }> } | null)
-    ?.languages;
-  if (!Array.isArray(languages)) return "en-US";
-  const marked = languages.find((lang) => lang.isDefault && typeof lang.code === "string");
-  if (marked?.code) return marked.code;
-  const first = languages.find((lang) => typeof lang.code === "string");
-  return first?.code ?? "en-US";
-}
-
-const CONTENT_PAGE_SIZE = 100;
+/** Rows per page of a plugin's content-type list. */
+export const PLUGIN_CONTENT_PAGE_SIZE = 50;
 
 /** Same-origin plugin frames read the list selection from here. */
 export const BULK_SELECTION_KEY = "jf.admin.bulkSelection";
 
-async function loadAllContentOfType(type: string): Promise<ContentListItem[]> {
+/**
+ * One numbered page of entries of `type`, one row per translation group.
+ * The server clamps a page past the end (after a bulk trash) to the last one.
+ */
+async function loadContentPage(type: string, page: number): Promise<{ items: ContentListItem[]; total: number; page: number }> {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(PLUGIN_CONTENT_PAGE_SIZE), group: "1", type });
+  const res = await fetch(`/api/content?${params.toString()}`);
+  if (!res.ok) throw new Error(`content ${res.status}`);
+  const data = (await res.json()) as { items?: unknown; total?: unknown; page?: unknown };
   const items: ContentListItem[] = [];
-  let cursor: string | undefined;
-  for (let page = 0; page < 50; page += 1) {
-    const params = new URLSearchParams({ type, limit: String(CONTENT_PAGE_SIZE) });
-    if (cursor) params.set("cursor", cursor);
-    const res = await fetch(`/api/content?${params.toString()}`);
-    if (!res.ok) throw new Error(`content ${res.status}`);
-    const data = (await res.json()) as { items?: unknown; nextCursor?: string | null };
-    if (Array.isArray(data.items)) {
-      for (const raw of data.items) {
-        const item = asContentListItem(raw);
-        if (item) items.push(item);
-      }
+  if (Array.isArray(data.items)) {
+    for (const raw of data.items) {
+      const item = asContentListItem(raw);
+      if (item) items.push(item);
     }
-    const next = typeof data.nextCursor === "string" && data.nextCursor ? data.nextCursor : undefined;
-    if (!next) break;
-    cursor = next;
   }
-  return items;
+  return { items, total: Number(data.total) || 0, page: Number(data.page) || page };
 }
 
 function asContentListItem(raw: unknown): ContentListItem | null {
@@ -394,6 +383,8 @@ function PluginContentTypeList({
   const { t } = useT();
   const navigate = useNavigate();
   const [items, setItems] = useState<ContentListItem[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [typeLabel, setTypeLabel] = useState(contentType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -410,15 +401,14 @@ function PluginContentTypeList({
     setSelected(new Set());
     void (async () => {
       try {
-        const [rows, typesRes, langRes] = await Promise.all([
-          loadAllContentOfType(contentType),
+        const [listed, typesRes] = await Promise.all([
+          loadContentPage(contentType, page),
           fetch("/api/content-types").then((res) => (res.ok ? res.json() : { types: [] })),
-          fetch("/api/languages/active")
-            .then((res) => (res.ok ? res.json() : { languages: [] }))
-            .catch(() => ({ languages: [] })),
         ]);
         if (cancelled) return;
-        setItems(catalogRowsForDefaultLanguage(rows, defaultLocaleFrom(langRes)));
+        setItems(listed.items);
+        setTotal(listed.total);
+        if (listed.page !== page) setPage(listed.page);
         const types = Array.isArray((typesRes as { types?: unknown }).types)
           ? ((typesRes as { types: Array<{ slug?: string; label?: string }> }).types)
           : [];
@@ -435,7 +425,14 @@ function PluginContentTypeList({
     return () => {
       cancelled = true;
     };
-  }, [contentType, reloadKey]);
+  }, [contentType, page, reloadKey]);
+
+  /** Another content type starts at page 1. */
+  const [pagedType, setPagedType] = useState(contentType);
+  if (pagedType !== contentType) {
+    setPagedType(contentType);
+    setPage(1);
+  }
 
   const newHref = `/admin/content/new?type=${encodeURIComponent(contentType)}`;
   const allSelected = items.length > 0 && selected.size === items.length;
@@ -615,6 +612,16 @@ function PluginContentTypeList({
           </div>
         )}
       </div>
+      {!error ? (
+        <Pagination
+          page={page}
+          pageSize={PLUGIN_CONTENT_PAGE_SIZE}
+          total={total}
+          onPage={setPage}
+          label={heading}
+          disabled={loading}
+        />
+      ) : null}
     </div>
   );
 }

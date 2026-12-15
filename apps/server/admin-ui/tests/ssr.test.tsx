@@ -41,11 +41,11 @@ describe("admin SSR routes", () => {
             languages: [{ code: "en-US", isDefault: true }],
           }),
         },
-        "/api/content": {
+        "/api/content?page=1&pageSize=50&group=1": {
           status: 200,
           statusText: "OK",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ items: [{ id: "1", type: "post", title: "SSR post", slug: "ssr", locale: "en-US", status: "published", updatedAt: "2026-08-26" }] }),
+          body: JSON.stringify({ items: [{ id: "1", type: "post", title: "SSR post", slug: "ssr", locale: "en-US", status: "published", updatedAt: "2026-08-26" }], total: 1, page: 1, pageSize: 50 }),
         },
       },
     });

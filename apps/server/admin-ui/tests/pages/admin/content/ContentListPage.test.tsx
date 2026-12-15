@@ -55,7 +55,7 @@ function mockFetch(): ReturnType<typeof vi.fn> {
     if (path.startsWith("/api/content?" ) || path === "/api/content") {
       // The admin content list spans every language, regardless of the
       // site's default published locale (see ContentListPage.tsx).
-      return jsonResponse({ items: [ABOUT, HOME_EN, HOME_NL] });
+      return jsonResponse({ items: [ABOUT, HOME_EN, HOME_NL], total: 3, page: 1, pageSize: 50, statusCounts: { all: 3, published: 3, draft: 0, scheduled: 0 } });
     }
     if (path === "/api/content-types") {
       return jsonResponse({
@@ -111,7 +111,8 @@ describe("ContentListPage", () => {
     const contentCalls = fetchMock.mock.calls
       .map(([input]) => String(input))
       .filter((path) => path === "/api/content" || path.startsWith("/api/content?"));
-    expect(contentCalls.some((path) => path === "/api/content?limit=100")).toBe(true);
+    /** One numbered page, one row per translation group, never narrowed to a language. */
+    expect(contentCalls).toContain("/api/content?page=1&pageSize=50&group=1");
     expect(contentCalls.some((path) => path.includes("locale="))).toBe(false);
   });
 });

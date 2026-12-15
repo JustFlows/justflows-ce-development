@@ -7,7 +7,7 @@ import { addressReference, erasePersonalData, exportPersonalData, FINANCIAL_RETE
 import { setSiteSetting } from "../../lib/settings/site-settings.js";
 import { auditLog } from "../../lib/security/audit-log.js";
 import { sendServerError } from "../../lib/http/send-error.js";
-import { completeErasureRequest, declineErasureRequest, listDataRequests, saveSelfServiceSettings, selfServiceSettings } from "../../lib/auth/data-requests.js";
+import { completeErasureRequest, declineErasureRequest, listDataRequests, listDataRequestsPage, saveSelfServiceSettings, selfServiceSettings } from "../../lib/auth/data-requests.js";
 import type { Request } from "express";
 
 /**
@@ -115,10 +115,22 @@ router.put("/settings", requireRole("administrator"), async (req, res) => {
   }
 });
 
-/** Members' removal requests: open ones by due date, or the 100 most recently handled. */
+/**
+ * Members' removal requests: open ones by due date, or the most recently
+ * handled. With `page` (and `pageSize`, default 50) one page plus `total`,
+ * `page` and `pageSize`; without it the first 200 open or 100 handled, as before.
+ */
 router.get("/requests", requireRole("administrator"), async (req, res) => {
   try {
-    res.json({ requests: await listDataRequests(req.session!.siteId, req.query.scope === "handled" ? "handled" : "open") });
+    const scope = req.query.scope === "handled" ? "handled" : "open";
+    if (typeof req.query.page === "string") {
+      res.json(await listDataRequestsPage(req.session!.siteId, scope, {
+        page: Number(req.query.page),
+        pageSize: Number(typeof req.query.pageSize === "string" ? req.query.pageSize : 50),
+      }));
+      return;
+    }
+    res.json({ requests: await listDataRequests(req.session!.siteId, scope) });
   } catch (err) {
     sendServerError(res, "privacy", err);
   }

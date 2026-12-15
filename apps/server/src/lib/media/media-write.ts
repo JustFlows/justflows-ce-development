@@ -108,12 +108,54 @@ export async function listMediaItems(siteId: string, limit: number, kind?: Media
   const rows = await (
     await getDb()
   ).query<Record<string, unknown>>(
-    `SELECT id, filename, mime_type, size_bytes, url, alt_text, caption, width, height, focal_x, focal_y, variants_generated_at, derivative_bytes, uploaded_at FROM media WHERE site_id = ? AND trashed_at IS NULL${kind ? " AND mime_type LIKE ?" : ""} ORDER BY uploaded_at DESC LIMIT ?`,
+    `SELECT ${MEDIA_LIST_COLUMNS} FROM media WHERE site_id = ? AND trashed_at IS NULL${kind ? " AND mime_type LIKE ?" : ""} ORDER BY uploaded_at DESC LIMIT ?`,
     kind ? [siteId, `${kind}/%`, bounded] : [siteId, bounded],
   );
-  // camelCase mapping done here rather than via `AS` — an unquoted alias folds
-  // to lowercase on PostgreSQL.
-  return rows.map((r) => ({
+  return rows.map(toMediaItem);
+}
+
+/** One numbered page of the media library, with the total of the whole library (or of one kind). */
+export interface MediaPage {
+  items: MediaItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * A numbered page of media items, newest first. `page` counts from 1 and
+ * moves back to the last page when it runs past the end.
+ */
+export async function pageMediaItems(
+  siteId: string,
+  options: { page: number; pageSize?: number; kind?: MediaListKind },
+): Promise<MediaPage> {
+  const pageSize = Math.max(1, Math.min(Number.isFinite(options.pageSize) ? Math.floor(options.pageSize!) : 40, 200));
+  const where = `site_id = ? AND trashed_at IS NULL${options.kind ? " AND mime_type LIKE ?" : ""}`;
+  const params: string[] = options.kind ? [siteId, `${options.kind}/%`] : [siteId];
+  const db = await getDb();
+  const counted = await db.query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM media WHERE ${where}`, params);
+  const total = Number(counted[0]?.total ?? 0);
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.floor(Number(options.page)) || 1), last);
+  const rows = total
+    ? await db.query<Record<string, unknown>>(
+        `SELECT ${MEDIA_LIST_COLUMNS} FROM media WHERE ${where} ORDER BY uploaded_at DESC, id DESC LIMIT ? OFFSET ?`,
+        [...params, pageSize, (page - 1) * pageSize],
+      )
+    : [];
+  return { items: rows.map(toMediaItem), total, page, pageSize };
+}
+
+const MEDIA_LIST_COLUMNS =
+  "id, filename, mime_type, size_bytes, url, alt_text, caption, width, height, focal_x, focal_y, variants_generated_at, derivative_bytes, uploaded_at";
+
+/**
+ * A media row as the list returns it. camelCase mapping happens here rather
+ * than via `AS`: an unquoted alias folds to lowercase on PostgreSQL.
+ */
+function toMediaItem(r: Record<string, unknown>): MediaItem {
+  return {
     id: r.id,
     filename: r.filename,
     mimeType: r.mime_type,
@@ -126,10 +168,10 @@ export async function listMediaItems(siteId: string, limit: number, kind?: Media
     focalX: r.focal_x == null ? null : Number(r.focal_x),
     focalY: r.focal_y == null ? null : Number(r.focal_y),
     hasVariants: r.variants_generated_at != null,
-    // Room is still reserved but no set recorded: a variant job is pending.
+    /** Room is still reserved but no set recorded: a variant job is pending. */
     variantsPending: r.variants_generated_at == null && Number(r.derivative_bytes) > 0,
     uploadedAt: r.uploaded_at,
-  }));
+  };
 }
 
 function parseDerivatives(raw: unknown): MediaDerivatives | null {

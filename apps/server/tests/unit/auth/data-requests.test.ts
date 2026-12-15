@@ -15,6 +15,19 @@ const deleteUser = vi.fn();
 vi.mock("../../../src/lib/database/db.js", () => ({
   getDb: async () => ({
     query: async (sql: string, params: unknown[]) => {
+      /** listDataRequestsPage: a COUNT, then a LIMIT/OFFSET page of the same filter. */
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM data_requests")) {
+        const open = sql.includes("status = 'pending'");
+        return [{ total: table.filter((row) => row.site_id === params[0] && (row.status === "pending") === open).length }];
+      }
+      if (sql.includes("LIMIT ? OFFSET ?") && sql.includes("FROM data_requests")) {
+        const open = sql.includes("status = 'pending'");
+        const [limit, offset] = [Number(params[1]), Number(params[2])];
+        return table
+          .filter((row) => row.site_id === params[0] && (row.status === "pending") === open)
+          .sort((a, b) => String(a.due_at).localeCompare(String(b.due_at)) || String(a.id).localeCompare(String(b.id)))
+          .slice(offset, offset + limit);
+      }
       if (sql.startsWith("SELECT * FROM data_requests WHERE site_id = ? AND user_id = ?")) return table.filter((row) => row.site_id === params[0] && row.user_id === params[1] && row.status === "pending");
       if (sql.startsWith("SELECT * FROM data_requests WHERE id = ?")) return table.filter((row) => row.id === params[0] && row.site_id === params[1]);
       if (sql.includes("status = 'pending' ORDER BY due_at")) return table.filter((row) => row.site_id === params[0] && row.status === "pending");
@@ -170,5 +183,24 @@ describe("members' own data requests", () => {
     await requests.createErasureRequest("site-1", member, null);
     expect(await requests.completeErasureRequest("site-2", String(table[0]!.id), { ...admin, siteId: "site-2" })).toMatchObject({ ok: false, status: 404 });
     expect(await requests.listDataRequests("site-2", "open")).toEqual([]);
+  });
+
+  it("pages each list with an exact total and clamps a page past the end", async () => {
+    for (let n = 0; n < 7; n += 1) {
+      table.push({ id: `r-${n}`, site_id: "site-1", kind: "erasure", user_id: "u-1", email: "ada@example.com", address_ref: "x", status: "pending", note: null, outcome: null, requested_at: "2026-01-01 00:00:00", due_at: `2026-02-0${n + 1} 00:00:00`, handled_at: null, handled_by: null });
+    }
+    table.push({ id: "r-done", site_id: "site-1", kind: "erasure", user_id: null, email: "", address_ref: "x", status: "completed", note: null, outcome: "done", requested_at: "2026-01-01 00:00:00", due_at: "2026-02-01 00:00:00", handled_at: "2026-01-05 00:00:00", handled_by: "admin-1" });
+    table.push({ id: "r-other", site_id: "site-2", kind: "erasure", user_id: null, email: "", address_ref: "x", status: "pending", note: null, outcome: null, requested_at: "2026-01-01 00:00:00", due_at: "2026-02-01 00:00:00", handled_at: null, handled_by: null });
+
+    const first = await requests.listDataRequestsPage("site-1", "open", { page: 1, pageSize: 3 });
+    expect(first).toMatchObject({ total: 7, page: 1, pageSize: 3 });
+    expect(first.requests.map((request) => request.id)).toEqual(["r-0", "r-1", "r-2"]);
+
+    const last = await requests.listDataRequestsPage("site-1", "open", { page: 99, pageSize: 3 });
+    expect(last).toMatchObject({ total: 7, page: 3 });
+    expect(last.requests.map((request) => request.id)).toEqual(["r-6"]);
+
+    expect(await requests.listDataRequestsPage("site-1", "handled", { page: 1 })).toMatchObject({ total: 1, page: 1, pageSize: 50 });
+    expect(await requests.listDataRequestsPage("site-3", "open", { page: 2 })).toMatchObject({ requests: [], total: 0, page: 1 });
   });
 });

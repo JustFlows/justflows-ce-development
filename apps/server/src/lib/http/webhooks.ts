@@ -399,21 +399,45 @@ export async function refreshWebhookEventHooks(): Promise<void> {
   }
 }
 
-export async function listWebhookDeliveries(
-  siteId: string,
-  endpointId?: string,
-): Promise<Record<string, unknown>[]> {
-  const db = await getDb();
+/** The WHERE clause of a delivery history read, shared by the list and its count. */
+function deliveryWhere(siteId: string, endpointId?: string): { where: string; params: string[] } {
   const params: string[] = [siteId];
   let where = "d.site_id = ?";
   if (endpointId) {
     where += " AND d.endpoint_id = ?";
     params.push(endpointId);
   }
+  return { where, params };
+}
+
+/**
+ * Delivery history, newest first: `limit` (1–100, default 100) rows after
+ * `offset`, for the numbered pages of the Webhooks screen.
+ */
+export async function listWebhookDeliveries(
+  siteId: string,
+  endpointId?: string,
+  page: { limit?: number; offset?: number } = {},
+): Promise<Record<string, unknown>[]> {
+  const db = await getDb();
+  const { where, params } = deliveryWhere(siteId, endpointId);
+  const limit = Math.min(Math.max(Math.trunc(page.limit ?? 100) || 100, 1), 100);
+  const offset = Math.min(Math.max(Math.trunc(page.offset ?? 0) || 0, 0), 1_000_000);
   return db.query<Record<string, unknown>>(
-    `SELECT d.id, d.endpoint_id, e.name AS endpoint_name, d.event, d.status, d.attempt_count, d.response_status, d.response_body, d.error, d.next_attempt_at, d.created_at, d.delivered_at FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE ${where} ORDER BY d.created_at DESC LIMIT 100`,
+    `SELECT d.id, d.endpoint_id, e.name AS endpoint_name, d.event, d.status, d.attempt_count, d.response_status, d.response_body, d.error, d.next_attempt_at, d.created_at, d.delivered_at FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE ${where} ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
+}
+
+/** How many deliveries the history holds (optionally for one endpoint). */
+export async function countWebhookDeliveries(siteId: string, endpointId?: string): Promise<number> {
+  const db = await getDb();
+  const { where, params } = deliveryWhere(siteId, endpointId);
+  const rows = await db.query<{ total: number | string }>(
+    `SELECT COUNT(*) AS total FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE ${where}`,
     params,
   );
+  return Number(rows[0]?.total ?? 0);
 }
 
 export async function redeliverWebhook(siteId: string, id: string): Promise<boolean> {

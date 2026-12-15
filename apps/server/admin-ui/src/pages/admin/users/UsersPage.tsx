@@ -1,8 +1,25 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "../../../admin-router";
 import { useCapability } from "@components/SessionProvider";
 import { useT } from "../../../i18n/I18nProvider";
 import RolesPanel from "./RolesPanel";
+import { Switch } from "@components/ui/Switch";
+import { Pagination } from "@components/ui/Pagination";
+
+/** Users per page. Guests, search and paging all run on the server (`GET /api/users?page=`). */
+const PAGE_SIZE = 50;
+
+type UserRow = Record<string, string> & { additionalRoles?: string[] };
+
+interface UsersAnswer {
+  users?: UserRow[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
+  /** Guest accounts matching the search, shown or not. */
+  guests?: number;
+  error?: string;
+}
 
 interface User {
   id: string;
@@ -26,8 +43,17 @@ export default function UsersPage() {
   const navigate = useNavigate();
   const canManage = useCapability("users:manage");
   const [users, setUsers] = useState<User[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [guestCount, setGuestCount] = useState(0);
+  const [search, setSearch] = useState("");
+  /** Bumped to load the current page again after an invite or a removal. */
+  const [reload, setReload] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
   const [showInvite, setShowInvite] = useState(false);
   const [invite, setInvite] = useState({ email: "", role: "subscriber" });
+  /** Guests are hidden by default: they are not people who sign in. */
+  const [showGuests, setShowGuests] = useState(false);
   const [inviteRoles, setInviteRoles] = useState<InviteRole[]>(ROLES.map((id) => ({ id, name: id, builtIn: true })));
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -47,23 +73,49 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/users")
-      .then(async (res) => {
-        const data = await res.json() as { users?: Array<Record<string, string> & { additionalRoles?: string[] }>; error?: string };
-        if (!res.ok) throw new Error(data.error ?? t("users.failedToLoadUsers"));
-        setUsers((data.users ?? []).map((user) => ({
-          id: user.id,
-          email: user.email,
-          username: user.username,
-          displayName: user.display_name,
-          role: user.role,
-          additionalRoles: user.additionalRoles ?? [],
-          createdAt: user.created_at,
-        })));
-      })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
-      .finally(() => setLoading(false));
-  }, []);
+    let cancelled = false;
+    const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
+    if (showGuests) params.set("guests", "1");
+    if (search.trim()) params.set("q", search.trim());
+    setLoading(true);
+    /** A short pause while typing, so every keystroke is not a request. */
+    const timer = setTimeout(() => {
+      fetch(`/api/users?${params}`)
+        .then(async (res) => {
+          const data = await res.json() as UsersAnswer;
+          if (!res.ok) throw new Error(data.error ?? t("users.failedToLoadUsers"));
+          if (cancelled) return;
+          setTotal(data.total ?? data.users?.length ?? 0);
+          setGuestCount(data.guests ?? 0);
+          if (data.page && data.page !== page) setPage(data.page);
+          setUsers((data.users ?? []).map((user) => ({
+            id: user.id,
+            email: user.email,
+            username: user.username,
+            displayName: user.display_name,
+            role: user.role,
+            additionalRoles: user.additionalRoles ?? [],
+            createdAt: user.created_at,
+          })));
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, search ? 250 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, showGuests, search, reload]);
+
+  function goTo(next: number) {
+    setPage(next);
+    listRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }
 
   async function sendInvite(event: FormEvent) {
     event.preventDefault();
@@ -78,7 +130,7 @@ export default function UsersPage() {
       });
       const data = await res.json() as { user?: User; error?: string; warning?: string };
       if (!res.ok || !data.user) throw new Error(data.error ?? t("users.failedToInviteUser"));
-      setUsers((current) => [...current, { ...data.user!, additionalRoles: data.user!.additionalRoles ?? [] }]);
+      setReload((n) => n + 1);
       setInvite({ email: "", role: "subscriber" });
       setShowInvite(false);
       setNotice(data.warning ?? t("users.invitationSent"));
@@ -99,6 +151,7 @@ export default function UsersPage() {
       const data = await res.json() as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? t("users.failedToRemoveUser"));
       setUsers((current) => current.filter((u) => u.id !== user.id));
+      setReload((n) => n + 1);
       setNotice(t("users.userRemoved"));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -169,7 +222,33 @@ export default function UsersPage() {
       {error && <div className="jf-alert jf-alert--error" role="alert">{error}</div>}
       {notice && <div className="jf-alert jf-alert--success" role="status">{notice}</div>}
 
-      <div className="jf-card">
+      <div className="jf-field">
+        <input
+          className="jf-input"
+          type="search"
+          aria-label={t("users.searchPlaceholder")}
+          placeholder={t("users.searchPlaceholder")}
+          value={search}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPage(1);
+          }}
+        />
+      </div>
+
+      {(guestCount > 0 || showGuests) && (
+        <Switch
+          checked={showGuests}
+          onChange={(on) => {
+            setShowGuests(on);
+            setPage(1);
+          }}
+          label={t("users.showGuests", { count: guestCount })}
+          hint={t("users.guestsHint")}
+        />
+      )}
+
+      <div className="jf-card" ref={listRef}>
         <div className="jf-tablewrap">
           <table className="jf-table jf-table--cards">
             <thead>
@@ -183,7 +262,7 @@ export default function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={canManage ? 6 : 5}>{t("users.loadingUsers")}</td></tr>}
+              {loading && users.length === 0 && <tr><td colSpan={canManage ? 6 : 5}>{t("users.loadingUsers")}</td></tr>}
               {!loading && users.length === 0 && <tr><td colSpan={canManage ? 6 : 5}>{t("users.noUsersFound")}</td></tr>}
               {users.map((u) => (
                 <tr
@@ -232,6 +311,7 @@ export default function UsersPage() {
           </table>
         </div>
       </div>
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={goTo} label={t("users.title")} disabled={loading} />
     </div>
   );
 }

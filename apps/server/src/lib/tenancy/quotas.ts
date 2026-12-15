@@ -267,9 +267,9 @@ async function countUsers(siteId: string): Promise<number | null> {
       return querySiteNumber(
         siteId,
         `SELECT COUNT(*) AS total FROM (
-           SELECT u.id AS id FROM users u WHERE u.site_id = ?
+           SELECT u.id AS id FROM users u WHERE u.site_id = ? AND u.role <> 'guest'
            UNION
-           SELECT m.user_id AS id FROM site_memberships m WHERE m.site_id = ?
+           SELECT m.user_id AS id FROM site_memberships m WHERE m.site_id = ? AND m.role <> 'guest'
          ) AS accounts`,
         [siteId, siteId],
       );
@@ -277,7 +277,8 @@ async function countUsers(siteId: string): Promise<number | null> {
   } catch {
     return null;
   }
-  return querySiteNumber(siteId, "SELECT COUNT(*) AS total FROM users WHERE site_id = ?", [siteId]);
+  /** Guest accounts (see auth/guests.ts) cannot sign in, so they are not seats. */
+  return querySiteNumber(siteId, "SELECT COUNT(*) AS total FROM users WHERE site_id = ? AND role <> 'guest'", [siteId]);
 }
 
 async function usageFor(meter: QuotaMeterDefinition, scopeId: string): Promise<number | null> {

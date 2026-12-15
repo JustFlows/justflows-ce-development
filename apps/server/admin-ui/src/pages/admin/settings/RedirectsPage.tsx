@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useT } from "../../../i18n/I18nProvider";
+import { Pagination } from "@components/ui/Pagination";
+
+/** Rows per page of the rules table and of the 404 log. */
+const PAGE_SIZE = 50;
 
 type Rule = {
   id?: string;
@@ -13,10 +17,14 @@ type Rule = {
 };
 type Config = {
   rules: Rule[];
+  total?: number;
+  page?: number;
+  pageSize?: number;
   suggestions: Rule[];
   content: Array<{ id: string; title: string; path: string }>;
 };
 type Entry = { path: string; hits: number; referrer: string; firstSeen: string; lastSeen: string };
+type Pages = { rules: number; log: number };
 const empty = (): Rule => ({
   source: "",
   kind: "exact",
@@ -29,7 +37,9 @@ export default function RedirectsPage() {
   const { t } = useT();
   const [config, setConfig] = useState<Config | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [offset, setOffset] = useState(0);
+  const [logTotal, setLogTotal] = useState(0);
+  /** The shown page of the rules table and of the 404 log, from 1. */
+  const [pages, setPages] = useState<Pages>({ rules: 1, log: 1 });
   const [rule, setRule] = useState<Rule>(empty);
   const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
@@ -50,26 +60,37 @@ export default function RedirectsPage() {
     if (!response.ok) throw new Error(body.error ?? t("redirects.failed"));
     return body;
   }
-  async function load(page = offset) {
-    const [data, log] = await Promise.all([request(""), request(`/not-found?offset=${page}`)]);
+  /** Both lists at the given pages; the server clamps a page past the end to the last one. */
+  async function load(next: Pages = pages) {
+    const [data, log] = await Promise.all([
+      request(`?page=${next.rules}&pageSize=${PAGE_SIZE}`),
+      request(`/not-found?page=${next.log}&pageSize=${PAGE_SIZE}`),
+    ]);
     setConfig(data);
     setEntries(log.entries);
-    setOffset(page);
+    setLogTotal(Number(log.total ?? log.entries.length));
+    setPages({ rules: Number(data.page ?? next.rules), log: Number(log.page ?? next.log) });
+  }
+  function turn(next: Pages) {
+    setBusy(true);
+    void load(next)
+      .catch(report)
+      .finally(() => setBusy(false));
   }
   function report(err: unknown) {
     setError(err instanceof Error ? err.message : t("redirects.failed"));
   }
   useEffect(() => {
-    void load(0).catch(report);
+    void load({ rules: 1, log: 1 }).catch(report);
   }, []);
-  async function action(fn: () => Promise<void>, page = offset) {
+  async function action(fn: () => Promise<void>, next: Pages = pages) {
     setBusy(true);
     setError("");
     setSaved(false);
     try {
       await fn();
       setSaved(true);
-      await load(page);
+      await load(next);
     } catch (err) {
       report(err);
     } finally {
@@ -324,6 +345,14 @@ export default function RedirectsPage() {
                 </table>
               </div>
             )}
+            <Pagination
+              page={pages.rules}
+              pageSize={config.pageSize ?? PAGE_SIZE}
+              total={config.total ?? config.rules.length}
+              onPage={(page) => turn({ ...pages, rules: page })}
+              label={t("redirects.rules")}
+              disabled={busy}
+            />
           </section>
           <section className="jf-card jf-card__body jf-stack">
             <h2 className="jf-card__title">{t("redirects.csv")}</h2>
@@ -417,7 +446,7 @@ export default function RedirectsPage() {
               onClick={() =>
                 void action(async () => {
                   await request("/not-found", { method: "DELETE" });
-                }, 0)
+                }, { ...pages, log: 1 })
               }
             >
               {t("redirects.clear")}
@@ -463,22 +492,14 @@ export default function RedirectsPage() {
                 </table>
               </div>
             )}
-            <div className="jf-row">
-              <button
-                className="jf-btn"
-                disabled={busy || offset === 0}
-                onClick={() => void load(Math.max(0, offset - 100)).catch(report)}
-              >
-                {t("redirects.previous")}
-              </button>
-              <button
-                className="jf-btn"
-                disabled={busy || entries.length < 100}
-                onClick={() => void load(offset + 100).catch(report)}
-              >
-                {t("redirects.next")}
-              </button>
-            </div>
+            <Pagination
+              page={pages.log}
+              pageSize={PAGE_SIZE}
+              total={logTotal}
+              onPage={(page) => turn({ ...pages, log: page })}
+              label={t("redirects.notFound")}
+              disabled={busy}
+            />
           </section>
         </>
       )}

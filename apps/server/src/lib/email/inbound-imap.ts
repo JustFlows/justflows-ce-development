@@ -187,6 +187,8 @@ async function fileMessage(
         inReplyTo: parsed.inReplyTo,
         references: parsed.references,
         date: parsed.date,
+        headerLines: parsed.headerLines,
+        from,
       }),
     }),
   );
@@ -368,6 +370,8 @@ export async function importInboundMail(siteId: string, options: { before?: numb
               inReplyTo: parsed.inReplyTo,
               references: parsed.references,
               date: parsed.date,
+              headerLines: parsed.headerLines,
+              from,
             }),
           });
         }

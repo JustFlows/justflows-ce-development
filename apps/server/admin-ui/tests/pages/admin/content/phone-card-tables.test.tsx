@@ -38,7 +38,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("phone card tables", () => {
   it("labels Trash's cells", async () => {
-    mockFetch({ "/api/trash": { items: [{ id: "c1", type: "content", label: "Old post", detail: null, trashedAt: "2026-11-30T10:00:00.000Z" }] } });
+    mockFetch({ "/api/trash?page=1&pageSize=50": { items: [{ id: "c1", type: "content", label: "Old post", detail: null, trashedAt: "2026-11-30T10:00:00.000Z" }], total: 1, page: 1, pageSize: 50 } });
     renderPage(<TrashPage />);
     const row = (await screen.findByText("Old post")).closest("tr")!;
     expect(row.closest("table")).toHaveClass("jf-table--cards");

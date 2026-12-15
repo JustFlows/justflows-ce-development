@@ -328,6 +328,61 @@ to the member page `/login`. Staff whose site uses a custom admin path should
 sign in at their admin address first and then reopen the consent link; the
 screen says so.
 
+## Guest accounts
+
+People who book, buy, or ask for help without signing up still get an account
+on the site, made by the plugin they used (`ctx.users.ensureGuest`, see
+[Permissions](PERMISSIONS.md)). A guest account has the role `guest`, no
+password, and no access. It cannot sign in, and it does not count towards the
+site's user limit. **Admin → Settings → People & roles → Users** hides guests
+until **Show guests** is switched on.
+
+The Users list is paged on the server, 50 to a page, with search.
+`GET /api/users?page=&pageSize=&q=&role=&guests=1` returns
+`{ users, total, page, pageSize, guests }`: `q` matches every word in the name,
+username or email, and `guests` counts the guest accounts for the switch.
+Without `page` it returns every user as before. **Data requests**
+(`GET /api/privacy-requests/requests?scope=&page=&pageSize=`) pages the same
+way, 25 to a page.
+
+The person turns it into their own account by proving the email is theirs:
+
+- **Forgot password** mails a guest a link like any member.
+- **Sign up** with a guest's email does not refuse the address: it mails the
+  same link, and the password typed in the form is not used. So knowing
+  someone's email is not enough to take over their bookings or orders.
+
+Finishing the link sets the password and gives the account the site's default
+role. When the site is at its user limit, no link is mailed.
+
+Staff can fix a guest's email before then, for a typo or to add an address
+to a guest known only by name; see [Changing an email or username](#changing-an-email-or-username).
+
+## Changing an email or username
+
+Staff who manage users (`users:manage`) change any account's email and
+username on the user's page in **Admin → Settings → People & roles → Users**.
+Only an administrator changes another administrator's email: whoever controls
+that address can reset the password.
+
+- Both are unique on the site. A value another account already uses is
+  refused with `409` and `field: "email"` or `field: "username"`, and nothing
+  is saved. Usernames are compared without case. Adding a user or sending an
+  invitation is checked the same way.
+- A changed email ends every session of the account (not the staff member's
+  own, when they change their own address), stops password links sent to the
+  old address, and mails the old address a security notice. A guest gets
+  neither: it has no sessions, and its old address may be a placeholder.
+- Usernames use letters, numbers, dots, underscores and hyphens, as at
+  sign-up. People sign in with their email, so a new username changes no
+  sign-in.
+- Audit events `user.email_changed` and `user.username_changed`.
+
+`PATCH /api/users/:id` takes `email` and `username` next to the other fields.
+Plugins that show an account, such as Customers on a contact, change the
+name, email and username through `ctx.users.updateAccount` under the same
+rules, as the staff member who saves.
+
 ## Recovery
 
 If you lose the admin address, set `JF_ADMIN_PATH_RECOVERY=/admin` in the

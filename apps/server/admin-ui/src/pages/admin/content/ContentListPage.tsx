@@ -1,25 +1,23 @@
 import { useSearchParams } from "react-router-dom";
-import { loadContentCatalog } from "../../../lib/content-catalog";
 import ContentAgenda from "../../../components/ContentAgenda";
 import { useT } from "../../../i18n/I18nProvider";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "../../../admin-router";
 import { initialJson } from "../../../ssr-data";
-import { catalogRowsForDefaultLanguage, translationGroupKey } from "../../../lib/translation-groups";
 import { useOptionalSession } from "../../../components/SessionProvider";
 import { NavGlyph } from "../../../components/Icon";
 import { Badge, type BadgeTone } from "../../../components/ui/Badge";
 import { FilterSelect } from "../../../components/ui/FilterSelect";
 import { Tabs } from "../../../components/ui/Tabs";
+import { Pagination } from "../../../components/ui/Pagination";
 import { relativeTime } from "../../../lib/relative-time";
 import {
   CONTENT_STATUS_FILTERS,
   DEFAULT_CONTENT_FILTERS,
   contentFiltersToParams,
-  contentStatusCounts,
-  matchesContentFilters,
   readContentFilters,
   type ContentFilters,
+  type ContentStatusFilter,
 } from "../../../lib/content-list-filters";
 import { BulkNotice, ContentBulkActions, BULK_LIMIT, type BulkOutcome } from "./ContentBulkActions";
 import { SavedViews } from "./SavedViews";
@@ -40,6 +38,17 @@ interface ContentItem {
   unpublishOn?: string | null;
   updatedAt: string;
   hasWorkingRevision?: boolean;
+  /** Every entry of the row's translation group the caller can see, this one included. */
+  translations?: Array<{ id: string; locale: string }>;
+}
+
+/** One numbered page of `GET /api/content?page=`. */
+interface ContentListPageResult {
+  items: ContentItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  statusCounts: Record<ContentStatusFilter, number>;
 }
 
 interface ContentTypeSummary {
@@ -56,6 +65,41 @@ const STATUS_FILTER_LABEL_KEYS: Record<(typeof CONTENT_STATUS_FILTERS)[number], 
 };
 
 const LIST_PANEL_ID = "jf-content-list";
+/** Rows per page of the list. */
+export const CONTENT_LIST_PAGE_SIZE = 50;
+/** Matches per page of a search; `/api/search` serves at most 100 pages. */
+const SEARCH_PAGE_SIZE = 20;
+const SEARCH_MAX_PAGES = 100;
+const NO_COUNTS: Record<ContentStatusFilter, number> = { all: 0, published: 0, draft: 0, scheduled: 0 };
+
+/** A list answer with every field the screen reads, whatever the server left out. */
+function listPageFrom(data: Partial<ContentListPageResult> & { items: ContentItem[] }, page: number): ContentListPageResult {
+  return {
+    items: data.items,
+    total: Number(data.total) || 0,
+    page: Number(data.page) || page,
+    pageSize: Number(data.pageSize) || CONTENT_LIST_PAGE_SIZE,
+    statusCounts: { ...NO_COUNTS, ...data.statusCounts },
+  };
+}
+
+/**
+ * The list request for the filters and page. "All languages" asks for one row
+ * per translation group (`group=1`); the server prefers the site's default
+ * language. With no filters, page 1 is `/api/content?page=1&pageSize=50&group=1`,
+ * which the admin server prefetches (admin-ssr.ts).
+ */
+export function contentListUrl(filters: ContentFilters, term: string, page: number): string {
+  const params = new URLSearchParams({ page: String(page), pageSize: String(CONTENT_LIST_PAGE_SIZE) });
+  if (filters.locale === "all") params.set("group", "1");
+  else params.set("locale", filters.locale);
+  if (filters.type !== "all") params.set("type", filters.type);
+  if (filters.status !== "all") params.set("status", filters.status);
+  if (filters.author === "me") params.set("author", "me");
+  if (filters.updated !== "any") params.set("updated", filters.updated);
+  if (term) params.set("term", term);
+  return `/api/content?${params}`;
+}
 
 /**
  * Content: one list for every content type. Types sit side by side in the
@@ -72,13 +116,11 @@ export default function ContentPage() {
   const prefetchedLanguages = initialJson<{ languages?: Array<{ code: string; isDefault?: boolean }> }>(
     "/api/languages",
   );
-  const prefetchedContent = initialJson<{ items?: ContentItem[] }>("/api/content");
   const prefetchedTypes = initialJson<{ types?: ContentTypeSummary[] }>("/api/content-types");
   const prefetchedSettings = initialJson<{
     home_page_id?: string | null;
     blog_page_id?: string | null;
   }>("/api/settings");
-  const [items, setItems] = useState<ContentItem[]>(prefetchedContent?.items ?? []);
   const [languages, setLanguages] = useState<Array<{ code: string; isDefault?: boolean }>>(
     prefetchedLanguages?.languages ?? [],
   );
@@ -103,35 +145,57 @@ export default function ContentPage() {
   const listTaxonomies = taxonomiesFor(taxonomies, filters.type);
   /** The chosen term applies only while its taxonomy has a filter on screen, so no hidden filter narrows the list. */
   const activeTerm = listTaxonomies.some((taxonomy) => taxonomy.terms.some((term) => term.id === filters.term)) ? filters.term : "";
-  /** Ids of the entries carrying the chosen category or tag, from the server; `null` when no term is chosen. */
-  const [termIds, setTermIds] = useState<Set<string> | null>(null);
-  const [termRound, setTermRound] = useState(0);
+  const [bulkOutcome, setBulkOutcome] = useState<BulkOutcome | null>(null);
+
+  /**
+   * The list's page belongs to the filters it was chosen under: other filters
+   * start at page 1 without a second request. A bulk action reloads the page
+   * the user is on (`listRound`).
+   */
+  const filterKey = searchParams.toString();
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const listPage = pageState.key === filterKey ? pageState.page : 1;
+  const [listRound, setListRound] = useState(0);
+  const listUrl = contentListUrl(filters, activeTerm, listPage);
+  const [list, setList] = useState<ContentListPageResult | null>(() => {
+    const prefetched = initialJson<ContentListPageResult>(listUrl);
+    return prefetched && Array.isArray(prefetched.items) ? listPageFrom(prefetched, listPage) : null;
+  });
+  const items = list?.items ?? [];
+  const firstLoad = useRef(Boolean(list));
+
   useEffect(() => {
-    if (!activeTerm) {
-      setTermIds(null);
+    if (firstLoad.current) {
+      /** The admin server already answered this page in the HTML. */
+      firstLoad.current = false;
+      setCatalogBusy(false);
       return;
     }
     const controller = new AbortController();
-    void loadContentCatalog<{ id: string }>(controller.signal, { term: activeTerm })
-      .then((rows) => setTermIds(new Set(rows.map((row) => row.id))))
-      .catch(() => {
-        if (!controller.signal.aborted) setTermIds(new Set());
-      });
-    return () => controller.abort();
-  }, [activeTerm, termRound]);
-  const [bulkOutcome, setBulkOutcome] = useState<BulkOutcome | null>(null);
-
-  const loadCatalog = useCallback((signal?: AbortSignal) => {
     setCatalogBusy(true);
-    void loadContentCatalog<ContentItem>(signal ?? new AbortController().signal)
-      .then((content) => { if (!signal?.aborted) { setItems(content); setCatalogError(false); } })
-      .catch(() => { if (!signal?.aborted) setCatalogError(true); })
-      .finally(() => { if (!signal?.aborted) setCatalogBusy(false); });
-  }, []);
+    void fetch(listUrl, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Content list unavailable");
+        const data = (await response.json()) as ContentListPageResult;
+        if (!Array.isArray(data.items)) throw new Error("Invalid content list");
+        if (controller.signal.aborted) return;
+        setList(listPageFrom(data, listPage));
+        setCatalogError(false);
+        /** A page past the end (after trashing its last rows) comes back as the last page. */
+        if (typeof data.page === "number" && data.page !== listPage) setPageState({ key: filterKey, page: data.page });
+      })
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); })
+      .finally(() => { if (!controller.signal.aborted) setCatalogBusy(false); });
+    return () => controller.abort();
+  }, [listUrl, listRound]);
+
+  const goToPage = (page: number) => {
+    setPageState({ key: filterKey, page });
+    setSelected(new Set());
+    document.getElementById(LIST_PANEL_ID)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  };
 
   useEffect(() => {
-    const controller = new AbortController();
-    loadCatalog(controller.signal);
     fetch("/api/languages")
       .then((r) => r.json())
       .then((data: { languages?: Array<{ code: string; isDefault?: boolean }> }) => {
@@ -151,8 +215,7 @@ export default function ContentPage() {
         if (Array.isArray(data.types)) setTypes(data.types);
       })
       .catch(() => {});
-    return () => controller.abort();
-  }, [loadCatalog]);
+  }, []);
 
   const [query, setQuery] = useState("");
   const [searchItems, setSearchItems] = useState<ContentItem[]>([]);
@@ -185,25 +248,14 @@ export default function ContentPage() {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [query, filters.type, filters.locale, filters.status, searchPage, t]);
 
-  // Translations are managed from the editor, so "All languages" lists each
-  // translation group once (default-language entry first). A specific
-  // language chip still shows every entry in that language.
-  const defaultLocale =
-    languages.find((l) => l.isDefault)?.code ?? languages[0]?.code ?? "en-US";
-  const groupItems = new Map<string, ContentItem[]>();
-  for (const item of items) {
-    const key = translationGroupKey(item);
-    groupItems.set(key, [...(groupItems.get(key) ?? []), item]);
-  }
-  const translationsOf = (item: ContentItem) =>
-    groupItems.get(translationGroupKey(item)) ?? [item];
-  const localeRows = filters.locale === "all" ? catalogRowsForDefaultLanguage(items, defaultLocale) : items;
-  /** A category or tag sits on one language's entry, so a group counts when any of its translations carries it. */
-  const rows = termIds ? localeRows.filter((row) => translationsOf(row).some((item) => termIds.has(item.id))) : localeRows;
-
-  const context = useMemo(() => ({ userId: session?.id ?? null, now: Date.now() }), [session?.id, items]);
-  const filtered = query.trim() ? searchItems : rows.filter((row) => matchesContentFilters(row, filters, context));
-  const statusCounts = contentStatusCounts(rows, filters, context);
+  /**
+   * Translations are managed from the editor, so "All languages" lists each
+   * translation group once (the server picks the default-language entry). A
+   * specific language still shows every entry in that language.
+   */
+  const translationsOf = (item: ContentItem) => item.translations ?? [{ id: item.id, locale: item.locale }];
+  const filtered = query.trim() ? searchItems : items;
+  const statusCounts = list?.statusCounts ?? NO_COUNTS;
   const isFiltered = contentFiltersToParams(filters).toString() !== "";
 
   const typeLabel = (slug: string) => types.find((type) => type.slug === slug)?.label ?? slug;
@@ -310,17 +362,11 @@ export default function ContentPage() {
                 {t("content.list.filters.reset")}
               </button>
             )}
-            <span className="jf-meta jf-content__count">
-              {t("content.list.filteredCount", {
-                count: filtered.length,
-                total: query.trim() ? searchTotal : rows.length,
-              })}
-            </span>
           </div>
 
           <SavedViews filters={filters} isFiltered={isFiltered} />
 
-          {!query.trim() && catalogBusy && items.length === 0 && <p className="jf-meta" role="status">{t("search.loading")}</p>}
+          {!query.trim() && catalogBusy && !list && <p className="jf-meta" role="status">{t("search.loading")}</p>}
           {!query.trim() && catalogError && <div className="jf-alert jf-alert--error" role="alert">{t("search.error")}</div>}
           {searchBusy && (
             <p className="jf-meta" role="status">
@@ -332,33 +378,6 @@ export default function ContentPage() {
               {searchError}
             </div>
           )}
-          {query.trim() && !searchBusy && !searchError && (
-            <nav
-              className="jf-row"
-              style={{ gap: "0.75rem", justifyContent: "center" }}
-              aria-label={t("search.pagination")}
-            >
-              <button
-                className="jf-btn jf-btn--ghost jf-btn--sm"
-                disabled={searchPage === 1}
-                onClick={() => setSearchPage((p) => p - 1)}
-              >
-                <span aria-hidden="true">← </span>
-                {t("search.previous")}
-              </button>
-              <span className="jf-meta">
-                {searchTotal} {t("search.results")}
-              </span>
-              <button
-                className="jf-btn jf-btn--ghost jf-btn--sm"
-                disabled={searchPage * 20 >= searchTotal || searchPage >= 100}
-                onClick={() => setSearchPage((p) => p + 1)}
-              >
-                {t("search.next")}
-                <span aria-hidden="true"> →</span>
-              </button>
-            </nav>
-          )}
 
           {selectedRows.length > 0 && (
             <ContentBulkActions
@@ -368,10 +387,9 @@ export default function ContentPage() {
               onDone={(outcome) => {
                 setBulkOutcome(outcome);
                 setSelected(new Set(outcome.failed.map((failure) => failure.id)));
-                loadCatalog();
-                /** Term counts and the entries a term filter shows may have changed. */
+                /** Stay on this page; term counts and the entries a term filter shows may have changed. */
+                setListRound((value) => value + 1);
                 reloadTaxonomies();
-                setTermRound((value) => value + 1);
               }}
             />
           )}
@@ -385,7 +403,7 @@ export default function ContentPage() {
                   {query.trim() ? t("search.empty") : t("content.list.emptyTitle")}
                 </span>
                 <p>
-                  {items.length === 0
+                  {!query.trim() && !isFiltered && statusCounts.all === 0
                     ? t("content.list.emptyCreateFirst")
                     : t("content.list.emptyNoMatches")}
                 </p>
@@ -464,6 +482,36 @@ export default function ContentPage() {
               </div>
             )}
           </div>}
+          {query.trim() ? (
+            !searchBusy && !searchError && (
+              <>
+                <Pagination
+                  page={searchPage}
+                  pageSize={SEARCH_PAGE_SIZE}
+                  total={Math.min(Number(searchTotal) || 0, SEARCH_PAGE_SIZE * SEARCH_MAX_PAGES)}
+                  onPage={(page) => {
+                    setSearchPage(page);
+                    setSelected(new Set());
+                    document.getElementById(LIST_PANEL_ID)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+                  }}
+                  label={t("search.pagination")}
+                />
+                {searchTotal > SEARCH_PAGE_SIZE * SEARCH_MAX_PAGES && (
+                  <p className="jf-meta">{t("content.list.searchCapped", { count: (SEARCH_PAGE_SIZE * SEARCH_MAX_PAGES).toLocaleString(uiLocale) })}</p>
+                )}
+              </>
+            )
+          ) : (
+            !agenda && filters.status !== "scheduled" && list && (
+              <Pagination
+                page={list.page}
+                pageSize={list.pageSize}
+                total={list.total}
+                onPage={goToPage}
+                disabled={catalogBusy}
+              />
+            )
+          )}
         </div>
     </div>
   );

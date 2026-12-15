@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { initialJson } from "../../../ssr-data";
 import { useSessionRole } from "@components/SessionProvider";
+import { Pagination } from "@components/ui/Pagination";
 import { useT } from "../../../i18n/I18nProvider";
 import { descendantIds, termTree, type Taxonomy, type Term } from "../../../lib/taxonomies";
 
@@ -15,6 +16,9 @@ interface ContentTypeSummary {
 type TermDraft = { name: string; slug: string; description: string; parentId: string };
 
 const EMPTY_TERM: TermDraft = { name: "", slug: "", description: "", parentId: "" };
+
+/** Terms per page of the list. */
+const PAGE_SIZE = 50;
 
 async function readJson<T>(res: Response, fallback: string): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -35,6 +39,11 @@ export default function TaxonomiesPage() {
   const [terms, setTerms] = useState<Term[]>([]);
   const [loading, setLoading] = useState(!prefetched);
   const [termsLoading, setTermsLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  /** All terms of a flat taxonomy (tags); the server pages those. */
+  const [serverTotal, setServerTotal] = useState(0);
+  const pageRef = useRef(1);
+  const listRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<TermDraft>(EMPTY_TERM);
@@ -47,6 +56,14 @@ export default function TaxonomiesPage() {
   const selectedSlug = params.get("taxonomy") ?? taxonomies[0]?.slug ?? "category";
   const selected = taxonomies.find((taxonomy) => taxonomy.slug === selectedSlug) ?? taxonomies[0];
   const tree = useMemo(() => termTree(terms), [terms]);
+  /**
+   * A hierarchical taxonomy loads every term (the tree and the parent picker
+   * need them all) and pages the tree here; a flat one (tags, which can run
+   * into thousands) asks the server for one page at a time.
+   */
+  const pagedOnServer = Boolean(selected && !selected.hierarchical);
+  const termTotal = pagedOnServer ? serverTotal : tree.length;
+  const visibleTree = pagedOnServer ? tree : tree.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const typeLabels = useMemo(() => new Map(types.map((type) => [type.slug, type.label])), [types]);
   // Private types (the account and sign-in pages) cannot carry terms.
   const assignableTypes = types.filter((type) => type.slug !== "account" && type.slug !== "auth");
@@ -64,14 +81,22 @@ export default function TaxonomiesPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  async function loadTerms(slug: string) {
+  /** Load the terms; after an add, edit or delete the same page stays (or the last one, when it emptied). */
+  async function loadTerms(slug: string, toPage = pageRef.current) {
     setTermsLoading(true);
+    const flat = !taxonomies.find((taxonomy) => taxonomy.slug === slug)?.hierarchical;
     try {
-      const data = await readJson<{ terms: Term[] }>(
-        await fetch(`/api/taxonomies/${encodeURIComponent(slug)}/terms`),
+      const query = flat ? `?page=${toPage}&pageSize=${PAGE_SIZE}` : "";
+      const data = await readJson<{ terms: Term[]; total?: number; page?: number }>(
+        await fetch(`/api/taxonomies/${encodeURIComponent(slug)}/terms${query}`),
         t("taxonomies.loadFailed"),
       );
-      setTerms(data.terms ?? []);
+      const loaded = data.terms ?? [];
+      setTerms(loaded);
+      setServerTotal(data.total ?? loaded.length);
+      const last = Math.max(1, Math.ceil((flat ? (data.total ?? loaded.length) : termTree(loaded).length) / PAGE_SIZE));
+      pageRef.current = Math.min(data.page ?? toPage, last);
+      setPage(pageRef.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -84,8 +109,19 @@ export default function TaxonomiesPage() {
     setEditingId(null);
     setDraft(EMPTY_TERM);
     setSettingsOpen(false);
-    void loadTerms(selected.slug);
+    void loadTerms(selected.slug, 1);
   }, [selected?.slug]);
+
+  async function goToPage(next: number) {
+    if (!selected) return;
+    setEditingId(null);
+    if (pagedOnServer) await loadTerms(selected.slug, next);
+    else {
+      pageRef.current = next;
+      setPage(next);
+    }
+    listRef.current?.scrollIntoView?.({ block: "start" });
+  }
 
   async function run(action: () => Promise<void>) {
     setSaving(true);
@@ -454,7 +490,7 @@ export default function TaxonomiesPage() {
             </div>
           )}
 
-          <div className="jf-card" aria-busy={termsLoading}>
+          <div className="jf-card" aria-busy={termsLoading} ref={listRef}>
             {!termsLoading && terms.length === 0 ? (
               <div className="jf-empty">
                 <span className="jf-empty__icon" aria-hidden="true">🏷</span>
@@ -472,7 +508,7 @@ export default function TaxonomiesPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {tree.map(({ term, depth }) =>
+                    {visibleTree.map(({ term, depth }) =>
                       editingId === term.id ? (
                         <tr key={term.id}>
                           <td colSpan={canManageTerms ? 4 : 3}>
@@ -555,6 +591,7 @@ export default function TaxonomiesPage() {
               </div>
             )}
           </div>
+          <Pagination page={page} pageSize={PAGE_SIZE} total={termTotal} onPage={(next) => void goToPage(next)} disabled={termsLoading} />
         </div>
       )}
     </div>

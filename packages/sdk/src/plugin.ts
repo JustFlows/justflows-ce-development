@@ -41,6 +41,7 @@ export const PluginPermissionSchema = z.enum([
   "media:delete",
   "users:read",
   "users:manage",
+  "users:guests",
   "settings:read",
   "settings:manage",
   "network:outbound",
@@ -1072,6 +1073,8 @@ export interface PluginUsersApi {
    * Delete an account this plugin is wholly responsible for: every role the
    * user holds is one this plugin registered (so never an administrator,
    * a member who signed up themselves, or someone another plugin manages).
+   * An unclaimed guest account (role `guest` only, see `ensureGuest`) also
+   * counts, from SDK 1.11.0; once the person claims it, it does not.
    * For removing accounts the plugin made, such as demo data. Fires
    * `user.deleted` like any deletion. Requires the `users:manage` manifest
    * permission. Optional: older hosts do not provide it.
@@ -1087,7 +1090,57 @@ export interface PluginUsersApi {
    * permission. Optional: older hosts do not provide it.
    */
   updateProfile?(target: PluginUserTarget, fields: { birthDate?: string | null }, actor: PluginUserActor): Promise<{ ok: true } | { ok: false; status: number; error: string }>;
+  /**
+   * The site account for a person who booked, bought, or asked for help
+   * without signing up, so the plugin keeps a user id instead of its own copy
+   * of their name and email. With an email, the existing account for it is
+   * returned as it is (its name and roles are never changed); otherwise a
+   * guest account is made: role `guest`, no capabilities, no password, not
+   * counted towards the user limit. The person claims it by finishing an
+   * emailed password link (forgot password, or signing up with that email),
+   * which turns it into a normal account in the site's default role.
+   * Without an email a new guest with a placeholder address is made on every
+   * call: keep its id. `created` says whether this call made the account.
+   * Fires `user.created` for a new guest. Requires the `users:guests` (or
+   * `users:manage`) manifest permission. Optional: hosts before SDK 1.11.0
+   * do not provide it.
+   */
+  ensureGuest?(input: PluginGuestInput, actor: PluginUserActor): Promise<PluginGuestResult>;
+  /**
+   * Change an account's display name, email or username on behalf of a staff
+   * member, for a plugin screen that shows the account's details (a CRM
+   * contact, say) so staff need not go to Users. The host applies the same
+   * rules as Users: `actor` must be a staff member who holds `users:manage`
+   * on the site, only an administrator changes another administrator's
+   * email, the email and username must be free on the site (else `409` with
+   * `field`), and a changed email signs the account out and tells the old
+   * address. Fires `user.updated`. Fields left out stay as they are.
+   * Requires the `users:manage` manifest permission. Optional: hosts before
+   * SDK 1.11.0 do not provide it.
+   */
+  updateAccount?(target: PluginUserTarget, fields: PluginAccountFields, actor: PluginUserActor): Promise<PluginUpdateAccountResult>;
 }
+
+/** The account fields `ctx.users.updateAccount` can change. */
+export interface PluginAccountFields {
+  displayName?: string;
+  email?: string;
+  username?: string;
+}
+
+export type PluginUpdateAccountResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; status: number; error: string; field?: "email" | "username" };
+
+/** Who to make a guest account for: an email, a name, or both. */
+export interface PluginGuestInput {
+  email?: string;
+  name?: string;
+}
+
+export type PluginGuestResult =
+  | { ok: true; user: PluginCreatedUser; created: boolean }
+  | { ok: false; status: number; error: string };
 
 export type PluginPasswordSetupResult = { ok: true; expiresAt: string } | { ok: false; status: number; error: string };
 
@@ -1586,6 +1639,8 @@ export interface PluginImportedInboundMail {
   inReplyTo?: string;
   references?: string[];
   date?: string;
+  /** True when a machine sent it (SDK 1.11.0); see `EmailReceivedEvent.automated`. */
+  automated?: boolean;
 }
 
 /**
@@ -2467,6 +2522,19 @@ export interface PluginRowRange {
   lte?: Exclude<PluginRowValue, null>;
 }
 
+/** A case-insensitive "contains" search over a few text columns. */
+export interface PluginRowContains {
+  columns: string[];
+  text: string;
+}
+
+/** The filters `count` takes: the same `range`, `contains` and `in` as `find`. */
+export interface PluginRowCountOptions {
+  range?: Record<string, PluginRowRange>;
+  contains?: PluginRowContains;
+  in?: Record<string, Exclude<PluginRowValue, null>[]>;
+}
+
 export interface PluginRowFindOptions {
   /** Defaults to 100, capped at 500. */
   limit?: number;
@@ -2483,6 +2551,29 @@ export interface PluginRowFindOptions {
    * `orderBy` column is required and may not be null. Requires `orderBy`.
    */
   after?: PluginRowMatch;
+  /**
+   * Numbered pages (SDK 1.11.0): skip this many matching rows, at most
+   * 100,000. Requires `orderBy`. Prefer `after` for long walks through a
+   * table; use `offset` with `count` for a list with page numbers. Older hosts
+   * ignore it, so check `ctx.databases.count` before relying on it.
+   */
+  offset?: number;
+  /**
+   * Text search (SDK 1.11.0): rows where every word of `text` appears in
+   * one of these text columns, ignoring case. Words are matched literally,
+   * anywhere in the value; empty text matches every row. At most 8 columns
+   * and 8 words. Fold accents yourself if the column holds folded text.
+   */
+  contains?: PluginRowContains;
+  /**
+   * Match a column against a list of values (SDK 1.11.0):
+   * `{ in: { order_id: ids } }` reads the lines of a whole page of orders in
+   * one statement instead of one per order. At most 4 columns and 500
+   * values each; an empty list matches nothing; `null` is not allowed (use
+   * the `where` match for `IS NULL`). Older hosts ignore it, so check
+   * `ctx.databases.count` (same release) before relying on it.
+   */
+  in?: Record<string, Exclude<PluginRowValue, null>[]>;
   /**
    * Lock the matched rows (`SELECT … FOR UPDATE`) until the surrounding
    * `transaction` ends. Has no lasting effect outside a transaction.
@@ -2605,6 +2696,13 @@ export interface PluginDatabasesApi {
     where?: PluginRowMatch,
     options?: PluginRowFindOptions,
   ): Promise<Record<string, unknown>[]>;
+
+  /**
+   * How many rows match, scoped to this site, for the total under a paged
+   * list (SDK 1.11.0). Takes the same `where`, `range` and `contains` as
+   * `find`. Optional: older hosts do not provide it.
+   */
+  count?(table: string, where?: PluginRowMatch, options?: PluginRowCountOptions): Promise<number>;
 
   /**
    * Delete matching rows in a plugin-owned table. `where` must include at

@@ -565,6 +565,7 @@ bridge.ready();
 | `syncHostDesign(theme)` | The admin's design tokens (`--jf-bg`, `--jf-surface`, `--jf-text`, `--jf-accent`, …), typeface and light/dark choice. `theme` is always `"light"` or `"dark"`: with System the admin sends the scheme the OS resolves to, and sends the context again when that changes. Keep your page's `body` background transparent so the admin's surface shows through. Call it again when the context changes so you follow the admin's switch. |
 | `applyAdminStyles()` | The admin's classes (`jf-btn`, `jf-field`, `jf-input`, `jf-badge`, `jf-card`, `jf-table`) and token defaults for use outside the admin. Opt in: an app that styles these class names itself is left alone. |
 | `button`, `field`, `pill`, `card`, `table`, `toast` | The same primitives as DOM elements: one main action per screen (`variant: "primary"`), labelled fields with hints, status pills (`ok`, `warn`, `error`, `info`), and toasts screen readers hear. |
+| `pagination({ page, pageSize, total, onPage, labels, locale })` | Numbered pages under a list, as the admin's own lists show them: "51–100 of 1,234", Previous, the first, last and nearby page numbers, and Next. Pass `labels` in the admin's language. It loads its own styles, so an app with its own stylesheet can use it too. `pageItems(page, pages)` gives the numbers alone. (admin-bridge 0.3.1) |
 | `table({ …, cards: true })`, `asCards(table)` | A list table that becomes one card per row on phones (below 720px), like the admin's own lists. `asCards` does the same for a table your app builds itself: it labels each cell with its column header (the first column is the card's title). |
 | `accordionSection` | The collapsible section the admin's settings use (Disclosure). |
 | `icon(name)`, `iconMarkup(name)`, `ADMIN_ICONS` | The admin's line icons, 24×24 and stroked with `currentColor`. |
@@ -953,7 +954,8 @@ The host loads `GET /ext/{pluginId}/setup` only on the plugin's `setupPath`.
 Other `adminMenu` paths from that plugin get a landing page, not the wizard.
 When more than one menu path could match the URL, the longest path wins.
 Set `contentType` on a menu item to list that type on the page, one row per
-translation group in the site's default language. Other languages are edited
+translation group in the site's default language, 50 to a page with page
+numbers and the total. Other languages are edited
 on the content item. New entries open `/admin/content/new?type=…`; existing rows open
 `/admin/content/{id}`. Give a second menu item the same `contentType`,
 `listed: false`, and an `adminApp` route on that path, and the content editor
@@ -1260,6 +1262,52 @@ for (;;) {
 A range bound or an `after` value cannot be `null`, and `after` needs
 `orderBy`. Older hosts ignore both options, so check rows yourself when your
 plugin may run on one.
+
+### Numbered pages, totals and search (SDK 1.11.0)
+
+An admin list with page numbers needs the total and a way to open page 7.
+`ctx.databases.count(table, where, { range, contains, in })` returns how many
+rows match, and `offset` on `find` skips to a page (at most 100,000 rows in;
+it needs `orderBy`). `contains` searches text columns: every word of `text`
+must appear in one of the `columns`, ignoring case and anywhere in the
+value. Show the result with the admin's pagination control (see
+[Look like the admin](#look-like-the-admin)).
+
+```ts
+const size = 50;
+const where = { archived: 0 };
+const contains = { columns: ["search_text"], text: query };
+const total = await ctx.databases.count?.("contacts", where, { contains }) ?? 0;
+const rows = await ctx.databases.find("contacts", where, {
+  contains,
+  orderBy: [{ column: "sort_name" }, { column: "id" }],
+  limit: size,
+  offset: (page - 1) * size,
+});
+```
+
+`count` is optional, because older hosts do not have it. Keep `after` for
+jobs that walk a whole table: a deep `offset` makes the database read and
+skip every row before the page.
+
+To read the rows that belong to a page (its lines, payments, addresses) in one
+statement instead of one per row, pass `in`: each column matches any value in
+its list.
+
+```ts
+const ids = rows.map((row) => String(row.id));
+const lines = await ctx.databases.find("order_lines", {}, {
+  in: { order_id: ids },
+  orderBy: [{ column: "id" }],
+  limit: 500,
+});
+```
+
+`in` takes up to 4 columns with up to 500 values each; an empty list matches
+no rows, and `null` is not allowed (match it in `where`). `count` takes `in`
+too. Older hosts ignore `in` and return every row the rest of the query
+matches, so only rely on it when `ctx.databases.count` exists and fall back to
+one `find` per value otherwise.
 
 ## Background jobs
 

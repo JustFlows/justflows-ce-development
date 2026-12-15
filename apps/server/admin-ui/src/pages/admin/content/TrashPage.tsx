@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSessionRole } from "@components/SessionProvider";
+import { Pagination } from "@components/ui/Pagination";
 import { useT } from "../../../i18n/I18nProvider";
 
 type TrashItem = {
@@ -11,29 +12,54 @@ type TrashItem = {
   referenced?: boolean;
 };
 
+/** Trash items per page. */
+const PAGE_SIZE = 50;
+
 export default function TrashPage() {
   const { t } = useT();
   const canPurge = useSessionRole() === "administrator";
   const [items, setItems] = useState<TrashItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  /** Trashed media still in use, across the whole trash. */
+  const [referencedTotal, setReferencedTotal] = useState(0);
+  const pageRef = useRef(1);
+  const tableRef = useRef<HTMLDivElement>(null);
 
-  async function load() {
-    setLoading(true);
+  /** Load one numbered page; after a restore or delete the same page reloads (or the last one, when it emptied). */
+  async function load(toPage = pageRef.current, initial = false) {
+    if (initial) setLoading(true);
     try {
-      const res = await fetch("/api/trash");
-      const data = (await res.json()) as { items?: TrashItem[]; error?: string };
+      const res = await fetch(`/api/trash?page=${toPage}&pageSize=${PAGE_SIZE}`);
+      const data = (await res.json()) as {
+        items?: TrashItem[];
+        total?: number;
+        page?: number;
+        referencedTotal?: number;
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error ?? t("trash.loadFailed"));
       setItems(data.items ?? []);
+      setTotal(data.total ?? data.items?.length ?? 0);
+      setReferencedTotal(data.referencedTotal ?? 0);
+      pageRef.current = data.page ?? toPage;
+      setPage(pageRef.current);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (initial) setLoading(false);
     }
   }
   useEffect(() => {
-    void load();
+    void load(1, true);
   }, []);
+
+  async function goToPage(next: number) {
+    await load(next);
+    tableRef.current?.scrollIntoView?.({ block: "start" });
+  }
 
   async function restore(item: TrashItem) {
     setError("");
@@ -43,7 +69,7 @@ export default function TrashPage() {
       setError(data.error ?? t("trash.restoreFailed"));
       return;
     }
-    setItems((current) => current.filter((candidate) => candidate !== item));
+    await load();
   }
 
   async function purge(item: TrashItem) {
@@ -58,13 +84,13 @@ export default function TrashPage() {
       setError(data.error ?? t("trash.deleteFailed"));
       return;
     }
-    setItems((current) => current.filter((candidate) => candidate !== item));
+    await load();
   }
 
   async function emptyTrash() {
-    const referenced = items.filter((item) => item.type === "media" && item.referenced).length;
+    const referenced = referencedTotal;
     const confirmMessage =
-      t("trash.emptyConfirm", { count: items.length }) +
+      t("trash.emptyConfirm", { count: total }) +
       (referenced ? t("trash.emptyConfirmReferencedSuffix", { count: referenced }) : "");
     if (!confirm(confirmMessage)) return;
     const res = await fetch(`/api/trash?confirmReferenced=true`, { method: "DELETE" });
@@ -73,7 +99,7 @@ export default function TrashPage() {
       setError(data.error ?? t("trash.emptyFailed"));
       return;
     }
-    setItems([]);
+    await load(1);
   }
 
   return (
@@ -113,7 +139,7 @@ export default function TrashPage() {
           </div>
         </div>
       ) : (
-        <div className="jf-card">
+        <div className="jf-card" ref={tableRef}>
           <div className="jf-tablewrap">
             <table className="jf-table jf-table--cards">
               <thead>
@@ -163,6 +189,7 @@ export default function TrashPage() {
           </div>
         </div>
       )}
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} onPage={(next) => void goToPage(next)} />
     </div>
   );
 }

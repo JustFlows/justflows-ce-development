@@ -120,38 +120,116 @@ export async function listTrash(siteId: string): Promise<TrashItem[]> {
     ),
   ]);
   const documents = media.length ? await mediaReferenceDocuments(siteId) : [];
-  const mediaItems = media.map((row) => ({
-    id: String(row.id),
-    type: "media" as const,
-    label: String(row.filename),
-    detail: String(row.mime_type),
-    trashedAt: row.trashed_at,
-    referenced: referencesMedia(documents, String(row.url), String(row.storage_key)),
-  }));
   return [
-    ...content.map((row) => ({
+    ...content.map((row) => toTrashItem("content", row, documents)),
+    ...media.map((row) => toTrashItem("media", row, documents)),
+    ...comments.map((row) => toTrashItem("comment", row, documents)),
+    ...menus.map((row) => toTrashItem("menu", row, documents)),
+  ].sort((a, b) => String(b.trashedAt).localeCompare(String(a.trashedAt)));
+}
+
+/** One numbered page of the trash, newest first, with the totals the screen needs. */
+export interface TrashPage {
+  items: TrashItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Trashed media still used by content or menus, across the whole trash (for the Empty trash warning). */
+  referencedTotal: number;
+}
+
+/** Trash tables, the list's `type` for each, and the columns a list row needs. */
+const TRASH_SOURCES = [
+  { type: "content", table: "content", columns: "id, title, type, trashed_at" },
+  { type: "media", table: "media", columns: "id, filename, mime_type, url, storage_key, trashed_at" },
+  { type: "comment", table: "comments", columns: "id, author_name, body, trashed_at" },
+  { type: "menu", table: "menus", columns: "id, name, trashed_at" },
+] as const;
+
+/**
+ * A numbered page of everything in the trash, newest first. The four trash
+ * tables are merged in one UNION ALL, so only the rows of this page are read
+ * in full. `page` counts from 1 and moves back to the last page when it runs
+ * past the end.
+ */
+export async function pageTrash(siteId: string, options: { page: number; pageSize?: number }): Promise<TrashPage> {
+  const pageSize = Math.max(1, Math.min(Number.isFinite(options.pageSize) ? Math.floor(options.pageSize!) : 50, 200));
+  const db = await getDb();
+  const [counts, trashedMedia] = await Promise.all([
+    Promise.all(
+      TRASH_SOURCES.map((source) =>
+        db.query<{ total: number | string }>(
+          `SELECT COUNT(*) AS total FROM ${source.table} WHERE site_id = ? AND trashed_at IS NOT NULL`,
+          [siteId],
+        ),
+      ),
+    ),
+    db.query<{ url: unknown; storage_key: unknown }>(
+      "SELECT url, storage_key FROM media WHERE site_id = ? AND trashed_at IS NOT NULL",
+      [siteId],
+    ),
+  ]);
+  const total = counts.reduce((sum, rows) => sum + Number(rows[0]?.total ?? 0), 0);
+  const documents = trashedMedia.length ? await mediaReferenceDocuments(siteId) : [];
+  const referencedTotal = trashedMedia.filter((row) =>
+    referencesMedia(documents, String(row.url ?? ""), String(row.storage_key ?? "")),
+  ).length;
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(Math.max(1, Math.floor(Number(options.page)) || 1), last);
+  if (!total) return { items: [], total, page, pageSize, referencedTotal };
+
+  const union = TRASH_SOURCES.map(
+    (source) => `SELECT '${source.type}' AS kind, id, trashed_at FROM ${source.table} WHERE site_id = ? AND trashed_at IS NOT NULL`,
+  ).join(" UNION ALL ");
+  const keys = await db.query<{ kind: string; id: unknown }>(
+    `SELECT kind, id, trashed_at FROM (${union}) trash_rows ORDER BY trashed_at DESC, kind, id LIMIT ? OFFSET ?`,
+    [...TRASH_SOURCES.map(() => siteId), pageSize, (page - 1) * pageSize],
+  );
+  const byType = new Map<string, Record<string, unknown>>();
+  await Promise.all(
+    TRASH_SOURCES.map(async (source) => {
+      const ids = keys.filter((key) => key.kind === source.type).map((key) => String(key.id));
+      if (!ids.length) return;
+      const rows = await db.query<Record<string, unknown>>(
+        `SELECT ${source.columns} FROM ${source.table} WHERE site_id = ? AND id IN (${ids.map(() => "?").join(", ")})`,
+        [siteId, ...ids],
+      );
+      for (const row of rows) byType.set(`${source.type}:${String(row.id)}`, row);
+    }),
+  );
+  const items: TrashItem[] = [];
+  for (const key of keys) {
+    const row = byType.get(`${key.kind}:${String(key.id)}`);
+    if (row) items.push(toTrashItem(key.kind as TrashType, row, documents));
+  }
+  return { items, total, page, pageSize, referencedTotal };
+}
+
+/** A trash table row as the list shows it. */
+function toTrashItem(type: TrashType, row: Record<string, unknown>, documents: string[]): TrashItem {
+  if (type === "content") {
+    return { id: String(row.id), type, label: String(row.title), detail: String(row.type), trashedAt: row.trashed_at };
+  }
+  if (type === "media") {
+    return {
       id: String(row.id),
-      type: "content" as const,
-      label: String(row.title),
-      detail: String(row.type),
+      type,
+      label: String(row.filename),
+      detail: String(row.mime_type),
       trashedAt: row.trashed_at,
-    })),
-    ...mediaItems,
-    ...comments.map((row) => ({
+      referenced: referencesMedia(documents, String(row.url), String(row.storage_key)),
+    };
+  }
+  if (type === "comment") {
+    return {
       id: String(row.id),
-      type: "comment" as const,
+      type,
       label: `Comment by ${String(row.author_name)}`,
       detail: String(row.body).slice(0, 120),
       trashedAt: row.trashed_at,
-    })),
-    ...menus.map((row) => ({
-      id: String(row.id),
-      type: "menu" as const,
-      label: String(row.name),
-      detail: null,
-      trashedAt: row.trashed_at,
-    })),
-  ].sort((a, b) => String(b.trashedAt).localeCompare(String(a.trashedAt)));
+    };
+  }
+  return { id: String(row.id), type, label: String(row.name), detail: null, trashedAt: row.trashed_at };
 }
 
 export async function restoreTrashItem(siteId: string, type: TrashType, id: string): Promise<void> {

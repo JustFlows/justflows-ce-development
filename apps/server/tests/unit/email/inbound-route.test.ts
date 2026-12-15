@@ -8,6 +8,7 @@ import {
   importPage,
   inboundSource,
   inboundThreadFields,
+  isAutomatedMail,
   isMessageId,
   messageIdList,
   readCursor,
@@ -167,5 +168,34 @@ describe("mailbox cursor", () => {
     expect(readCursor({ mailbox: "m1", validity: 7, lastUid: 3 })).toBeNull();
     expect(readCursor({ mailbox: "m1", validity: "7", lastUid: -1 })).toBeNull();
     expect(readCursor({ mailbox: "m1", validity: "7", lastUid: 3 })).toEqual({ mailbox: "m1", validity: "7", lastUid: 3 });
+  });
+});
+
+describe("automated mail", () => {
+  const line = (key: string, value: string) => ({ key, line: `${key}: ${value}` });
+
+  it("marks auto-replies, bounces, lists and no-reply senders", () => {
+    expect(isAutomatedMail([line("Auto-Submitted", "auto-replied")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([line("Precedence", "bulk")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([line("X-Autoreply", "yes")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([line("List-Unsubscribe", "<https://example.com/u>")], "notification@service.example.com")).toBe(true);
+    expect(isAutomatedMail([line("List-Id", "<news.example.com>")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([line("Return-Path", "<>")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([line("Content-Type", "multipart/report; report-type=delivery-status")], "ada@example.com")).toBe(true);
+    expect(isAutomatedMail([], "MAILER-DAEMON@mx.example.com")).toBe(true);
+    expect(isAutomatedMail([], "no-reply@example.com")).toBe(true);
+    expect(isAutomatedMail([], "donotreply+orders@example.com")).toBe(true);
+  });
+
+  it("leaves mail from a person alone", () => {
+    expect(isAutomatedMail([line("Auto-Submitted", "no"), line("Return-Path", "<ada@example.com>"), line("Content-Type", "text/plain")], "ada@example.com")).toBe(false);
+    expect(isAutomatedMail([line("Precedence", "first-class")], "noreen@example.com")).toBe(false);
+    expect(isAutomatedMail([], "replyall@example.com")).toBe(false);
+  });
+
+  it("adds the mark to the received fields only when it applies", () => {
+    expect(inboundThreadFields({ headerLines: [line("Auto-Submitted", "auto-generated")], from: "ada@example.com" })).toMatchObject({ automated: true });
+    expect(inboundThreadFields({ headerLines: [], from: "ada@example.com" })).not.toHaveProperty("automated");
+    expect(inboundThreadFields({})).not.toHaveProperty("automated");
   });
 });

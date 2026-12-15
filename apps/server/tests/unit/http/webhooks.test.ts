@@ -22,7 +22,7 @@ vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({ getRuntimeHooks: 
 }) }));
 vi.mock("@justflows/jobs", () => ({ JobScheduler: class { enqueue = env.enqueue; register() {} start() {} } }));
 
-import { enqueueWebhookEvent, processDueWebhookDeliveries, refreshWebhookEventHooks, startWebhookJobs } from "../../../src/lib/http/webhooks.js";
+import { countWebhookDeliveries, enqueueWebhookEvent, listWebhookDeliveries, processDueWebhookDeliveries, refreshWebhookEventHooks, startWebhookJobs } from "../../../src/lib/http/webhooks.js";
 
 const payload = JSON.stringify({ id: "outer-id", event: "justflows.store.order.paid", createdAt: "2026-10-11T10:00:00Z", data: { version: 1, eventKey: "order.paid:order-1", totalMinor: 1000 } });
 const row = { id: "delivery-1", endpoint_id: "endpoint-1", site_id: "site-1", payload, attempt_count: 0, url: "https://receiver.example/events", secret_ciphertext: "test-webhook-secret" };
@@ -77,5 +77,30 @@ describe("commerce webhook delivery contract", () => {
     env.query.mockClear();
     await env.actions.get("justflows.store.order.paid")!({ version: 1 }, { siteId: "site-1", webhookQueued: true });
     expect(env.query).not.toHaveBeenCalled();
+  });
+});
+
+describe("delivery history pages", () => {
+  it("keeps the newest 100 without paging options", async () => {
+    await listWebhookDeliveries("site-1");
+    const [sql, params] = env.query.mock.calls[0]!;
+    expect(sql).toContain("ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?");
+    expect(params).toEqual(["site-1", 100, 0]);
+  });
+
+  it("reads one page for an endpoint and counts with the same filter", async () => {
+    await listWebhookDeliveries("site-1", "endpoint-1", { limit: 50, offset: 100 });
+    expect(env.query.mock.calls[0]![1]).toEqual(["site-1", "endpoint-1", 50, 100]);
+    env.query.mockResolvedValueOnce([{ total: "7" }]);
+    expect(await countWebhookDeliveries("site-1", "endpoint-1")).toBe(7);
+    const [sql, params] = env.query.mock.calls[1]!;
+    expect(sql).toContain("SELECT COUNT(*) AS total FROM webhook_deliveries d JOIN webhook_endpoints e");
+    expect(sql).toContain("d.endpoint_id = ?");
+    expect(params).toEqual(["site-1", "endpoint-1"]);
+  });
+
+  it("caps the page size", async () => {
+    await listWebhookDeliveries("site-1", undefined, { limit: 5000 });
+    expect(env.query.mock.calls[0]![1]).toEqual(["site-1", 100, 0]);
   });
 });

@@ -21,17 +21,6 @@ export const DEFAULT_CONTENT_FILTERS: ContentFilters = { type: "all", status: "a
 /** A term id as the address bar may carry it; matches what `GET /api/content?term=` accepts. */
 const TERM_ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** The fields filters read from one content row. */
-export interface FilterableRow {
-  type: string;
-  status: string;
-  locale: string;
-  authorId?: string | null;
-  publishOn?: string | null;
-  unpublishOn?: string | null;
-  updatedAt: string;
-}
-
 const SLUG = /^[A-Za-z0-9_.:-]{1,60}$/;
 
 function pick<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
@@ -61,47 +50,4 @@ export function contentFiltersToParams(filters: Partial<ContentFilters>): URLSea
     if (value !== undefined && value !== DEFAULT_CONTENT_FILTERS[key]) params.set(key, value);
   }
   return params;
-}
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function isScheduled(row: FilterableRow): boolean {
-  return Boolean(row.publishOn || row.unpublishOn);
-}
-
-/** Whether a row passes every filter except, when asked, the status tab (for counting tabs). */
-export function matchesContentFilters(
-  row: FilterableRow,
-  filters: ContentFilters,
-  context: { userId: string | null; now: number },
-  options: { ignoreStatus?: boolean } = {},
-): boolean {
-  if (filters.type !== "all" && row.type !== filters.type) return false;
-  if (filters.locale !== "all" && row.locale !== filters.locale) return false;
-  if (filters.author === "me" && (!context.userId || row.authorId !== context.userId)) return false;
-  if (filters.updated !== "any") {
-    const updated = new Date(row.updatedAt).getTime();
-    const days = filters.updated === "7d" ? 7 : 30;
-    if (Number.isNaN(updated) || context.now - updated > days * DAY_MS) return false;
-  }
-  if (options.ignoreStatus || filters.status === "all") return true;
-  if (filters.status === "scheduled") return isScheduled(row);
-  return row.status === filters.status;
-}
-
-/** How many rows each status tab would show with the other filters applied. */
-export function contentStatusCounts(
-  rows: readonly FilterableRow[],
-  filters: ContentFilters,
-  context: { userId: string | null; now: number },
-): Record<ContentStatusFilter, number> {
-  const counts: Record<ContentStatusFilter, number> = { all: 0, published: 0, draft: 0, scheduled: 0 };
-  for (const row of rows) {
-    if (!matchesContentFilters(row, filters, context, { ignoreStatus: true })) continue;
-    counts.all += 1;
-    if (row.status === "published") counts.published += 1;
-    if (row.status === "draft") counts.draft += 1;
-    if (isScheduled(row)) counts.scheduled += 1;
-  }
-  return counts;
 }

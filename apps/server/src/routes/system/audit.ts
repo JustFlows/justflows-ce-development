@@ -8,6 +8,7 @@ import {
   SECURITY_AUDIT_ACTIONS,
   auditRetentionDays,
   listAuditLog,
+  countAuditLog,
   pruneAuditLog,
   auditFromRequest,
   auditWriteStatus,
@@ -28,6 +29,9 @@ const QuerySchema = z.object({
   view: z.enum(["all", "security"]).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
   before: z.string().max(40).optional(),
+  /** Numbered pages: with `page` the answer adds `total`, `page` and `pageSize`. */
+  page: z.coerce.number().int().min(1).max(100_000).optional(),
+  pageSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 
 const NotificationSettingsSchema = z.object({
@@ -58,9 +62,23 @@ router.get("/", requireRole("administrator"), async (req, res) => {
       res.status(400).json({ error: "Action is not available in the security event view" });
       return;
     }
-    const entries = await listAuditLog({ siteId: req.session!.siteId, ...parsed.data });
+    const { page: requested, pageSize: size, ...filters } = parsed.data;
+    const query = { siteId: req.session!.siteId, ...filters };
+    /**
+     * Without `page` the answer keeps its old shape (newest `limit` entries).
+     * With it, the page is clamped to the last one and the total is added.
+     */
+    let paging: { total: number; page: number; pageSize: number } | null = null;
+    if (requested !== undefined) {
+      const pageSize = size ?? filters.limit ?? 50;
+      const total = await countAuditLog(query);
+      const page = Math.min(requested, Math.max(1, Math.ceil(total / pageSize)));
+      paging = { total, page, pageSize };
+    }
+    const entries = await listAuditLog(paging ? { ...query, limit: paging.pageSize, page: paging.page } : query);
     res.json({
       entries,
+      ...(paging ?? {}),
       actions: view === "security" ? SECURITY_AUDIT_ACTIONS : AUDIT_ACTIONS,
       view,
       retentionDays: auditRetentionDays(),

@@ -296,6 +296,7 @@
       "media:upload": "Dateien in deine Mediathek hochladen",
       "media:delete": "Dateien aus deiner Mediathek löschen",
       "users:read": "Deine Benutzer und ihre E-Mail-Adressen sehen",
+      "users:guests": "Gastkonten für Personen anlegen, die ohne Registrierung buchen, kaufen oder um Hilfe bitten",
       "users:manage": "Benutzerkonten anlegen, ändern und entfernen",
       "settings:read": "Deine Website-Einstellungen lesen",
       "settings:manage": "Deine Website-Einstellungen ändern",
@@ -419,6 +420,7 @@
       "emptyTitle": "Hier ist noch nichts",
       "emptyCreateFirst": "Erstellen Sie Ihren ersten Beitrag oder Ihre erste Seite, um zu beginnen.",
       "emptyNoMatches": "Keine Inhalte entsprechen den aktuellen Filtern.",
+      "searchCapped": "Die ersten {count} Treffer werden angezeigt. Ergänze Wörter oder Filter, um die Suche einzugrenzen.",
       "colTitle": "Titel",
       "colType": "Typ",
       "colLanguage": "Sprache",
@@ -432,7 +434,6 @@
       "edit": "Bearbeiten",
       "publishedDraftBadge": "Veröffentlicht — Entwurfsänderungen",
       "newItem": "+ {label} hinzufügen",
-      "filteredCount": "{count} von {total}",
       "statusAll": "Alle",
       "statusDraft": "Entwurf",
       "statusPublished": "Veröffentlicht",
@@ -2438,8 +2439,6 @@
     "firstSeen": "Zuerst gesehen",
     "lastSeen": "Zuletzt gesehen",
     "createFrom404": "Weiterleitung aus diesem 404 erstellen",
-    "previous": "Zurück",
-    "next": "Weiter",
     "help": "Exakte Pfade haben Vorrang, danach die längsten Präfixe, dann reguläre Ausdrücke. Präfixe enden mit / und stellen den Rest als $1 bereit. Reguläre Ausdrücke unterstützen ^/alt/([^/]+)$, Zifferngruppen (\\d+) und ein abschließendes (.*). Verwenden Sie $1–$9 in Zielen. Plattformrouten haben Vorrang; verwaltete Regeln überschreiben öffentliche Inhalte. Eingehende Query-Strings werden verworfen, außer ?p= für Inhaltskennungen.",
     "csvHelp": "Importieren Sie bis zu 500 Zeilen (1 MiB). Der gesamte Import wird abgelehnt, wenn eine Zeile ungültig oder doppelt ist. Exportieren Sie, um die erforderliche Kopfzeile zu erhalten: source,kind,targetType,target,status,enabled.",
     "suggestionsHelp": "Änderungen an Slugs und Permalinks erhalten bereits automatisch 301-Weiterleitungen. Prüfen Sie eine frühere URL, um eine verwaltete Regel mit Status und Ziel Ihrer Wahl zu erstellen. Wenn Sie diese Regel deaktivieren, gilt wieder die automatische Permalink-Verarbeitung.",
@@ -2610,6 +2609,7 @@
     "forgotPasswordLink": "Haben Sie Ihr Passwort vergessen?",
     "register": {
       "registrationFailed": "Registrierung fehlgeschlagen",
+      "emailed": "Wir haben einen Link an diese E-Mail-Adresse gesendet. Öffne ihn, um dein Passwort zu wählen und dein Konto fertigzustellen.",
       "checking": "Wird geprüft…",
       "closedHeading": "Die Registrierung ist geschlossen",
       "heading": "Erstellen Sie ein Konto",
@@ -2773,14 +2773,11 @@
     },
     "onContent": "zu: {title}",
     "spamScore": "Spam-Score {score}/100",
-    "pageOf": "Seite {page} von {totalPages}",
     "reasonExternal": "externer Spam-Dienst: {detail}",
     "flaggedFallback": "markiert",
     "noComments": "Keine Kommentare mit Status „{tab}“",
     "replyIndicator": "Antwort",
     "editedLabel": "bearbeitet",
-    "previous": "Zurück",
-    "next": "Weiter",
     "heldReason": {
       "blocklist": "entsprach einer Sperrregel",
       "externalSpam": "von einem externen Spam-Dienst markiert",
@@ -5723,7 +5720,11 @@
       "resetFactorsFailed": "Die Anmeldefaktoren konnten nicht entfernt werden.",
       "resetFactorsNotice": "Passkeys, Authenticator-App und Wiederherstellungscodes entfernt. Das Konto wurde überall abgemeldet.",
       "birthDate": "Geburtsdatum",
-      "birthDateHint": "Optional. Plugins prüfen damit Altersgrenzen. Nur Administratoren und das Mitglied sehen es."
+      "birthDateHint": "Optional. Plugins prüfen damit Altersgrenzen. Nur Administratoren und das Mitglied sehen es.",
+      "guestEmailHint": "Ein Gastkonto: Noch meldet sich niemand damit an. Sie können die E-Mail-Adresse hier gefahrlos korrigieren.",
+      "emailChangeHint": "Mit dieser Adresse meldet sich die Person an. Wenn Sie sie ändern, wird sie überall abgemeldet und die alte Adresse erhält eine Benachrichtigung.",
+      "ownEmailHint": "Mit dieser Adresse melden Sie sich an. Die alte Adresse erhält eine Benachrichtigung.",
+      "usernameHint": "Buchstaben, Ziffern, Punkte, Unterstriche und Bindestriche. Muss auf dieser Website eindeutig sein."
     },
     "roles": {
       "failedToLoadRoles": "Rollen konnten nicht geladen werden",
@@ -5785,6 +5786,9 @@
     "joined": "Mitglied seit",
     "loadingUsers": "Benutzer werden geladen…",
     "noUsersFound": "Keine Benutzer gefunden.",
+    "searchPlaceholder": "Benutzer suchen…",
+    "showGuests": "Gäste anzeigen ({count})",
+    "guestsHint": "Personen, die ohne Registrierung gebucht, gekauft oder um Hilfe gebeten haben. Sie können sich erst anmelden, wenn sie ihr Konto über einen gemailten Link fertigstellen.",
     "editUser": "Bearbeiten",
     "removing": "Wird entfernt…",
     "remove": "Entfernen",
@@ -6849,5 +6853,12 @@
   },
   "backups": {
     "subtitle": "Kopien dieser Website herunterladen, planen und wiederherstellen."
+  },
+  "pagination": {
+    "label": "Seiten",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "range": "{from}–{to} von {total}",
+    "page": "Seite {page}"
   }
 }

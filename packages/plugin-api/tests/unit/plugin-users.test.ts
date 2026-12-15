@@ -331,4 +331,71 @@ describe("plugin profile updates", () => {
     await expect(reader!.users.updateProfile!({ userId: "u-demo" }, { birthDate: null }, admin)).rejects.toThrow(/users:manage/);
     expect(updateProfile).toHaveBeenCalledTimes(2);
   });
+
+  it("adds guest accounts with users:guests or users:manage, and refuses without either", async () => {
+    const user = { id: "g1", email: "walk-in@example.com", username: "walk-in-abc123", displayName: "Walk-in", role: "guest" };
+    const ensureGuest = vi.fn(async () => ({ ok: true as const, user, created: true }));
+    const app = new App(CONFIG);
+    const loader = new PluginLoader(app, { usersFactory: () => ({ create: vi.fn(), ensureGuest }) });
+    const contexts: Partial<Record<"guests" | "manager" | "reader" | "old", PluginContext>> = {};
+    loader.register(plugin("justflows.guests", ["users:guests"], (ctx) => { contexts.guests = ctx; }));
+    loader.register(plugin("justflows.manager", ["users:manage"], (ctx) => { contexts.manager = ctx; }));
+    loader.register(plugin("justflows.reader", ["users:read"], (ctx) => { contexts.reader = ctx; }));
+    for (const id of ["justflows.guests", "justflows.manager", "justflows.reader"]) await loader.activate(id, "site-1");
+    const actor = { userId: "", role: "" };
+    const input = { email: "walk-in@example.com", name: "Walk-in" };
+
+    await expect(contexts.guests!.users.ensureGuest!(input, actor)).resolves.toEqual({ ok: true, user, created: true });
+    await expect(contexts.manager!.users.ensureGuest!(input, actor)).resolves.toMatchObject({ ok: true });
+    await expect(contexts.reader!.users.ensureGuest!(input, actor)).rejects.toThrow(/users:guests/);
+    expect(ensureGuest).toHaveBeenCalledTimes(2);
+    expect(ensureGuest).toHaveBeenCalledWith(input, actor);
+  });
+
+  it("reports guest accounts as unavailable on a runtime without them", async () => {
+    const app = new App(CONFIG);
+    const loader = new PluginLoader(app, { usersFactory: () => ({ create: vi.fn() }) });
+    let ctx: PluginContext | undefined;
+    loader.register(plugin("justflows.guests", ["users:guests"], (value) => { ctx = value; }));
+    await loader.activate("justflows.guests", "site-1");
+    await expect(ctx!.users.ensureGuest!({ email: "a@example.com" }, { userId: "", role: "" })).resolves.toMatchObject({ ok: false, status: 501 });
+  });
+
+  it("updates an account only with users:manage, and reports a runtime without it", async () => {
+    const updateAccount = vi.fn(async () => ({ ok: true as const, changed: true }));
+    const app = new App(CONFIG);
+    const loader = new PluginLoader(app, { usersFactory: (pluginId) => (pluginId === "justflows.old" ? { create: vi.fn() } : { create: vi.fn(), updateAccount }) });
+    const contexts: Partial<Record<"guests" | "manager" | "reader" | "old", PluginContext>> = {};
+    loader.register(plugin("justflows.manager", ["users:manage"], (ctx) => { contexts.manager = ctx; }));
+    loader.register(plugin("justflows.guests", ["users:guests", "users:read"], (ctx) => { contexts.guests = ctx; }));
+    loader.register(plugin("justflows.old", ["users:manage"], (ctx) => { contexts.old = ctx; }));
+    for (const id of ["justflows.manager", "justflows.guests", "justflows.old"]) await loader.activate(id, "site-1");
+    const actor = { userId: "staff-1", role: "administrator" };
+    const fields = { displayName: "Sam", email: "sam@example.com", username: "sam" };
+
+    await expect(contexts.manager!.users.updateAccount!({ userId: "u1" }, fields, actor)).resolves.toEqual({ ok: true, changed: true });
+    expect(updateAccount).toHaveBeenCalledWith({ userId: "u1" }, fields, actor);
+    await expect(contexts.guests!.users.updateAccount!({ userId: "u1" }, fields, actor)).rejects.toThrow(/users:manage/);
+    await expect(contexts.old!.users.updateAccount!({ userId: "u1" }, fields, actor)).resolves.toMatchObject({ ok: false, status: 501 });
+    expect(updateAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes an unclaimed guest account, but not one that was claimed", async () => {
+    const people: Record<string, { roles: string[] }> = { "u-guest": { roles: ["guest"] }, "u-claimed": { roles: ["subscriber"] } };
+    const remove = vi.fn(async () => ({ ok: true as const }));
+    const find = vi.fn(async (target: { userId?: string }) => {
+      const person = people[target.userId ?? ""];
+      return person ? { id: target.userId!, email: "x@example.com", username: "x", displayName: "X", role: person.roles[0]!, roles: person.roles } : null;
+    });
+    const app = new App(CONFIG);
+    const loader = new PluginLoader(app, { usersFactory: () => ({ create: vi.fn(), find, delete: remove }) as never });
+    let ctx: PluginContext | undefined;
+    loader.register(plugin("justflows.owner", ["users:manage"], (value) => { ctx = value; }));
+    await loader.activate("justflows.owner", "site-1");
+    const actor = { userId: "admin", role: "administrator" };
+    await expect(ctx!.users.delete!({ userId: "u-guest" }, actor)).resolves.toEqual({ ok: true });
+    await expect(ctx!.users.delete!({ userId: "u-claimed" }, actor)).resolves.toMatchObject({ ok: false, status: 403 });
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
 });
+

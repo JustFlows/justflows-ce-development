@@ -98,7 +98,12 @@ describe("admin SSR", () => {
     expect(adminPrefetchPaths("/admin/content/abc")).toContain("/api/content/abc");
     expect(adminPrefetchPaths("/admin/plugins/demo/settings")).toContain("/api/plugins/demo/settings");
     expect(adminPrefetchPaths("/admin/platform/sites/site-a")).toContain("/api/platform/sites/site-a");
-    expect(adminPrefetchPaths("/admin/platform/sites/site-a/users")).toContain("/api/platform/sites/site-a/users");
+    expect(adminPrefetchPaths("/admin/platform/sites/site-a/users")).toContain("/api/platform/sites/site-a/users?page=1&pageSize=50");
+    expect(adminPrefetchPaths("/admin/platform/sites")).toContain("/api/platform/sites?page=1&pageSize=50");
+    expect(adminPrefetchPaths("/admin/users")).toEqual(expect.arrayContaining(["/api/users?page=1&pageSize=50"]));
+    expect(adminPrefetchPaths("/admin/users")).not.toContain("/api/users");
+    expect(adminPrefetchPaths("/admin/platform/sites")).not.toContain("/api/platform/overview");
+    expect(adminPrefetchPaths("/admin/platform/workspaces")).toContain("/api/platform/overview");
     expect(adminPrefetchPaths("/admin/themes/customize?preview=1")).toContain("/api/site/identity?preview=1");
   });
 

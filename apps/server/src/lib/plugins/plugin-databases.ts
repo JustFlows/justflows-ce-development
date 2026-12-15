@@ -38,6 +38,7 @@ import {
   isDuplicateKeyError,
   isRetryableTransactionError,
   quoteIdent,
+  countRows,
   selectRows,
   updateRows,
 } from "./plugin-row-sql.js";
@@ -345,6 +346,20 @@ export function createPluginDatabasesApi(
         } catch (err) {
           if (handle.inTransaction) throw err;
           return [];
+        }
+      });
+    },
+    async count(table, where = {}, options) {
+      const sid = pluginCallSiteId(siteId);
+      const tableName = ownedTable(pluginId, table);
+      return withRows(sid, async (handle) => {
+        try {
+          const statement = countRows(tableName, sid, where, options, handle.driver);
+          const rows = await handle.db.query<{ n: unknown }>(statement.sql, statement.params);
+          return Number(rows[0]?.n ?? 0) || 0;
+        } catch (err) {
+          if (handle.inTransaction) throw err;
+          return 0;
         }
       });
     },

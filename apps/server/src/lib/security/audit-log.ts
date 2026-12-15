@@ -57,6 +57,10 @@ export const AUDIT_ACTIONS = [
   "privacy.request_declined",
   "privacy.address_confirmed",
   "user.birth_date_changed",
+  "user.guest_created",
+  "user.guest_claimed",
+  "user.email_changed",
+  "user.username_changed",
   "workspace.owner_updated",
   "workspace.created_mail",
   "workspace.sites_requested",
@@ -378,6 +382,8 @@ export interface AuditQuery {
   view?: "all" | "security";
   limit?: number;
   before?: string;
+  /** Page number from 1; see listAuditLog(). */
+  page?: number;
 }
 
 export interface AuditRow {
@@ -392,26 +398,47 @@ export interface AuditRow {
   detail: string | null;
 }
 
-/** Read the trail, newest first. */
-export async function listAuditLog(query: AuditQuery): Promise<AuditRow[]> {
-  const limit = Math.min(Math.max(Number(query.limit ?? 100), 1), 500);
+/** The WHERE clause of a trail read, shared by the list and its count. */
+function auditWhere(query: AuditQuery): { where: string; params: (string | number)[] } {
   const params: (string | number)[] = [query.siteId];
-  let sql = "SELECT * FROM audit_log WHERE site_id = ?";
-
+  let where = "site_id = ?";
   if (query.view === "security") {
-    sql += ` AND action IN (${SECURITY_AUDIT_ACTIONS.map(() => "?").join(", ")})`;
+    where += ` AND action IN (${SECURITY_AUDIT_ACTIONS.map(() => "?").join(", ")})`;
     params.push(...SECURITY_AUDIT_ACTIONS);
   }
   if (query.action) {
-    sql += " AND action = ?";
+    where += " AND action = ?";
     params.push(query.action);
   }
   if (query.before) {
-    sql += " AND occurred_at < ?";
+    where += " AND occurred_at < ?";
     params.push(query.before);
   }
-  sql += " ORDER BY occurred_at DESC LIMIT ?";
+  return { where, params };
+}
+
+/** How many entries match `query` (the same filters as listAuditLog), for numbered pages. */
+export async function countAuditLog(query: AuditQuery): Promise<number> {
+  const { where, params } = auditWhere(query);
+  const rows = await getDb().then((db) => db.query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM audit_log WHERE ${where}`, params));
+  return Number(rows[0]?.total ?? 0);
+}
+
+/**
+ * Read the trail, newest first. `page` (from 1) skips `(page - 1) * limit`
+ * entries, for the numbered pages of the admin screen.
+ */
+export async function listAuditLog(query: AuditQuery): Promise<AuditRow[]> {
+  const limit = Math.min(Math.max(Number(query.limit ?? 100), 1), 500);
+  const page = Math.min(Math.max(Math.trunc(Number(query.page ?? 1)) || 1, 1), 100_000);
+  const offset = (page - 1) * limit;
+  const { where, params } = auditWhere(query);
+  let sql = `SELECT * FROM audit_log WHERE ${where} ORDER BY occurred_at DESC, id DESC LIMIT ?`;
   params.push(limit);
+  if (offset > 0) {
+    sql += " OFFSET ?";
+    params.push(offset);
+  }
 
   const rows = await getDb().then((db) => db.query<Record<string, unknown>>(sql, params));
   return rows.map((r) => ({

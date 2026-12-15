@@ -48,7 +48,7 @@ let sentMail: { to: string; subject: string; text: string }[];
 let settings = {
   adminEmail: "admin@example.com",
   usersCanRegister: false,
-  defaultRole: "subscriber" as const,
+  defaultRole: "subscriber",
   passwordResetEnabled: true,
   passwordResetRoles: [] as string[],
   timezone: "UTC",
@@ -126,6 +126,12 @@ const fakeDb = {
       if (row) row.token_version += 1;
       return;
     }
+    if (/UPDATE users SET role = \?/i.test(sql)) {
+      const [role, , id, siteId, from] = params as string[];
+      const row = users.find((u) => u.id === id && u.site_id === siteId && u.role === from);
+      if (row) row.role = role!;
+      return;
+    }
     if (/UPDATE users SET password_hash/i.test(sql)) {
       const [hash, , id, siteId] = params as [string, string, string, string];
       const row = users.find((u) => u.id === id && u.site_id === siteId);
@@ -192,6 +198,10 @@ const siteState = vi.hoisted(() => ({ closed: false }));
 vi.mock("../../../../src/lib/settings/site-visibility.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/lib/settings/site-visibility.js")>()),
   isSiteClosed: async () => siteState.closed,
+}));
+const quota = vi.hoisted(() => ({ full: false }));
+vi.mock("../../../../src/lib/tenancy/quotas.js", () => ({
+  enforceQuota: async () => (quota.full ? { status: 403, error: "User limit reached", code: "quota_exceeded", meter: "users" } : null),
 }));
 vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
   getRuntimeHooks: () => ({ dispatchAction: async () => {}, has: () => false }),
@@ -302,6 +312,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
+  quota.full = false;
   resetRateLimits();
   sentMail = [];
   resets = [];
@@ -619,5 +630,100 @@ describe("staff and members reset on separate pages", () => {
     expect((await post("/api/auth/password/reset/verify", { token, adminPath: "/control-room" }, await csrfJar())).body).toEqual({ valid: true });
     const onAdmin = await post("/api/auth/password/reset", { token, newPassword: "a-brand-new-password-9", adminPath: "/control-room" }, await csrfJar());
     expect(onAdmin.status).toBe(200);
+  });
+});
+
+/**
+ * A guest account (someone who booked or bought without signing up) has no
+ * password. The emailed link is how the person proves the address is theirs,
+ * and finishing it turns the guest into a normal account in the default role.
+ */
+describe("guest accounts are claimed by email", () => {
+  const GUEST_ID = "33333333-3333-4333-8333-333333333333";
+
+  beforeEach(() => {
+    users.push({
+      id: GUEST_ID,
+      site_id: SITE_ID,
+      email: "guest@example.com",
+      display_name: "Guest",
+      role: "guest",
+      password_hash: "!guest",
+      token_version: 0,
+    });
+  });
+
+  const guest = () => users.find((u) => u.id === GUEST_ID)!;
+
+  it("mails a guest a link from the forgot-password page, and the link claims the account", async () => {
+    await requestReset("guest@example.com");
+    expect(sentMail).toHaveLength(1);
+    const res = await post("/api/auth/password/reset", { token: tokenFromMail(), newPassword: "a-brand-new-password-9" }, await (async () => {
+      const jar = new Jar();
+      await get("/api/auth/csrf", jar);
+      return jar;
+    })());
+    expect(res.status).toBe(200);
+    expect(guest().role).toBe("subscriber");
+    expect(await verifyPassword("a-brand-new-password-9", guest().password_hash)).toBe(true);
+  });
+
+  it("checks the role the guest will get against the reset allowlist", async () => {
+    settings.passwordResetRoles = ["subscriber"];
+    await requestReset("guest@example.com");
+    expect(sentMail).toHaveLength(1);
+    sentMail = [];
+    settings.passwordResetRoles = ["editor"];
+    await requestReset("guest@example.com");
+    expect(sentMail).toHaveLength(0);
+  });
+
+  it("mails nothing when claiming would go over the user limit", async () => {
+    quota.full = true;
+    const res = await requestReset("guest@example.com");
+    expect(res.body).toEqual({ ok: true });
+    expect(sentMail).toHaveLength(0);
+    expect(guest().role).toBe("guest");
+  });
+
+  it("cannot sign in before it is claimed", async () => {
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    const res = await post("/api/auth/login", { email: "guest@example.com", password: "!guest" }, jar);
+    expect(res.status).toBe(401);
+    expect(res.setCookie.some((c) => c.startsWith("jf_session="))).toBe(false);
+  });
+
+  it("registering with a guest's email mails the claim link instead of refusing, and ignores the typed password", async () => {
+    settings.usersCanRegister = true;
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    const res = await post("/api/auth/register", {
+      email: "guest@example.com",
+      username: "taken-over",
+      password: "attacker-chosen-password-1",
+      formToken: createRegistrationFormToken(Date.now() - 10_000),
+    }, jar);
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({ ok: true, emailed: true });
+    expect(res.setCookie.some((c) => c.startsWith("jf_session="))).toBe(false);
+    expect(sentMail.at(-1)!.to).toBe("guest@example.com");
+    expect(guest().role).toBe("guest");
+    expect(guest().password_hash).toBe("!guest");
+  });
+
+  it("still refuses to register an email that belongs to a real account", async () => {
+    settings.usersCanRegister = true;
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    const res = await post("/api/auth/register", {
+      email: "person@example.com",
+      username: "someone-new",
+      password: "a-long-enough-passphrase-1",
+      formToken: createRegistrationFormToken(Date.now() - 10_000),
+    }, jar);
+    expect(res.status).toBe(409);
   });
 });

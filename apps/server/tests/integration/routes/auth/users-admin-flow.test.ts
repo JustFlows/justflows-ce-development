@@ -60,9 +60,31 @@ const fakeDb = {
       const count = users.filter((u) => u.site_id === siteId && u.role === "administrator").length;
       return [{ count }] as unknown as T[];
     }
+    /** listUsersPage without search or role: guests left out (`role <> ?`) or counted (`role = ?`). */
+    const paged = /FROM users WHERE site_id = \? AND role (<>|=) \?/i.exec(sql);
+    if (paged) {
+      const [siteId, guestRole] = params;
+      const rows = users
+        .filter((u) => u.site_id === siteId && (paged[1] === "=" ? u.role === guestRole : u.role !== guestRole))
+        .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+      if (/^SELECT COUNT\(\*\) AS total/i.test(sql)) return [{ total: rows.length }] as unknown as T[];
+      const [limit, offset] = params.slice(-2).map(Number) as [number, number];
+      return rows.slice(offset, offset + limit) as unknown as T[];
+    }
+    if (/^SELECT COUNT\(\*\) AS total FROM users WHERE site_id = \?$/i.test(sql)) {
+      return [{ total: users.filter((u) => u.site_id === params[0]).length }] as unknown as T[];
+    }
     if (/FROM users WHERE site_id = \? ORDER BY created_at/i.test(sql)) {
       const [siteId] = params;
       return users.filter((u) => u.site_id === siteId) as unknown as T[];
+    }
+    if (/FROM users WHERE site_id = \? AND LOWER\(username\) = \? AND id <> \?/i.test(sql)) {
+      const [siteId, username, except] = params;
+      return users.filter((u) => u.site_id === siteId && u.username.toLowerCase() === username && u.id !== except) as unknown as T[];
+    }
+    if (/FROM users WHERE site_id = \? AND email = \? AND id <> \?/i.test(sql)) {
+      const [siteId, email, except] = params;
+      return users.filter((u) => u.site_id === siteId && u.email === email && u.id !== except) as unknown as T[];
     }
     if (/FROM users WHERE site_id = \? AND email = \?/i.test(sql)) {
       const [siteId, email] = params;
@@ -124,6 +146,12 @@ const fakeDb = {
       users = users.filter((u) => !(u.id === id && u.site_id === siteId));
       return;
     }
+    if (/UPDATE users SET token_version/i.test(sql)) {
+      const [id, siteId] = params;
+      const row = users.find((user) => user.id === id && user.site_id === siteId);
+      if (row) row.token_version = (row.token_version ?? 0) + 1;
+      return;
+    }
     const setClause = /UPDATE users SET (.+?) WHERE/i.exec(sql)?.[1];
     if (setClause) {
       const id = params[params.length - 2];
@@ -158,10 +186,14 @@ vi.mock("../../../../src/lib/database/db.js", () => ({
 }));
 vi.mock("../../../../src/lib/email/mail.js", () => ({
   sendMail: async () => ({ ok: true }),
-  sendTemplateMail: async () => ({ ok: true }),
+  sendTemplateMail: async (input: unknown) => {
+    sentTemplates.push(input as { to: string; key: string });
+    return { ok: true };
+  },
   notifyAdmin: async () => ({ ok: true }),
 }));
 const siteState = vi.hoisted(() => ({ closed: false }));
+const sentTemplates = vi.hoisted(() => [] as Array<{ to: string; key: string }>);
 vi.mock("../../../../src/lib/settings/site-visibility.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/lib/settings/site-visibility.js")>()),
   isSiteClosed: async () => siteState.closed,
@@ -274,6 +306,7 @@ beforeEach(async () => {
   users = [admin1];
   extraRoles = [];
   deviceSessions = [];
+  sentTemplates.length = 0;
 });
 
 async function signIn(email: string, jar: Jar) {
@@ -345,6 +378,29 @@ describe("authorization", () => {
     expect(detail.status).toBe(200);
     // The audit trail carries IP addresses: administrators only.
     expect(detail.body.user).not.toHaveProperty("recentActivity");
+  });
+});
+
+describe("GET /api/users", () => {
+  it("keeps the unpaged answer without page, and pages with a total and the guest count", async () => {
+    users.push(await makeUser({ id: "guest-1", email: "walk-in@example.com", role: "guest" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const all = await get("/api/users", jar);
+    expect(all.status).toBe(200);
+    expect(all.body).not.toHaveProperty("total");
+    expect(all.body.users.some((u: { id: string }) => u.id === "guest-1")).toBe(true);
+
+    const staff = users.filter((u) => u.site_id === SITE_ID && u.role !== "guest").length;
+    const paged = await get("/api/users?page=99&pageSize=1", jar);
+    expect(paged.status).toBe(200);
+    expect(paged.body).toMatchObject({ total: staff, page: staff, pageSize: 1, guests: 1 });
+    expect(paged.body.users).toHaveLength(1);
+    expect(paged.body.users[0].role).not.toBe("guest");
+
+    const withGuests = await get("/api/users?page=1&guests=1", jar);
+    expect(withGuests.body.total).toBe(staff + 1);
   });
 });
 
@@ -442,6 +498,114 @@ describe("PATCH /api/users/:id", () => {
 
     expect(res.status).toBe(404);
     expect(findById(foreign.id)?.display_name).toBe("Foreign User");
+  });
+});
+
+describe("PATCH /api/users/:id email and username", () => {
+  it("changes a member's email: signs them out, tells the old address, keeps the admin signed in", async () => {
+    users.push(await makeUser({ id: "member-1", email: "old@example.com", username: "member", role: "subscriber", display_name: "Member" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await patch("/api/users/member-1", { email: " New@Example.com ", displayName: "Renamed" }, jar);
+    expect(res.status).toBe(200);
+    expect(findById("member-1")).toMatchObject({ email: "new@example.com", display_name: "Renamed", token_version: 1 });
+    await vi.waitFor(() => expect(sentTemplates).toEqual([expect.objectContaining({ to: "old@example.com", key: "core.security-alert" })]));
+    expect(findById(admin1.id)?.token_version).toBe(0);
+  });
+
+  it("changes a guest's email without a notice or sign-out", async () => {
+    users.push(await makeUser({ id: "guest-1", email: "old@example.com", username: "guest", role: "guest" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await patch("/api/users/guest-1", { email: "new@example.com" }, jar);
+    expect(res.status).toBe(200);
+    expect(findById("guest-1")).toMatchObject({ email: "new@example.com", token_version: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sentTemplates).toEqual([]);
+  });
+
+  it("lets an administrator change their own email without signing themselves out", async () => {
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await patch(`/api/users/${admin1.id}`, { email: "me@example.com" }, jar);
+    expect(res.status).toBe(200);
+    expect(findById(admin1.id)).toMatchObject({ email: "me@example.com", token_version: 0 });
+  });
+
+  it("changes a username", async () => {
+    users.push(await makeUser({ id: "member-1", email: "member@example.com", username: "member" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await patch("/api/users/member-1", { username: "member.two" }, jar);
+    expect(res.status).toBe(200);
+    expect(findById("member-1")?.username).toBe("member.two");
+  });
+
+  it("refuses an email or username another account uses, naming the field and changing nothing", async () => {
+    users.push(await makeUser({ id: "member-1", email: "member@example.com", username: "member", display_name: "Member" }));
+    users.push(await makeUser({ id: "member-2", email: "taken@example.com", username: "Taken" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const email = await patch("/api/users/member-1", { email: "taken@example.com", displayName: "Renamed" }, jar);
+    expect(email.status).toBe(409);
+    expect(email.body).toMatchObject({ field: "email", error: expect.stringMatching(/already uses that email/) });
+    const username = await patch("/api/users/member-1", { username: "taken" }, jar);
+    expect(username.status).toBe(409);
+    expect(username.body).toMatchObject({ field: "username", error: expect.stringMatching(/already uses that username/) });
+    expect(findById("member-1")).toMatchObject({ email: "member@example.com", username: "member", display_name: "Member" });
+  });
+
+  it("refuses a malformed username", async () => {
+    users.push(await makeUser({ id: "member-1", email: "member@example.com", username: "member" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await patch("/api/users/member-1", { username: "has space" }, jar);
+    expect(res.status).toBe(400);
+    expect(findById("member-1")?.username).toBe("member");
+  });
+
+  it("blocks a non-admin from changing an email", async () => {
+    users.push(await makeUser({ id: "editor-1", email: "editor@example.com", role: "editor" }));
+    users.push(await makeUser({ id: "member-1", email: "old@example.com", role: "subscriber" }));
+    const jar = new Jar();
+    await signIn("editor@example.com", jar);
+
+    const res = await patch("/api/users/member-1", { email: "new@example.com" }, jar);
+    expect(res.status).toBe(403);
+    expect(findById("member-1")?.email).toBe("old@example.com");
+  });
+});
+
+describe("POST /api/users duplicates", () => {
+  it("refuses an email or username another account uses", async () => {
+    users.push(await makeUser({ id: "member-1", email: "member@example.com", username: "member" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const account = { displayName: "New", password: "another-long-password-1", role: "subscriber" };
+    const email = await post("/api/users", { ...account, email: "Member@example.com", username: "fresh" }, jar);
+    expect(email.status).toBe(409);
+    expect(email.body).toMatchObject({ field: "email" });
+    const username = await post("/api/users", { ...account, email: "fresh@example.com", username: "MEMBER" }, jar);
+    expect(username.status).toBe(409);
+    expect(username.body).toMatchObject({ field: "username" });
+    expect(users).toHaveLength(2);
+  });
+
+  it("refuses to invite an email another account uses", async () => {
+    users.push(await makeUser({ id: "member-1", email: "member@example.com", username: "member" }));
+    const jar = new Jar();
+    await signIn(admin1.email, jar);
+
+    const res = await post("/api/users/invite", { email: "member@example.com" }, jar);
+    expect(res.status).toBe(409);
+    expect(users).toHaveLength(2);
   });
 });
 

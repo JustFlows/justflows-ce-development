@@ -14,6 +14,7 @@ import {
   getMediaItem,
   isMediaListKind,
   listMediaItems,
+  pageMediaItems,
   storeMediaUpload,
   trashMediaItem,
   updateMediaMetadata,
@@ -82,6 +83,17 @@ router.get("/", requireRole(...MEDIA_WRITE_ROLES), async (req, res) => {
   }
   try {
     const kind = isMediaListKind(req.query.kind) ? req.query.kind : undefined;
+    /** With `page`, a numbered page and the total; without it, the newest `limit` items as before. */
+    if (req.query.page !== undefined) {
+      res.json(
+        await pageMediaItems(session.siteId, {
+          page: Number(req.query.page),
+          pageSize: Number(req.query.pageSize ?? req.query.limit ?? "40"),
+          kind,
+        }),
+      );
+      return;
+    }
     const items = await listMediaItems(session.siteId, Number(req.query.limit ?? "40"), kind);
     res.json({ items });
   } catch (err) {

@@ -8,6 +8,7 @@ import {
   createWebhook,
   deleteWebhook,
   listWebhookDeliveries,
+  countWebhookDeliveries,
   listWebhookEventTypes,
   listWebhooks,
   redeliverWebhook,
@@ -112,8 +113,28 @@ router.get("/deliveries/history", async (req, res) => {
     res.status(400).json({ error: "Invalid endpoint id" });
     return;
   }
+  const paging = z
+    .object({
+      page: z.coerce.number().int().min(1).max(100_000).optional(),
+      pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    })
+    .safeParse(req.query);
+  if (!paging.success) {
+    res.status(400).json({ error: "Invalid page" });
+    return;
+  }
   try {
-    res.json({ deliveries: await listWebhookDeliveries(req.session!.siteId, endpointId?.data) });
+    const siteId = req.session!.siteId;
+    /** Without `page` the old answer stays: the newest 100 deliveries. */
+    if (paging.data.page === undefined) {
+      res.json({ deliveries: await listWebhookDeliveries(siteId, endpointId?.data) });
+      return;
+    }
+    const pageSize = paging.data.pageSize ?? 50;
+    const total = await countWebhookDeliveries(siteId, endpointId?.data);
+    const page = Math.min(paging.data.page, Math.max(1, Math.ceil(total / pageSize)));
+    const deliveries = await listWebhookDeliveries(siteId, endpointId?.data, { limit: pageSize, offset: (page - 1) * pageSize });
+    res.json({ deliveries, total, page, pageSize });
   } catch (err) {
     sendServerError(res, "webhooks", err);
   }

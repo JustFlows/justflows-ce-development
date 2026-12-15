@@ -12,7 +12,7 @@ vi.mock("../../../src/lib/security/audit-log.js", () => ({ auditLog: (...args: u
 vi.mock("../../../src/lib/comments/comments-rules.js", () => ({ trainFromMark: (...args: unknown[]) => train(...args) }));
 vi.mock("../../../src/lib/comments/comments-public.js", () => ({ notifyOnApproval: (...args: unknown[]) => notify(...args) }));
 vi.mock("../../../src/lib/cache/public-cache.js", () => ({ invalidatePublicPages: () => invalidate() }));
-import { purgeTrashedComments, setCommentStatuses } from "../../../src/lib/comments/comments-moderation.js";
+import { listComments, purgeTrashedComments, setCommentStatuses } from "../../../src/lib/comments/comments-moderation.js";
 const actor = { siteId: "site-a", userId: "editor" };
 
 beforeEach(() => {
@@ -68,5 +68,37 @@ describe("batch comment moderation", () => {
     await expect(purgeTrashedComments(actor, ["c1", "c2"])).rejects.toThrow("database unavailable");
     expect(audit).not.toHaveBeenCalled();
     expect(invalidate).not.toHaveBeenCalled();
+  });
+});
+
+describe("listComments numbered pages", () => {
+  function answer(total: number) {
+    query.mockImplementation(async (sql: string) => (sql.includes("COUNT(*)") ? [{ total }] : [{ id: "c1" }]));
+  }
+
+  it("returns the total with the page and page size", async () => {
+    answer(95);
+    const result = await listComments("site-a", { status: "approved", limit: 30, page: 2 });
+    expect(result).toMatchObject({ total: 95, page: 2, limit: 30, pageSize: 30, comments: [{ id: "c1" }] });
+    const rows = query.mock.calls.find(([sql]) => String(sql).includes("LIMIT ? OFFSET ?"))!;
+    expect(rows[1]).toEqual(["site-a", "approved", 30, 30]);
+  });
+
+  it("moves a page past the end to the last page when asked", async () => {
+    answer(95);
+    const result = await listComments("site-a", { limit: 30, page: 9, clampPage: true });
+    expect(result.page).toBe(4);
+    const rows = query.mock.calls.find(([sql]) => String(sql).includes("LIMIT ? OFFSET ?"))!;
+    expect(rows[1]).toEqual(["site-a", "pending", 30, 90]);
+  });
+
+  it("keeps a page past the end for API callers that walk pages until empty", async () => {
+    answer(95);
+    expect((await listComments("site-a", { limit: 30, page: 9 })).page).toBe(9);
+  });
+
+  it("stays on page 1 for an empty list", async () => {
+    answer(0);
+    expect((await listComments("site-a", { page: 5, clampPage: true })).page).toBe(1);
   });
 });

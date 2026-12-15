@@ -1,8 +1,12 @@
-import { FormEvent, useEffect, useState, type ReactNode } from "react";
+import { FormEvent, useEffect, useRef, useState, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { useNavigate } from "../../../admin-router";
 import { useT } from "../../../i18n/I18nProvider";
 import { initialJson } from "../../../ssr-data";
+import { Pagination } from "@components/ui/Pagination";
+
+/** Users per page; the first page's URL is also seeded by the server render. */
+const PAGE_SIZE = 50;
 
 interface SiteUser {
   id: string;
@@ -24,6 +28,10 @@ interface SiteUsers {
     separateDatabase: boolean;
   };
   users: SiteUser[];
+  /** Paged answer: every user on the site, the page shown and its size. */
+  total?: number;
+  page?: number;
+  pageSize?: number;
   roles: Array<{ id: string; label: string }>;
 }
 
@@ -48,7 +56,10 @@ export default function PlatformSiteUsersPage() {
   const { t } = useT();
   const navigate = useNavigate();
   const base = `/api/platform/sites/${encodeURIComponent(id ?? "")}/users`;
-  const seeded = initialJson<SiteUsers>(base);
+  const listUrl = (page: number) => `${base}?page=${page}&pageSize=${PAGE_SIZE}`;
+  const seeded = initialJson<SiteUsers>(listUrl(1));
+  const [page, setPage] = useState(1);
+  const listRef = useRef<HTMLElement>(null);
   const [data, setData] = useState<SiteUsers | null>(seeded ?? null);
   const [loading, setLoading] = useState(!seeded);
   const [error, setError] = useState("");
@@ -58,15 +69,17 @@ export default function PlatformSiteUsersPage() {
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(EMPTY_NEW);
 
-  async function load() {
+  /** Loads `target` (the current page by default, so an edit or removal stays put; the server clamps past the end). */
+  async function load(target = page) {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch(base);
+      const res = await fetch(listUrl(target));
       const body = await readJson<SiteUsers>(res);
       if (res.status === 403) throw new Error(t("platform.forbidden"));
       if (!res.ok || !body.users) throw new Error(body.error ?? t("users.failedToLoadUsers"));
       setData(body);
+      setPage(body.page ?? target);
     } catch (err) {
       setError(err instanceof Error ? err.message : t("users.failedToLoadUsers"));
     } finally {
@@ -79,6 +92,12 @@ export default function PlatformSiteUsersPage() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
+
+  function goTo(next: number) {
+    setEditing(null);
+    void load(next);
+    listRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }
 
   function startEdit(user: SiteUser) {
     setEditing(user.id);
@@ -172,10 +191,10 @@ export default function PlatformSiteUsersPage() {
         ) : (
           <div className="jf-split">
             <div className="jf-stack jf-stack--lg">
-              <section className="jf-card">
+              <section className="jf-card" ref={listRef}>
                 <div className="jf-card__head">
                   <h2 className="jf-card__title">{t("users.title")}</h2>
-                  <span className="jf-badge">{data.users.length}</span>
+                  <span className="jf-badge">{(data.total ?? data.users.length).toLocaleString()}</span>
                 </div>
                 <div className="jf-card__body--flush jf-tablewrap">
                   <table className="jf-table">
@@ -247,6 +266,14 @@ export default function PlatformSiteUsersPage() {
                   </table>
                 </div>
               </section>
+              <Pagination
+                page={data.page ?? page}
+                pageSize={data.pageSize ?? PAGE_SIZE}
+                total={data.total ?? data.users.length}
+                onPage={goTo}
+                label={t("platform.siteUsers")}
+                disabled={loading || busy}
+              />
             </div>
 
             <aside className="jf-rail">

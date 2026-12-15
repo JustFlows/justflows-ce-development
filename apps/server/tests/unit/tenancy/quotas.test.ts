@@ -94,6 +94,29 @@ describe("enforceQuota", () => {
     expect(control.query.mock.calls.some(([sql]) => sql.includes("FROM plugins"))).toBe(true);
   });
 
+  it("does not count guest accounts as users, in an isolated or a shared workspace", async () => {
+    let mode = "isolated";
+    const counted: string[] = [];
+    control.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("quota_limits")) return [{ meter_key: "users", limit_value: 5 }];
+      if (sql.includes("SELECT t.user_mode")) return [{ user_mode: mode }];
+      if (sql.includes("FROM sites s JOIN tenants")) return [{ tenant_id: TENANT, database_choice: "shared", database_mode: "shared" }];
+      if (sql.includes("COUNT(*) AS total") && sql.includes("users")) {
+        counted.push(sql);
+        return [{ total: 4 }];
+      }
+      return [];
+    });
+    const { enforceQuota } = await import("../../../src/lib/tenancy/quotas.js");
+    expect(await enforceQuota("users", SITE)).toBeNull();
+    mode = "shared";
+    expect(await enforceQuota("users", SITE)).toBeNull();
+    expect(counted).toHaveLength(2);
+    expect(counted[0]).toContain("role <> 'guest'");
+    expect(counted[1]).toContain("u.role <> 'guest'");
+    expect(counted[1]).toContain("m.role <> 'guest'");
+  });
+
   it("rejects a meter on the wrong scope and saves one the plugin registered", async () => {
     const { registerPluginMeter, replaceQuotaLimits, unregisterPluginMeters } = await import("../../../src/lib/tenancy/quotas.js");
     expect(() => registerPluginMeter("acme.shop", { key: "other.products", scope: "site", label: "Products", unit: "count" })).toThrow(/acme\.shop/);
