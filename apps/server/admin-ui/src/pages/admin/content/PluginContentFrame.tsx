@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useT } from "../../../i18n/I18nProvider";
+import { useFrameBusy } from "../../../lib/busy";
 import { currentAdminTheme, onAdminThemeChange } from "../../../lib/admin-theme";
 import { parsePluginSections, type PluginEditorSection, type PluginMenuItem } from "../../../config/admin-nav";
 import { internalAdminPath } from "../../../admin-path";
@@ -32,6 +33,7 @@ const PluginContentFrame = forwardRef<
 >(function PluginContentFrame({ item, contentId, translationGroupId, hidden, sectionId, onDirty, onSections }, ref) {
   const { locale } = useT();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const reportBusy = useFrameBusy();
   const [height, setHeight] = useState(FRAME_MIN_HEIGHT);
   const pending = useRef(new Map<string, (result: { ok: boolean; error?: string }) => void>());
 
@@ -90,7 +92,13 @@ const PluginContentFrame = forwardRef<
       const data = event.data as { source?: string; type?: string; [key: string]: unknown };
       if (!data || data.source !== PLUGIN_MSG) return;
       if (data.type === "ready") {
+        reportBusy(false);
         sendContext();
+        return;
+      }
+      /** The plugin reports work the user waits on: the admin's global loader shows it. */
+      if (data.type === "busy") {
+        reportBusy(data.busy === true, typeof data.label === "string" ? data.label : "");
         return;
       }
       if (data.type === "resize") {
@@ -120,7 +128,7 @@ const PluginContentFrame = forwardRef<
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onDirty, onSections, sendContext]);
+  }, [onDirty, onSections, sendContext, reportBusy]);
 
   // The server-rendered frame can finish loading before hydration attaches.
   useEffect(() => {

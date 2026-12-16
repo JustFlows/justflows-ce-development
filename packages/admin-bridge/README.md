@@ -35,6 +35,8 @@ bridge.ready();        // tell the host you have mounted; it replies with contex
 | `onSection(fn)` | the host selected one of those entries |
 | `reportHeight(px)` | one-off height report |
 | `setVisible(visible)` | show or hide this frame's Home card; a `placement: "top"` card stays hidden until you show it |
+| `busy(busy, label?)` | tell the admin that work the user waits on is running (or over); the admin shows its global loader with `label` |
+| `track(work, label?)` | report busy while a promise (or a function returning one) runs, and end it however it ends; returns its result |
 | `autoResize(el?)` | observe an element and report its height on change; returns a stop fn |
 | `destroy()` | remove every listener/observer this bridge installed |
 

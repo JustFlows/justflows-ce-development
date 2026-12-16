@@ -2550,7 +2550,8 @@
       "reload": "Pagina opnieuw laden",
       "home": "Naar Start",
       "details": "Foutdetails"
-    }
+    },
+    "busy": "Bezig…"
   },
   "mediaField": {
     "noImageSelected": "Geen afbeelding geselecteerd",

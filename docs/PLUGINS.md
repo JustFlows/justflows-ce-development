@@ -587,6 +587,27 @@ An `adminMenu` icon is at most 8 characters, so use a shorter name there
 (`fingerprint` fits `adminActions` and `adminSection`). Common emoji (📅, 🛍,
 💬, 📊…) still show as the matching line icon; any other emoji shows as is.
 
+### Show that work is running
+
+When your screen waits on something that takes a while, such as an import or
+a long save, tell the admin. It shows its global loader, a bar along the top
+of the admin and a short label at the bottom, the same one the admin's own
+screens use. Work that ends within a quarter of a second never shows it.
+
+```ts
+const result = await bridge.track(api("import", body), "Importing companies…");
+
+/** Or report it yourself. Each call replaces your previous report. */
+bridge.busy(true, "Checking the file…");
+bridge.busy(false);
+```
+
+`track` keeps the loader on while any tracked work runs and ends it however
+the work ends. The loader also stops when your frame reloads or closes, so a
+screen that fails half way cannot leave it running. Without a label the admin
+says "Working…" in the user's language. Needs admin bridge 0.4.0; older hosts
+ignore the message.
+
 ## Content editor panels
 
 `editorPanels` in the manifest adds sections to the content editor, next to

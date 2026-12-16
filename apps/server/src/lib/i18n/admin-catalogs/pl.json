@@ -3335,7 +3335,8 @@
       "reload": "Załaduj stronę ponownie",
       "home": "Przejdź do Start",
       "details": "Szczegóły błędu"
-    }
+    },
+    "busy": "Przetwarzanie…"
   },
   "mediaField": {
     "noImageSelected": "Nie wybrano obrazu",

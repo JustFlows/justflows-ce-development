@@ -3239,7 +3239,8 @@
       "reload": "Reload page",
       "home": "Go to Home",
       "details": "Error details"
-    }
+    },
+    "busy": "Working…"
   },
   "mediaField": {
     "noImageSelected": "No image selected",
