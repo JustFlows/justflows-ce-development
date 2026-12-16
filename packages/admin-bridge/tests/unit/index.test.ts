@@ -103,6 +103,25 @@ describe("createAdminBridge", () => {
     expect(parentPost).toHaveBeenCalledWith({ source: "justflows-admin-plugin", type: "visibility", visible: false }, origin);
   });
 
+  it("reports busy work, and tracks overlapping work until all of it ends", async () => {
+    const bridge = createAdminBridge();
+    bridge.busy(true, "  Importing companies…  ");
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "busy", busy: true, label: "Importing companies…" }, origin);
+    bridge.busy(false);
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "busy", busy: false }, origin);
+
+    let finishFirst: (value: string) => void = () => {};
+    const first = bridge.track(new Promise<string>((resolve) => { finishFirst = resolve; }), "Checking the file…");
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "busy", busy: true, label: "Checking the file…" }, origin);
+    const second = bridge.track(() => Promise.reject(new Error("no")));
+    await expect(second).rejects.toThrow("no");
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "busy", busy: true, label: "Checking the file…" }, origin);
+    finishFirst("done");
+    await expect(first).resolves.toBe("done");
+    expect(parentPost).toHaveBeenLastCalledWith({ source: "justflows-admin-plugin", type: "busy", busy: false }, origin);
+    bridge.destroy();
+  });
+
   it("lets the frame shrink when the page gets shorter", () => {
     const root = document.documentElement;
     /** The document element's scrollHeight stays at the frame's old height; its box and the body follow the content. */

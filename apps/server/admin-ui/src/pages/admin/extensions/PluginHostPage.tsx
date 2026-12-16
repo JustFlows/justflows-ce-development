@@ -9,6 +9,7 @@ import { internalAdminPath, publicAdminPath } from "../../../admin-path";
 import { useT } from "../../../i18n/I18nProvider";
 import PluginSetupWizard from "./PluginSetupWizard";
 import { Pagination } from "../../../components/ui/Pagination";
+import { useFrameBusy } from "../../../lib/busy";
 
 /**
  * Host shell for an admin path a plugin contributed (manifest `adminMenu` or
@@ -153,6 +154,7 @@ function PluginFrame({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const reportBusy = useFrameBusy();
   const [height, setHeight] = useState(FRAME_MIN_HEIGHT);
   const [loaded, setLoaded] = useState(false);
   const [fill, setFill] = useState(false);
@@ -190,7 +192,12 @@ function PluginFrame({
 
       switch (data.type) {
         case "ready":
+          reportBusy(false);
           sendContext();
+          break;
+        /** The plugin reports work the user waits on: the admin's global loader shows it. */
+        case "busy":
+          reportBusy(data.busy === true, typeof data.label === "string" ? data.label : "");
           break;
         case "resize": {
           const h = Number(data.height);
@@ -217,7 +224,7 @@ function PluginFrame({
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [navigate, sendContext]);
+  }, [navigate, sendContext, reportBusy]);
 
   // An SSR iframe may have loaded and sent `ready` before hydration attached
   // the handlers. Deliver context on attachment too, and refresh it when the

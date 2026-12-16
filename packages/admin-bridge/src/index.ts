@@ -128,6 +128,24 @@ export interface AdminBridge {
    */
   setVisible(visible: boolean): void;
   /**
+   * Tell the admin that work the user waits on is running, such as an import
+   * or a long save, or that it is over. The admin shows its global loader
+   * (a bar along the top and `label`, or "Working…") for work that takes
+   * longer than a moment. Each call replaces this frame's previous report;
+   * the loader also stops when the frame reloads or closes. Hosts that
+   * predate it ignore the message.
+   */
+  busy(busy: boolean, label?: string): void;
+  /**
+   * Report `busy` while `work` runs and end it however the work ends, with
+   * work started elsewhere still counted. Returns what the work returns.
+   *
+   * ```ts
+   * const result = await bridge.track(api("import", body), "Importing companies…");
+   * ```
+   */
+  track<T>(work: Promise<T> | (() => Promise<T>), label?: string): Promise<T>;
+  /**
    * Observe an element (default: the document element) and report its height to
    * the host whenever it changes. Returns a function that stops observing.
    */
@@ -156,6 +174,9 @@ function currentHeight(element: Element): number {
 export function createAdminBridge(): AdminBridge {
   const origin = window.location.origin;
   const host = window.parent;
+  /** Work started with `track` that has not ended, oldest first. */
+  const tracked: { id: number; label: string }[] = [];
+  let trackId = 0;
   let context: AdminContext | null = null;
   const contextListeners = new Set<ContextListener>();
   const routeListeners = new Set<RouteListener>();
@@ -169,6 +190,17 @@ export function createAdminBridge(): AdminBridge {
     if (host && host !== window) {
       host.postMessage({ source: PLUGIN_SOURCE, ...message }, origin);
     }
+  }
+
+  function reportBusy(busy: boolean, label: string): void {
+    const text = label.trim().slice(0, 120);
+    post(busy ? { type: "busy", busy: true, ...(text ? { label: text } : {}) } : { type: "busy", busy: false });
+  }
+
+  /** Busy while any tracked work runs, with the label of the newest that has one. */
+  function reportTracked(): void {
+    const labelled = [...tracked].reverse().find((item) => item.label);
+    reportBusy(tracked.length > 0, labelled?.label ?? "");
   }
 
   function onMessage(event: MessageEvent): void {
@@ -253,6 +285,24 @@ export function createAdminBridge(): AdminBridge {
     },
     setLayout(mode) {
       post({ type: "layout", mode: mode === "fill" ? "fill" : "default" });
+    },
+    busy(busy, label) {
+      tracked.length = 0;
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- runtime guard: plain-JavaScript plugins can pass anything
+      reportBusy(busy === true, typeof label === "string" ? label : "");
+    },
+    async track(work, label) {
+      trackId += 1;
+      const entry = { id: trackId, label: typeof label === "string" ? label : "" };
+      tracked.push(entry);
+      reportTracked();
+      try {
+        return await (typeof work === "function" ? work() : work);
+      } finally {
+        const at = tracked.findIndex((item) => item.id === entry.id);
+        if (at >= 0) tracked.splice(at, 1);
+        reportTracked();
+      }
     },
     setVisible(visible) {
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-boolean-literal-compare -- runtime guard: plain-JavaScript plugins can pass anything

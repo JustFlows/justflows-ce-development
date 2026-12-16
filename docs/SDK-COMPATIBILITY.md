@@ -18,6 +18,7 @@ version, separate from the Justflows version. See
 
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
+| —      | 0.4.0        | next release (bridge: `busy`, `track` for the admin's global loader) |
 | 1.11.0 | 0.3.1        | next release (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
 | 1.9.0  | —            | 1.3.0 (mail thread headers)                                        |
@@ -121,6 +122,13 @@ Plugins additionally receive executable runtime context and can inspect
 `ctx.runtime.sdkApi`. Authors can also import `SDK_VERSION` and
 `SDK_API_VERSION` from `@justflows/sdk`. `ctx.version` continues to mean the
 plugin's own version.
+
+### admin-bridge 0.4.0 — the admin's global loader
+
+`bridge.busy(busy, label?)` and `bridge.track(work, label?)` are additive:
+they post a `busy` message, and the admin shows its global loader while the
+frame reports work. Hosts that do not know the message ignore it, so a plugin
+can call them on any host. See [Plugins](PLUGINS.md#show-that-work-is-running).
 
 ### admin-bridge — primitives and icons
 

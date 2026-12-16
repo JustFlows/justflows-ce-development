@@ -3292,6 +3292,83 @@ select.jf-input {
   }
 }
 
+/* Global loader (components/ui/GlobalLoader): a bar along the top and a label at the bottom while work runs */
+.jf-global-loader {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.jf-global-loader[data-active="true"] {
+  opacity: 1;
+}
+.jf-global-loader__bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  background: var(--jf-accent);
+  border-radius: 0 999px 999px 0;
+  animation: jf-global-loader 1.2s ease-in-out infinite;
+}
+@keyframes jf-global-loader {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.jf-global-loader__status {
+  position: fixed;
+  inset-inline-start: 50%;
+  bottom: 1rem;
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--jf-border);
+  border-radius: 999px;
+  background: var(--jf-surface);
+  color: var(--jf-text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font-size: 0.875rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.jf-global-loader__status[data-active="true"] {
+  display: inline-flex;
+}
+.jf-global-loader__spinner {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: none;
+  border: 2px solid var(--jf-surface-3);
+  border-top-color: var(--jf-accent);
+  border-radius: 50%;
+  animation: jf-global-spin 0.8s linear infinite;
+}
+@keyframes jf-global-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jf-global-loader__bar {
+    width: 100%;
+    animation: none;
+    opacity: 0.6;
+  }
+  .jf-global-loader__spinner {
+    animation-duration: 2.4s;
+  }
+}
+
 /* Home: the setup checklist card */
 .jf-setup .jf-card__body {
   display: grid;

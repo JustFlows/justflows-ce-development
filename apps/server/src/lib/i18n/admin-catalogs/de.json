@@ -2553,7 +2553,8 @@
       "reload": "Seite neu laden",
       "home": "Zu Start",
       "details": "Fehlerdetails"
-    }
+    },
+    "busy": "Wird bearbeitet…"
   },
   "mediaField": {
     "noImageSelected": "Kein Bild ausgewählt",

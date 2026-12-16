@@ -28,6 +28,7 @@ import { MobileTabBar, type MobileTab } from "./MobileTabBar";
 import { ShellSidebar } from "./shell/ShellSidebar";
 import { ShellTopBar } from "./shell/ShellTopBar";
 import { SettingsFrame } from "./shell/SettingsFrame";
+import { GlobalLoader } from "./ui/GlobalLoader";
 
 /** Whether the shortcut is ⌘K (Apple keyboards) or Ctrl+K, for the hint in the search field. */
 function usesCommandKey(): boolean {
@@ -157,6 +158,7 @@ export default function AdminShell() {
   return (
     <AssistantProvider>
     <div className="jf-app">
+      <GlobalLoader />
       <button
         type="button"
         className="jf-scrim"

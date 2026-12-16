@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { currentAdminTheme, onAdminThemeChange } from "../lib/admin-theme";
 import { internalAdminPath, publicAdminPath } from "../admin-path";
 import { useT } from "../i18n/I18nProvider";
+import { useFrameBusy } from "../lib/busy";
 
 /** How long a frame may take to say it is ready before the card shows that it failed. */
 export const PANEL_READY_TIMEOUT_MS = 15_000;
@@ -54,6 +55,7 @@ export default function PluginPanelFrame({
   const { t, locale } = useT();
   const navigate = useNavigate();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const reportBusy = useFrameBusy();
   /** Kept in a ref so a new callback each render does not re-register the message listener. */
   const onVisibleRef = useRef(onVisible);
   onVisibleRef.current = onVisible;
@@ -96,7 +98,13 @@ export default function PluginPanelFrame({
       if (!data || data.source !== PLUGIN_MSG) return;
       if (data.type === "ready") {
         setState("ready");
+        reportBusy(false);
         sendContext();
+        return;
+      }
+      /** The plugin reports work the user waits on: the admin's global loader shows it. */
+      if (data.type === "busy") {
+        reportBusy(data.busy === true, typeof data.label === "string" ? data.label : "");
         return;
       }
       if (data.type === "resize") {
@@ -115,7 +123,7 @@ export default function PluginPanelFrame({
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [navigate, sendContext, minHeight]);
+  }, [navigate, sendContext, minHeight, reportBusy]);
 
   useEffect(() => {
     sendContext();
