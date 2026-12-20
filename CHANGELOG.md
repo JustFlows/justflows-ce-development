@@ -29,6 +29,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Vite 8.4 for the admin build.** Vite 8.3.0–8.3.6 had a critical advisory ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)): a development server exposed on the network allowed remote code execution. The admin UI now builds with Vite 8.4.4 (`^8.3.7`). Production servers never ran the Vite dev server; developers who ran it with `--host` should update.
 - **Adding or inviting a user with a taken email or username** now answers "Another account on this site already uses that email/username" (`409`) instead of a server error.
 - **Plugin screens no longer keep empty space below them.** Going from a long plugin page to a short one (a contact's tabs, Shop lists) left the frame at the old height, with empty space at the bottom that only went away on a reload. Plugin pages measured the whole document, which never reports less than the frame's current height. `@justflows/admin-bridge` 0.3.1 measures the content instead, so `autoResize()` shrinks the frame as well as growing it. Customers, Shop, Bookings, Helpdesk and Messages measure the same way without waiting for the new bridge.
 
