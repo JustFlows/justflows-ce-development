@@ -26,6 +26,7 @@ import { SiteUrlSchema } from "./site-url.js";
 import { updateEnvKeys } from "./env-file.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { auditLog } from "../security/audit-log.js";
+import { modeForLegacySwitch, modeFrom } from "../http/public-api-access.js";
 import { resolveFaviconUrl } from "../themes/theme-customize.js";
 
 /**
@@ -176,8 +177,7 @@ export async function getSettingsPayload(opts: { isAdmin: boolean }): Promise<Re
     local_time: formatPhpDate(now, "Y-m-d H:i:s", { timeZone: timezone }),
     active_theme: extras["active_theme"] ?? "justflows.default",
     site_public: extras["site_public"] === true,
-    public_api_enabled:
-      "public_api_enabled" in extras ? extras["public_api_enabled"] === true : false,
+    public_api_enabled: modeFrom(extras["public_api_mode"], extras["public_api_enabled"]) !== "off",
     discourage_search_engines:
       "discourage_search_engines" in extras ? extras["discourage_search_engines"] === true : true,
     justflows_news: "justflows_news" in extras ? extras["justflows_news"] === true : true,
@@ -297,8 +297,12 @@ export async function applySettingsChange(
     settingsToUpdate.push(["trash_retention_days", body.trash_retention_days]);
   if (body.timezone !== undefined) settingsToUpdate.push(["timezone", body.timezone]);
   if (body.site_public !== undefined) settingsToUpdate.push(["site_public", body.site_public]);
-  if (body.public_api_enabled !== undefined)
-    settingsToUpdate.push(["public_api_enabled", body.public_api_enabled]);
+  /** The on/off switch maps onto the mode (justflows-ce#406); "on" keeps a restricted API restricted. */
+  const publicApiMode = body.public_api_enabled !== undefined && siteId ? await modeForLegacySwitch(siteId, body.public_api_enabled) : undefined;
+  if (publicApiMode !== undefined) {
+    settingsToUpdate.push(["public_api_mode", publicApiMode]);
+    settingsToUpdate.push(["public_api_enabled", publicApiMode !== "off"]);
+  }
   if (body.discourage_search_engines !== undefined)
     settingsToUpdate.push(["discourage_search_engines", body.discourage_search_engines]);
   /** Only the installation root decides about news, for itself and its other sites; elsewhere both fields are ignored. */

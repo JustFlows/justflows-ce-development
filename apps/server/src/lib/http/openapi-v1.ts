@@ -6,9 +6,20 @@ export const PUBLIC_API_OPENAPI = {
     title: "Justflows Public Content API",
     version: "v1",
     description:
-      "Published content, media, menus, and content types for headless frontends. Enable the public API in Admin → Settings. Drafts are never returned unless `preview=1` is sent with an editor session cookie.",
+      "Published content, media, menus, and content types for headless frontends. Open the public API in Admin → Settings → API: *Public* answers everyone; *Restricted* answers only callers that send a read token (an API key with `content:read`, as `Authorization: Bearer jfk_…`), optionally only from allowed addresses; anyone else gets 404, as when the API is off. Drafts are never returned unless `preview=1` is sent with an editor session cookie.",
   },
   servers: [{ url: "/api/v1" }],
+  /** Anonymous when the public API is public; a read token when it is restricted (justflows-ce#406). */
+  security: [{}, { readToken: [] }],
+  components: {
+    securitySchemes: {
+      readToken: {
+        type: "http",
+        scheme: "bearer",
+        description: "An API key holding `content:read` (`jfk_…`), required when the public API is restricted. Send it from a server only.",
+      },
+    },
+  },
   paths: {
     "/search": {
       get: {

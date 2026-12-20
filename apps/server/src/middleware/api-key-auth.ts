@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from "express";
 import { auditLog } from "../lib/security/audit-log.js";
 import { runAsDelegate } from "../lib/security/delegated-call.js";
 import { clientIp } from "../lib/security/rate-limit.js";
+import { ipOnAllowlist } from "../lib/security/ip-allowlist.js";
 import { logSafe } from "../lib/security/log-safe.js";
 import {
   recordApiKeyUse,
@@ -57,9 +58,9 @@ export function bearerToken(req: Request): string | null {
   return header.slice(prefix[0].length).trim() || null;
 }
 
+/** A key's address list: single addresses and, since justflows-ce#406, CIDR ranges. Empty allows any. */
 export function ipAllowed(record: ApiKeyRecord, ip: string): boolean {
-  if (record.allowedIps.length === 0) return true;
-  return record.allowedIps.includes(ip);
+  return ipOnAllowlist(record.allowedIps, ip);
 }
 
 export function originAllowed(record: ApiKeyRecord, origin: string | undefined): boolean {

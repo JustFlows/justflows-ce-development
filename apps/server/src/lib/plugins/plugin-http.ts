@@ -255,6 +255,25 @@ export async function dispatchPluginHttp(
     }
   }
 
+  /**
+   * A route registered with `publicApi: true` follows the site's public API
+   * policy like `/api/v1` (justflows-ce#406): the same 404 when the caller may
+   * not use it, the same CORS headers, and the per-token or per-address limit.
+   */
+  let publicApiToken = false;
+  if (match.publicApi === true) {
+    const { admitPublicApi } = await import("../../middleware/public-api.js");
+    if (!(await admitPublicApi(req, res))) {
+      res.status(404).json(pluginHttpErrorBody(match.structuredErrors, 404, "Not found"));
+      return;
+    }
+    const { setPublicApiCorsHeaders } = await import("../../middleware/public-api-cors.js");
+    setPublicApiCorsHeaders(req, res, req.publicApiPolicy?.allowedOrigins ?? []);
+    const { consumePublicApiRate } = await import("../../middleware/public-api-rate-limit.js");
+    if (!consumePublicApiRate(req, res, pluginHttpErrorBody(match.structuredErrors, 429, "Too many requests"))) return;
+    publicApiToken = req.publicApiKey !== undefined;
+  }
+
   // These routes are mounted at the application root, not under /api, so the
   // csrfProtection middleware never sees them — every plugin mutation was
   // cross-site forgeable. Checked here, on the one path that reaches them.
@@ -271,7 +290,8 @@ export async function dispatchPluginHttp(
   // A management API key stands in for the cookie. It is no ambient credential,
   // so its requests skip CSRF, and a cookie sent with it is ignored.
   const { resolvePluginKeySession } = await import("./plugin-http-key.js");
-  const keyed = await resolvePluginKeySession(req, res);
+  /** A read token admitted the request: it reaches the handler as anonymous, not as a management key. */
+  const keyed = publicApiToken ? { kind: "none" as const } : await resolvePluginKeySession(req, res);
   if (keyed.kind === "limited") return;
   if (keyed.kind === "denied") {
     res.status(401).json(pluginHttpErrorBody(match.structuredErrors, 401, "Unauthorized"));
