@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MIT
 
 import { getSiteId, getSiteSetting, setSiteSetting } from "../settings/site-settings.js";
-import { isPublicApiEnabled } from "./public-api-access.js";
+import { getPublicApiPolicy, savePublicApiPolicy, type PublicApiMode } from "./public-api-access.js";
 
 /**
  * The two HTTP-API switches, surfaced together on Admin → Settings → API.
  *
- * - `public_api_enabled` — the read-only public content API (`/api/v1`,
- *   `/api/site`). Off by default; when off those routes answer 404 to
- *   anonymous callers. Owned by the settings service; mirrored here so the API
- *   page can read and toggle it alongside the management switch.
+ * - `public_api_mode` — the read-only public content API (`/api/v1`,
+ *   `/api/site`, plugin routes with `publicApi: true`): `off` (the default;
+ *   404 to anonymous callers), `public`, or `restricted` (read tokens only,
+ *   with an optional IP allowlist; justflows-ce#406). Its allowlists and
+ *   per-token limit live in `public-api-access.ts`; this page reads and saves
+ *   them alongside the management switch. `public_api_enabled` mirrors it for
+ *   older readers.
  * - `manage_api_enabled` — master switch for the federated management API
  *   (#135). Off by default; when off, every key-authenticated request is
  *   refused regardless of the key. Checked per request, so toggling it takes
@@ -61,8 +64,16 @@ export async function getManageApiAllowedOrigins(): Promise<string[]> {
 }
 
 export interface ManageApiSettings {
-  /** The read-only public content API switch (`/api/v1`, `/api/site`). */
+  /** Whether the public content API answers anyone besides staff (`public` or `restricted`). */
   publicApiEnabled: boolean;
+  /** Who may read the public content API (justflows-ce#406). */
+  publicApiMode: PublicApiMode;
+  /** Restricted mode: addresses and CIDR ranges read tokens may be used from. Empty: any. */
+  publicApiAllowedIps: string[];
+  /** Browser origins the public API's CORS allows. Empty: any. */
+  publicApiAllowedOrigins: string[];
+  /** Per-minute ceiling per read token without its own limit. */
+  publicApiTokenRateLimit: number;
   /** The federated management API master switch (`/api/manage/v1`). */
   enabled: boolean;
   rateLimitPerMin: number;
@@ -70,21 +81,33 @@ export interface ManageApiSettings {
 }
 
 export async function getManageApiSettings(): Promise<ManageApiSettings> {
-  const [publicApiEnabled, enabled, rateLimitPerMin, allowedOrigins] = await Promise.all([
-    isPublicApiEnabled(),
+  const [policy, enabled, rateLimitPerMin, allowedOrigins] = await Promise.all([
+    getPublicApiPolicy(),
     isManageApiEnabled(),
     getManageApiRateLimit(),
     getManageApiAllowedOrigins(),
   ]);
-  return { publicApiEnabled, enabled, rateLimitPerMin, allowedOrigins };
+  return {
+    publicApiEnabled: policy.mode !== "off",
+    publicApiMode: policy.mode,
+    publicApiAllowedIps: policy.allowedIps,
+    publicApiAllowedOrigins: policy.allowedOrigins,
+    publicApiTokenRateLimit: policy.tokenRateLimitPerMin,
+    enabled,
+    rateLimitPerMin,
+    allowedOrigins,
+  };
 }
 
 export async function saveManageApiSettings(patch: Partial<ManageApiSettings>): Promise<ManageApiSettings> {
   const siteId = await getSiteId();
   if (!siteId) throw new Error("Site is not installed");
-  if (patch.publicApiEnabled !== undefined) {
-    await setSiteSetting(siteId, "public_api_enabled", patch.publicApiEnabled === true);
-  }
+  await savePublicApiPolicy(siteId, {
+    ...(patch.publicApiMode !== undefined ? { mode: patch.publicApiMode } : {}),
+    ...(patch.publicApiAllowedIps !== undefined ? { allowedIps: patch.publicApiAllowedIps } : {}),
+    ...(patch.publicApiAllowedOrigins !== undefined ? { allowedOrigins: patch.publicApiAllowedOrigins } : {}),
+    ...(patch.publicApiTokenRateLimit !== undefined ? { tokenRateLimitPerMin: patch.publicApiTokenRateLimit } : {}),
+  });
   if (patch.enabled !== undefined) {
     await setSiteSetting(siteId, "manage_api_enabled", patch.enabled === true);
   }

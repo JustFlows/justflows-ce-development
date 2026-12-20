@@ -1087,6 +1087,11 @@ ctx.http.post("payments/hooks/:gateway/:token", handler, {
   drops the ceiling with the route.
 - `rawBody: true` puts the exact request bytes on `req.rawBody` for a
   signature check. The host does not forward those bytes to any other route.
+- `publicApi: true` puts a read-only GET route behind the site's
+  [public content API](PUBLIC-API.md#plugin-routes) policy: off, public, or
+  restricted to read tokens, with the same 404, CORS headers and per-token
+  limit as `/api/v1`. A request admitted by a read token reaches the handler
+  with `req.session` null. Not with `network` or `mcp`; older hosts ignore it.
 
 The host does not special-case a plugin's URLs. A plugin that needs a public
 mutation, a ceiling, or the raw body declares it here.

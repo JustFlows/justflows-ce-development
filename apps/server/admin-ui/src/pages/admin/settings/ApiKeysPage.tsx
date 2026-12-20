@@ -4,6 +4,7 @@ import { useFeatureEnabled } from "../../../components/SessionProvider";
 import ConnectAgentCard from "../../../components/ai/ConnectAgentCard";
 import ConnectedAppsCard from "../../../components/ai/ConnectedAppsCard";
 import AiErrorBoundary from "../../../components/ai/AiErrorBoundary";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 
 type Scope = {
   contentTypes?: string[];
@@ -25,8 +26,14 @@ type ApiKey = {
   lastUsedAt: string | null;
   requestCount: number;
 };
+/** Who may read the public content API (justflows-ce#406). */
+type PublicApiMode = "off" | "restricted" | "public";
 type Settings = {
   publicApiEnabled: boolean;
+  publicApiMode: PublicApiMode;
+  publicApiAllowedIps: string[];
+  publicApiAllowedOrigins: string[];
+  publicApiTokenRateLimit: number;
   enabled: boolean;
   rateLimitPerMin: number;
   allowedOrigins: string[];
@@ -80,10 +87,16 @@ export default function ApiKeysPage() {
   const [capabilities, setCapabilities] = useState<string[]>([]);
   const [settings, setSettings] = useState<Settings>({
     publicApiEnabled: false,
+    publicApiMode: "off",
+    publicApiAllowedIps: [],
+    publicApiAllowedOrigins: [],
+    publicApiTokenRateLimit: 600,
     enabled: false,
     rateLimitPerMin: 120,
     allowedOrigins: [],
   });
+  /** The public API's lists as typed, so a trailing comma survives until save. */
+  const [publicLists, setPublicLists] = useState({ ips: "", origins: "" });
   const [form, setForm] = useState<FormState>(EMPTY);
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
@@ -100,6 +113,7 @@ export default function ApiKeysPage() {
     setKeys(keyList.keys);
     setCapabilities(caps.capabilities);
     setSettings(cfg);
+    setPublicLists({ ips: cfg.publicApiAllowedIps.join(", "), origins: cfg.publicApiAllowedOrigins.join(", ") });
   }
   useEffect(() => {
     void load()
@@ -183,12 +197,14 @@ export default function ApiKeysPage() {
     setSavingSettings(true);
     setError("");
     try {
+      const { publicApiEnabled: _legacy, ...patch } = settings;
       const saved = await json<Settings>("/api/api-keys/settings", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...patch, publicApiAllowedIps: csv(publicLists.ips), publicApiAllowedOrigins: csv(publicLists.origins) }),
       });
       setSettings(saved);
+      setPublicLists({ ips: saved.publicApiAllowedIps.join(", "), origins: saved.publicApiAllowedOrigins.join(", ") });
     } catch (err) {
       setError(err instanceof Error ? err.message : t("ui.apiKeysPage.requestFailed"));
     } finally {
@@ -236,15 +252,71 @@ export default function ApiKeysPage() {
           <h2 className="jf-card__title">{t("apiKeys.globalTitle")}</h2>
         </div>
         <form className="jf-card__body jf-grid" onSubmit={saveSettings}>
-          <label className="jf-checkrow">
-            <input
-              type="checkbox"
-              checked={settings.publicApiEnabled}
-              onChange={(e) => setSettings({ ...settings, publicApiEnabled: e.target.checked })}
+          <div className="jf-field">
+            <span className="jf-field__label">{t("apiKeys.publicApiMode")}</span>
+            <SegmentedControl<PublicApiMode>
+              label={t("apiKeys.publicApiMode")}
+              value={settings.publicApiMode}
+              options={[
+                { value: "off", label: t("apiKeys.publicApiModeOff") },
+                { value: "restricted", label: t("apiKeys.publicApiModeRestricted") },
+                { value: "public", label: t("apiKeys.publicApiModePublic") },
+              ]}
+              onChange={(mode) => setSettings({ ...settings, publicApiMode: mode, publicApiEnabled: mode !== "off" })}
             />
-            <span>{t("apiKeys.publicApi")}</span>
-          </label>
-          <p className="jf-field__hint">{t("apiKeys.publicApiHint")}</p>
+            <p className="jf-field__hint">
+              {t(
+                settings.publicApiMode === "off"
+                  ? "apiKeys.publicApiModeOffHint"
+                  : settings.publicApiMode === "restricted"
+                    ? "apiKeys.publicApiModeRestrictedHint"
+                    : "apiKeys.publicApiModePublicHint",
+              )}{" "}
+              {t("apiKeys.publicApiHint")}
+            </p>
+          </div>
+          {settings.publicApiMode === "restricted" && (
+            <>
+              <p className="jf-field__hint">{t("apiKeys.publicApiToken")}</p>
+              <div className="jf-grid jf-grid--2">
+                <label className="jf-field">
+                  <span className="jf-field__label">{t("apiKeys.publicApiAllowedIps")}</span>
+                  <input
+                    className="jf-input"
+                    value={publicLists.ips}
+                    onChange={(e) => setPublicLists({ ...publicLists, ips: e.target.value })}
+                  />
+                </label>
+                <label className="jf-field">
+                  <span className="jf-field__label">{t("apiKeys.publicApiTokenRateLimit")}</span>
+                  <input
+                    className="jf-input"
+                    type="number"
+                    min={1}
+                    value={settings.publicApiTokenRateLimit}
+                    onChange={(e) => setSettings({ ...settings, publicApiTokenRateLimit: Number(e.target.value) || 1 })}
+                  />
+                </label>
+              </div>
+            </>
+          )}
+          {settings.publicApiMode !== "off" && (
+            <div className="jf-field">
+              <label className="jf-field__label" htmlFor="public-api-origins">
+                {t("apiKeys.publicApiAllowedOrigins")}
+              </label>
+              <input
+                id="public-api-origins"
+                className="jf-input"
+                aria-describedby="public-api-origins-hint"
+                value={publicLists.origins}
+                onChange={(e) => setPublicLists({ ...publicLists, origins: e.target.value })}
+              />
+              <p className="jf-field__hint" id="public-api-origins-hint">
+                {t("apiKeys.publicApiOriginsHint")}
+              </p>
+            </div>
+          )}
           <label className="jf-checkrow">
             <input
               type="checkbox"

@@ -95,4 +95,27 @@ describe("neutral plugin API namespaces", () => {
     expect(router.url("justflows.example", "read")).toBe("/ext/justflows.example/read");
     expect(router.isPublicApiPath("/api/users")).toBe(false);
   });
+
+  it("puts a GET route behind the public API when it asks (justflows-ce#406)", () => {
+    const router = new PluginHttpRouter();
+    router.register("justflows.shop", "GET", "v1/catalog", async () => ({ body: {} }), { publicApi: true, structuredErrors: true });
+    expect(router.match("GET", "/ext/justflows.shop/v1/catalog")?.route.publicApi).toBe(true);
+    router.register("justflows.shop", "GET", "v1/other", async () => ({ body: {} }));
+    expect(router.match("GET", "/ext/justflows.shop/v1/other")?.route.publicApi).toBeUndefined();
+  });
+
+  it("refuses publicApi on a write route, with network or mcp, or as anything but true", () => {
+    const router = new PluginHttpRouter();
+    const handler = async () => ({ body: {} });
+    expect(() => router.register("justflows.shop", "POST", "v1/write", handler, { publicApi: true })).toThrow(/only put GET routes/);
+    expect(() => router.register("justflows.shop", "GET", "v1/net", handler, { publicApi: true, network: true })).toThrow(/publicApi and network/);
+    expect(() =>
+      router.register("justflows.shop", "GET", "v1/tool", handler, {
+        publicApi: true,
+        mcp: { name: "shop_catalog", description: "Catalog", capability: "content:read" },
+      }),
+    ).toThrow(/public API route to agents/);
+    expect(() => router.register("justflows.shop", "GET", "v1/bad", handler, { publicApi: false as unknown as true })).toThrow(/only set publicApi to true/);
+  });
 });
+

@@ -19,6 +19,7 @@ Justflows Community Edition is extended with plugins, themes, and CSS providers.
 | [Plugin author guide](PLUGINS.md)                     | First plugin: lifecycle, context, admin pages                         |
 | [Hooks](HOOKS.md)                                     | Actions, gates, and filters                                           |
 | [Webhooks](WEBHOOKS.md)                               | Signed outbound events, retries, and plugin event types               |
+| [Public content API](PUBLIC-API.md)                   | `/api/v1` for headless frontends: off, public, or restricted to read tokens |
 | [Federated management API](FEDERATED-API.md)          | API keys and the `/api/manage/v1` surface for headless operation      |
 | [Bring your own AI](AI.md)                            | MCP server for Claude/ChatGPT/Grok Bot/Cursor, OAuth, BYOK admin assistant |
 | [Email delivery](EMAIL.md)                            | Transport setup, delivery logs, suppression, and provider plugins     |

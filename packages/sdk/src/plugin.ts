@@ -1389,6 +1389,18 @@ export interface PluginHttpRouteOptions {
    * offered to agents (`mcp`). Absent on older hosts.
    */
   network?: true;
+  /**
+   * Put this read-only route behind the site's public API policy, like the
+   * host's own `/api/v1` (justflows-ce#406): when the public API is off only
+   * administrators and editors get through (everyone else gets 404); when it
+   * is restricted, only callers with a read token (an API key holding
+   * `content:read`, sent as `Authorization: Bearer jfk_…`) from an allowed
+   * address. The route also gets the public API's CORS headers and per-token
+   * rate limit, on top of its own `rateLimit`. A request admitted by token
+   * reaches the handler as anonymous (`req.session` null). GET routes only;
+   * not with `network` or `mcp`. Older hosts ignore it, so the route is public there.
+   */
+  publicApi?: true;
 }
 
 /**

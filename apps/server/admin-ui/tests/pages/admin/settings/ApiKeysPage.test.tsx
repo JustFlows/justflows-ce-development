@@ -58,6 +58,10 @@ beforeEach(() => {
         return new Response(
           JSON.stringify({
             publicApiEnabled: false,
+            publicApiMode: "off",
+            publicApiAllowedIps: [],
+            publicApiAllowedOrigins: [],
+            publicApiTokenRateLimit: 600,
             enabled: manageEnabled,
             rateLimitPerMin: 120,
             allowedOrigins: [],
@@ -100,6 +104,10 @@ beforeEach(() => {
           }),
           { status: 200 },
         );
+      }
+      if (url.endsWith("/api/api-keys/settings") && method === "PUT") {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ ...body, publicApiEnabled: body["publicApiMode"] !== "off" }), { status: 200 });
       }
       if (url.endsWith("/api/api-keys") && method === "POST") {
         return new Response(JSON.stringify({ key: "jfk_secret_shown_once", record: {} }), {
@@ -187,4 +195,40 @@ describe("ApiKeysPage", () => {
     await user.click(screen.getByRole("button", { name: "ai.apps.revoke" }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith("/api/oauth/grants/g1") && c.method === "DELETE")).toBe(true));
   });
+
+  it("restricts the public API to read tokens from listed addresses (justflows-ce#406)", async () => {
+    const user = userEvent.setup();
+    render(<ApiKeysPage />);
+    await screen.findByRole("heading", { name: "apiKeys.title" });
+    expect(screen.getByText(/apiKeys.publicApiModeOffHint/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("apiKeys.publicApiAllowedIps")).toBeNull();
+    expect(screen.queryByLabelText("apiKeys.publicApiAllowedOrigins")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "apiKeys.publicApiModeRestricted" }));
+    expect(screen.getByText(/apiKeys.publicApiModeRestrictedHint/)).toBeInTheDocument();
+    expect(screen.getByText("apiKeys.publicApiToken")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("apiKeys.publicApiAllowedIps"), "198.51.100.0/24, 2001:db8::/32,");
+    await user.type(screen.getByLabelText("apiKeys.publicApiAllowedOrigins"), "https://shop.example.com");
+    await user.click(screen.getByRole("button", { name: "apiKeys.saveSettings" }));
+    await waitFor(() => expect(calls.some((call) => call.url.endsWith("/api/api-keys/settings") && call.method === "PUT")).toBe(true));
+    const saved = calls.find((call) => call.url.endsWith("/api/api-keys/settings") && call.method === "PUT")!.body as Record<string, unknown>;
+    expect(saved).toMatchObject({
+      publicApiMode: "restricted",
+      publicApiAllowedIps: ["198.51.100.0/24", "2001:db8::/32"],
+      publicApiAllowedOrigins: ["https://shop.example.com"],
+      publicApiTokenRateLimit: 600,
+    });
+    expect(saved).not.toHaveProperty("publicApiEnabled");
+    await waitFor(() => expect(screen.getByLabelText("apiKeys.publicApiAllowedIps")).toHaveValue("198.51.100.0/24, 2001:db8::/32"));
+  });
+
+  it("shows only the origin list when the public API is public", async () => {
+    const user = userEvent.setup();
+    render(<ApiKeysPage />);
+    await screen.findByRole("heading", { name: "apiKeys.title" });
+    await user.click(screen.getByRole("radio", { name: "apiKeys.publicApiModePublic" }));
+    expect(screen.getByText(/apiKeys.publicApiModePublicHint/)).toBeInTheDocument();
+    expect(screen.getByLabelText("apiKeys.publicApiAllowedOrigins")).toBeInTheDocument();
+    expect(screen.queryByLabelText("apiKeys.publicApiAllowedIps")).toBeNull();
+  });
 });
+

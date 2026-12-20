@@ -10,8 +10,9 @@ feature — not cross-install federation.
 
 This is separate from:
 
-- `/api/v1` — the read-only [public content API](../README.md) for headless
-  frontends, gated by the Admin → Settings → Public API switch.
+- `/api/v1` — the read-only [public content API](PUBLIC-API.md) for headless
+  frontends: off, public, or restricted to read tokens (keys holding
+  `content:read`), set at Admin → Settings → API.
 - `/api/*` — the session-cookie API the admin SPA drives (CSRF-guarded, browser
   only).
 
@@ -34,7 +35,8 @@ Create, name, list, rotate and revoke keys at **Admin → Settings → API**.
 - Each key has: an owner, an explicit **capability set** (never broader than the
   creating administrator's own capabilities at creation time), optional
   **scope** (content type, locale, ownership), optional **expiry**, and optional
-  **allowed-IP / allowed-origin** lists.
+  **allowed-IP / allowed-origin** lists. Allowed IPs take single addresses or
+  CIDR ranges, IPv4 or IPv6 (`198.51.100.0/24`, `2001:db8::/32`).
 - Keys record `created`, `last used`, `expires` and a request counter.
 - Revocation and expiry take effect **immediately**, without a restart.
 - Every create / rotate / revoke and every authentication failure is written to

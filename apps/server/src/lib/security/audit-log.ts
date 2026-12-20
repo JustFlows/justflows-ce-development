@@ -113,6 +113,10 @@ export const AUDIT_ACTIONS = [
   "email.template_restored",
   "email.template_tested",
   "public_api.toggled",
+  "public_api.mode_changed",
+  "public_api.allowed_ips_changed",
+  "public_api.allowed_origins_changed",
+  "public_api.rate_limit_changed",
   "manage_api.toggled",
   "apikey.created",
   "apikey.updated",
@@ -210,7 +214,7 @@ export const SECURITY_AUDIT_ACTIONS = AUDIT_ACTIONS.filter((action) =>
   || action.startsWith("custom_code.")
   || action === "workspace.owner_updated"
   || action === "site.owner_updated"
-  || action === "public_api.toggled"
+  || action.startsWith("public_api.")
   || action === "manage_api.toggled"
   || action === "mcp.auth_failed"
   || action === "settings.changed"

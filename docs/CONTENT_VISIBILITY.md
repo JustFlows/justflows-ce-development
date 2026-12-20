@@ -75,8 +75,10 @@ and a signed preview link, show the entry whatever its rules say, because
 editors have to be able to check their work. The rules still apply to what
 that page lists.
 
-The public API uses the visitor's session cookie when there is one. API keys
-belong to the management API, which is a staff tool and isn't affected.
+The public API uses the visitor's session cookie when there is one. A read
+token of the [restricted public API](PUBLIC-API.md#restricted-mode) is not a
+visitor: it sees what an anonymous visitor sees. Other API keys belong to the
+management API, which is a staff tool and isn't affected.
 
 ### Media files
 
