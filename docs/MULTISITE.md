@@ -330,6 +330,10 @@ in the registry ending in `$` is that screen only, so turning off
 `feature.themes` (`/admin/themes$`) hides the theme list and keeps the
 customizer at `/admin/themes/customize`, which `feature.customizer` covers.
 
+The admin server checks the same screens: a signed-in full page load of a
+switched-off screen, such as a bookmark, is redirected to the admin home
+instead of being rendered, as the app does after a click.
+
 Each content type has a switch for its entries: `feature.pages`, `feature.posts`,
 and `feature.contentType.<slug>` for every other type, such as
 `feature.contentType.product`. Features lists them for each website and

@@ -13,7 +13,7 @@ import { SITEMAP_XSL, SITEMAP_XSL_PATH, SITEMAP_XSL_TYPE } from "./lib/rendering
 import { SITEMAP_SCRIPT, SITEMAP_SCRIPT_PATH, SITEMAP_SCRIPT_TYPE } from "./lib/rendering/sitemap-view.js";
 import { requestBodyError, requestBodyErrorMessage } from "./lib/http/request-body-error.js";
 import { detectStaticErrorLocale, renderStaticErrorPage } from "./lib/rendering/static-error-page.js";
-import { adminClientDir, adminClientIndex, redirectToSettingsPath, renderAdminPage } from "./lib/admin/admin-ssr.js";
+import { adminClientDir, adminClientIndex, redirectSwitchedOffAdminPage, redirectToSettingsPath, renderAdminPage } from "./lib/admin/admin-ssr.js";
 import { adminAssetsStatic } from "./lib/admin/admin-assets.js";
 import { currentSettingsPath } from "./lib/admin/settings-paths.js";
 import { setCsrfCookie } from "./lib/auth/session.js";
@@ -522,7 +522,10 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
       void redirectToSettingsPath(req, res, settingsPath);
       return;
     }
-    void renderAdminPage(req, res);
+    void (async () => {
+      if (await redirectSwitchedOffAdminPage(req, res, req.path)) return;
+      await renderAdminPage(req, res);
+    })().catch(next);
   });
 
   app.use(requireInstalled, (await import("./lib/plugins/plugin-http.js")).dispatchPluginHttp);
