@@ -11,7 +11,9 @@ the `/events` catalog).
 ## Events
 
 Core provides content create/update/publish/unpublish/delete, media
-upload/delete, user create/update/delete, login/logout (`{ userId, siteId }`,
+upload/delete, menu create/update/delete (`{ siteId, slug }`; saving a draft
+sends nothing, publishing it sends `menu.updated`, restoring a menu from the
+trash sends `menu.created`), user create/update/delete, login/logout (`{ userId, siteId }`,
 never the email), plugin
 install/activate/deactivate/uninstall, theme install/activate, and core-update
 events. Each endpoint subscribes to one or more events. Delivery is
@@ -27,6 +29,10 @@ The JSON body is capped at 256 KiB:
   "data": { "contentId": "…", "siteId": "…", "type": "page" }
 }
 ```
+
+A headless frontend that caches menus subscribes to `menu.created`,
+`menu.updated` and `menu.deleted` and drops its cached menus when one arrives,
+so a menu edit shows at once instead of when the cache expires.
 
 ## Verify a signature
 

@@ -26,6 +26,7 @@ const RESERVED_FIRST_SEGMENTS = new Set([
   "security.txt",
   "sitemap.xml",
   "sitemap.xsl",
+  "sitemap.js",
 ]);
 
 /** Per site. A single slot made the first site's path apply to every hostname. */

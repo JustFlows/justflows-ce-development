@@ -58,6 +58,8 @@ export async function discoverRoutes(
   paths.add("/sitemap.xml");
   /** The sitemaps name it, so an exported site needs it too. */
   paths.add("/sitemap.xsl");
+  /** And the script browsers without XSLT run instead. */
+  paths.add("/sitemap.js");
   paths.add("/robots.txt");
 
   try {

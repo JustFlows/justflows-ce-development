@@ -148,6 +148,12 @@
     "locales": "Ustawienia regionalne (oddzielone przecinkami, opcjonalnie)",
     "allowedIps": "Dozwolone adresy IP (oddzielone przecinkami, opcjonalnie)",
     "allowedOrigins": "Dozwolone źródła (oddzielone przecinkami, opcjonalnie)",
+    "frontendShoppers": "Klient frontendu: serwer frontendu headless loguje klientów tym kluczem",
+    "frontendShoppersHint": "Klucz może logować klientów i działać w ich imieniu (koszyk, kasa, zamówienia, konto) za pomocą otrzymanego tokenu klienta. Nigdy nie działa dla kont personelu, nigdy jako klucz zarządzania i tylko z dozwolonych adresów IP. Może też odczytywać publiczne API.",
+    "frontendAccountUrl": "Adres strony konta",
+    "frontendAccountUrlHint": "Strona frontendu, którą otwierają linki w e-mailach, na przykład https://shop.example.com/account. Otrzymuje action (reset-password, set-password lub sign-in), a przy linku do hasła także token. E-maile wysyłane dla tego frontendu nigdy nie prowadzą do tej witryny.",
+    "frontendShoppersNeeds": "Klient frontendu potrzebuje adresu swojej strony konta, co najmniej jednego dozwolonego adresu IP i tylko uprawnienia content:read.",
+    "frontendClientBadge": "Klient frontendu",
     "rateLimit": "Limit szybkości na minutę (opcjonalnie)",
     "expiresAt": "Wygasa o (opcjonalnie)",
     "list": "Klucze",
@@ -3347,7 +3353,10 @@
       "home": "Przejdź do Start",
       "details": "Szczegóły błędu"
     },
-    "busy": "Przetwarzanie…"
+    "busy": "Przetwarzanie…",
+    "workspaceRestrictedTitle": "Jeszcze nie opublikowano",
+    "workspaceRestricted": "Możesz już wszystko budować i uzupełniać. Publikowanie, publiczna strona i płatności otworzą się, gdy ten obszar roboczy ukończy wymagany krok.",
+    "workspaceRestrictedAction": "Przejdź do tego kroku"
   },
   "mediaField": {
     "noImageSelected": "Nie wybrano obrazu",

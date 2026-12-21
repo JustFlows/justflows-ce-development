@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   runtimeDeleteData: vi.fn(),
   persistInactive: vi.fn(),
   getPlugin: vi.fn(),
+  syncBundled: vi.fn(),
   audit: vi.fn(),
   revalidate: vi.fn(),
   isRoot: vi.fn(),
@@ -21,7 +22,9 @@ const mocks = vi.hoisted(() => ({
   clearAdminApp: vi.fn(),
   clearAssets: vi.fn(),
   hold: vi.fn(),
+  dependents: vi.fn(),
 }));
+vi.mock("../../../src/lib/plugins/plugin-requirements.js", () => ({ pluginDependentsError: mocks.dependents }));
 vi.mock("../../../src/lib/tenancy/plugin-holds.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/lib/tenancy/plugin-holds.js")>()),
   pluginHoldForSite: mocks.hold,
@@ -35,6 +38,7 @@ vi.mock("../../../src/lib/plugins/plugins-db.js", () => ({
   deactivatePlugin: mocks.persistInactive,
   activatePlugin: mocks.persistActive,
   getPlugin: mocks.getPlugin,
+  syncBundledPlugins: mocks.syncBundled,
   markPluginError: vi.fn(),
   pluginToDto: vi.fn(() => ({})),
 }));
@@ -72,6 +76,15 @@ beforeEach(() => {
 });
 
 describe("deactivatePluginAdmin", () => {
+  it("refuses while an active plugin on this site requires it, and changes nothing", async () => {
+    mocks.dependents.mockResolvedValue("Deactivate Quotes first: it needs this plugin.");
+    expect(await deactivatePluginAdmin("justflows.shop", actor)).toEqual({ status: 409, body: { error: "Deactivate Quotes first: it needs this plugin." } });
+    expect(mocks.dependents).toHaveBeenCalledWith("site-1", "justflows.shop", "deactivate");
+    expect(mocks.runtimeDeactivate).not.toHaveBeenCalled();
+    expect(mocks.persistInactive).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("finishes runtime deactivation before persisting inactive status", async () => {
     mocks.persistInactive.mockImplementation(async () => {
       expect(mocks.runtimeDeactivate).toHaveBeenCalledWith("site-1", "shop");
@@ -213,5 +226,25 @@ describe("activatePluginAdmin with a workspace hold", () => {
     mocks.getPlugin.mockResolvedValue({ status: "active", manifest: {} });
     expect((await activatePluginAdmin("shop", actor)).status).toBe(200);
     expect(mocks.runtimeActivate).toHaveBeenCalledWith("site-1", "shop");
+  });
+});
+
+describe("activatePluginAdmin on a site whose plugin rows were never read", () => {
+  it("brings the bundled plugin rows in before activating", async () => {
+    mocks.hold.mockResolvedValue(null);
+    mocks.enforceQuota.mockResolvedValue(null);
+    mocks.getPlugin.mockResolvedValueOnce(null).mockResolvedValue({ status: "installed", manifest: { id: "hello" } });
+    expect((await activatePluginAdmin("hello", actor)).status).toBe(200);
+    expect(mocks.syncBundled).toHaveBeenCalledWith("site-1");
+    expect(mocks.persistActive).toHaveBeenCalledWith("site-1", "hello");
+  });
+
+  it("answers 404 instead of ok for a plugin the site does not have", async () => {
+    mocks.hold.mockResolvedValue(null);
+    mocks.enforceQuota.mockResolvedValue(null);
+    mocks.getPlugin.mockResolvedValue(null);
+    expect(await activatePluginAdmin("nope", actor)).toEqual({ status: 404, body: { error: "Plugin not found" } });
+    expect(mocks.runtimeActivate).not.toHaveBeenCalled();
+    expect(mocks.persistActive).not.toHaveBeenCalled();
   });
 });

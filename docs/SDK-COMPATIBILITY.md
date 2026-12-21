@@ -19,6 +19,7 @@ version, separate from the Justflows version. See
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
 | —      | 0.4.0        | next release (bridge: `busy`, `track` for the admin's global loader) |
+| 1.12.0 | —            | next release (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site) |
 | 1.11.0 | 0.3.1        | next release (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
 | 1.9.0  | —            | 1.3.0 (mail thread headers)                                        |
@@ -156,6 +157,65 @@ See [Plugins](PLUGINS.md#sidebar-badges).
 optional (`DashboardPanelSchema`, `AdminActionSchema`, and the
 `PluginDashboardPanel` and `PluginAdminAction` types are exported). Hosts that
 do not know them ignore them. See [Plugins](PLUGINS.md#home-cards).
+
+### SDK 1.12.0 — calling your own route on the main site
+
+Additive and optional. `PluginCallRequest` gains `mainSite?: true`: a plugin
+with `platform:tenancy` calls one of its own routes as the installation's main
+site, and the handler reads the calling site from `req.site`. Older hosts
+refuse a plugin calling itself (404), so treat that answer as "not available"
+and fail closed. See [Plugins](PLUGINS.md#calling-a-plugin-on-another-site-sdk-1120).
+
+### SDK 1.12.0 — workspace restrictions
+
+Additive and optional. `ctx.holds` gains `restrict?`, `unrestrict?` and
+`restrictions?` (`PluginWorkspaceRestriction`,
+`PluginWorkspaceRestrictionInput`): a platform plugin lets a workspace prepare
+but not publish, open its site or sell until a step on one of its screens is
+done. `PluginWorkspaceContext` gains `restricted?`, so any plugin can stop
+orders or listings there. Older hosts leave them out, so call
+`ctx.holds?.restrict?.(...)`, refuse a setting that needs it when it is
+absent, and treat a missing `restricted` as false. See
+[Workspace restrictions](MULTISITE.md#workspace-restrictions).
+
+### SDK 1.12.0 — larger outbound responses
+
+`ctx.outbound.fetch` accepts `maxBytes` up to 40 MB (10 MB before), for a
+product feed of tens of thousands of items. The default stays 1 MB. An older
+host caps a larger ask at 10 MB and answers `too_large` above it.
+
+### SDK 1.12.0 — health checks for every site
+
+Additive and optional. `PluginDiagnosticCheck.allSites: true` asks the main
+site's Diagnostics to run the check on every site where the plugin is active
+and show one combined result that names the sites with a warning or error.
+Older hosts ignore the field and run the check for the main site only, so a
+plugin built against an older SDK can still set it (pass the check as a
+variable typed `PluginDiagnosticCheck & { allSites: boolean }`). See
+[Diagnostics](DIAGNOSTICS.md#publish-a-plugin-health-check).
+
+### SDK 1.12.0 — pages built from plugin data
+
+Additive and optional. A plugin HTTP route can answer with
+`page: { title, blocks, description?, status?, template?, noindex?, canonicalPath? }`
+(`PluginHttpPage`, `PluginPageBlock`). The host sanitizes the blocks, renders
+them through the active theme's `page-<template>` or `page` template, and never
+caches the response. Older hosts ignore the field and answer with an empty
+body, so a plugin that relies on it should declare an engines range that needs
+a host with SDK 1.12.0. See
+[Plugins](PLUGINS.md#pages-built-from-plugin-data-sdk-1120).
+
+A plugin HTTP route can also answer with `externalRedirect: "https://…"` to
+send the visitor to another website. The host accepts only an absolute https
+URL (http for loopback) without credentials, answers 302 with `no-store`, and
+answers 404 for anything else. Older hosts ignore the field. See
+[Plugins](PLUGINS.md#sending-a-visitor-to-another-website-sdk-1120).
+
+The filter `search.results` (types `SearchResultGroup`, `SearchResultItem`,
+`SearchResultsQuery`) lets a plugin with `content:read` add its own results,
+such as products, to public site search, as a group above the page results.
+Older hosts never call it. See
+[Search](SEARCH.md#plugin-results-next-to-pages-sdk-1120).
 
 ### SDK 1.11.0 — guest accounts
 

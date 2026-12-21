@@ -7,6 +7,8 @@ import {
   ADMIN_DASHBOARD,
   canAccessPath,
   filterDomainsByRole,
+  filterDomainsByVisibility,
+  visibilityUrlsOf,
   filterDomainsForMode,
   showsSectionTabs,
   findDomainForPath,
@@ -27,6 +29,7 @@ import { useFocusFieldFromHash } from "../lib/use-focus-from-hash";
 import { MobileTabBar, type MobileTab } from "./MobileTabBar";
 import { ShellSidebar } from "./shell/ShellSidebar";
 import { ShellTopBar } from "./shell/ShellTopBar";
+import { usePluginVisibility } from "./shell/usePluginVisibility";
 import { SettingsFrame } from "./shell/SettingsFrame";
 import { GlobalLoader } from "./ui/GlobalLoader";
 
@@ -56,6 +59,11 @@ function PaletteHost({ open, onClose, domains }: { open: boolean; onClose: () =>
   );
 }
 
+/** The restriction notice links to the restricting plugin's screen, except on that screen itself. */
+export function restrictionLinkShown(pathname: string, url: string): boolean {
+  return !(pathname === url || pathname.startsWith(`${url}/`));
+}
+
 export default function AdminShell() {
   const { pathname } = useLocation();
   /** A link to `page#field` (from settings search) opens with that field in view and focused. */
@@ -73,7 +81,13 @@ export default function AdminShell() {
   // down to the ones this role won't hit a 403 opening.
   const { domains: allDomains } = usePluginMenu();
   const { role, audience } = useNavAccess();
-  const domains = useMemo(() => filterDomainsByRole(allDomains, role, audience), [allDomains, role, audience]);
+  const roleDomains = useMemo(() => filterDomainsByRole(allDomains, role, audience), [allDomains, role, audience]);
+  /** Plugin pages with a `visibility` route show only once it answers `{ visible: true }`: sidebar, section tabs and palette alike. */
+  const visibilityUrls = useMemo(() => visibilityUrlsOf(roleDomains), [roleDomains]);
+  const visible = usePluginVisibility(visibilityUrls);
+  const domains = useMemo(() => filterDomainsByVisibility(roleDomains, visible), [roleDomains, visible]);
+  /** A restricted workspace prepares everything but publishes nothing until the step on `url` is done. */
+  const restriction = session?.workspaceRestriction ?? null;
   /** What the menu shows: technical screens only in Developer mode, plus the page the user is on. */
   const visibleDomains = useMemo(
     () => filterDomainsForMode(domains, developerMode, pathname),
@@ -177,6 +191,23 @@ export default function AdminShell() {
           shortcut={commandKey ? t("palette.shortcutMac") : t("palette.shortcut")}
         />
 
+        {restriction ? (
+          <div className="jf-banner jf-banner--warn" role="status">
+            <span className="jf-banner__icon" aria-hidden="true">!</span>
+            <div>
+              <div className="jf-banner__title">{t("shell.workspaceRestrictedTitle")}</div>
+              <div className="jf-banner__sub">
+                {t("shell.workspaceRestricted")}
+                {restrictionLinkShown(pathname, restriction.url) ? (
+                  <>
+                    {" "}
+                    <Link to={restriction.url}>{t("shell.workspaceRestrictedAction")}</Link>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
         {session?.passkeyEnrollmentRequired && !pathname.endsWith("/settings/account") ? (
           <div className="jf-banner jf-banner--warn" role="status">
             <span className="jf-banner__icon" aria-hidden="true">!</span>

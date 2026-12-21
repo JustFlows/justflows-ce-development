@@ -45,6 +45,18 @@ const CORE_EVENT_SCHEMAS: Record<string, Omit<EventSchema, "event">> = {
     description: "A media item was moved to trash.",
     data: { mediaId: "string", siteId: "string" },
   },
+  "menu.created": {
+    description: "A navigation menu was added, or restored from the trash.",
+    data: { siteId: "string", slug: "string" },
+  },
+  "menu.updated": {
+    description: "A navigation menu's live name, items or design changed (saving a draft does not count).",
+    data: { siteId: "string", slug: "string" },
+  },
+  "menu.deleted": {
+    description: "A navigation menu was moved to the trash.",
+    data: { siteId: "string", slug: "string" },
+  },
   "user.created": { description: "A user account was created.", data: { userId: "string" } },
   "user.updated": { description: "A user account changed.", data: { userId: "string" } },
   "user.deleted": { description: "A user account was deleted.", data: { userId: "string" } },

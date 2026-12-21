@@ -30,15 +30,27 @@ export class PluginDiagnosticRegistry {
       if (check.pluginId === pluginId) this.checks.delete(key);
   }
 
+  /**
+   * Run every check, each bounded by `timeoutMs`. A check registered with
+   * `allSites` goes through `options.allSites` when the host gives one (the
+   * main site's Diagnostics), bounded by `options.allSitesTimeoutMs`; without
+   * it, such a check runs for the current site like any other.
+   */
   async run(
     timeoutMs = 5_000,
+    options: {
+      allSites?: (check: RegisteredPluginDiagnostic) => Promise<PluginDiagnosticResult>;
+      allSitesTimeoutMs?: number;
+    } = {},
   ): Promise<{ pluginId: string; id: string; label: string; result: PluginDiagnosticResult }[]> {
     return Promise.all(
       this.list().map(async (check) => {
+        const allSites = check.allSites === true ? options.allSites : undefined;
+        const everySite = allSites !== undefined;
         try {
           const result = await Promise.race([
-            check.run(),
-            delay(timeoutMs).then(() => {
+            allSites ? allSites(check) : check.run(),
+            delay(everySite ? (options.allSitesTimeoutMs ?? 30_000) : timeoutMs).then(() => {
               throw new Error("Check timed out");
             }),
           ]);

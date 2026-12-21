@@ -10,7 +10,7 @@
 
 import type { PluginSettingsField } from "./plugin.js";
 import type { PlaceholderFilterContext, PlaceholderImage } from "./placeholders.js";
-import type { SearchBackend } from "./search.js";
+import type { SearchBackend, SearchResultGroup, SearchResultsQuery } from "./search.js";
 import type { SpamCheckBackend } from "./spam.js";
 
 // ─── Shared context ────────────────────────────────────────────────────────
@@ -403,6 +403,12 @@ export interface UserAccessChangedEvent extends UserEvent {
 
 /** A content type that was created, changed (names, fields, settings) or deleted. */
 export interface ContentTypeEvent {
+  readonly siteId: string;
+  readonly slug: string;
+}
+
+/** A navigation menu, by its slug, on one site. */
+export interface MenuEvent {
   readonly siteId: string;
   readonly slug: string;
 }
@@ -997,6 +1003,12 @@ export interface ActionEventMap {
   /** Its label, names per language, fields or settings changed. */
   "contentType.updated": ContentTypeEvent;
   "contentType.deleted": ContentTypeEvent;
+  /** A menu was added, or came back from the trash. */
+  "menu.created": MenuEvent;
+  /** A menu's live name, items or design changed. Saving a draft is not a change. */
+  "menu.updated": MenuEvent;
+  /** A menu was moved to the trash. */
+  "menu.deleted": MenuEvent;
 
   "media.uploaded": MediaUploadedEvent;
   "media.deleted": MediaRef;
@@ -1131,6 +1143,13 @@ export interface FilterValueMap {
    * (`page` and `post` when unset). Plugins append their own type slugs.
    */
   "search.publicTypes": [string[], { siteId: string }];
+  /**
+   * Results that are not pages, such as products, for public site search (SDK 1.12.0). Append one
+   * group and return the list. Called on the first page of a search without filters, with a
+   * 3-second limit; the host checks every item and drops links that leave the site. Requires
+   * `content:read`, like every `search.` hook.
+   */
+  "search.results": [SearchResultGroup[], SearchResultsQuery];
   /** Event names administrators may subscribe to. Plugins append their names. */
   "webhook.eventTypes": [string[], Record<string, never>];
   /** Shape JSON-safe event data before the host builds and signs its envelope. */

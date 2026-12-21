@@ -15,6 +15,29 @@ export const SITEMAP_XSL_TYPE = "text/xsl; charset=utf-8";
 export const SITEMAP_XSL_INSTRUCTION = `<?xml-stylesheet type="text/xsl" href="${SITEMAP_XSL_PATH}"?>\n`;
 
 /**
+ * Styles of the readable sitemap, shared by the stylesheet and the script view
+ * (`sitemap-view.ts`) so both look the same: light and dark from the visitor's
+ * system setting, no fonts or images.
+ */
+export const SITEMAP_VIEW_CSS = `:root { color-scheme: light dark; --bg: #f7f8fa; --card: #fff; --text: #1b1f27; --muted: #5d6573; --line: #e3e6eb; --accent: #4f46e5; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0d0f13; --card: #15181e; --text: #e8eaf0; --muted: #a7aebc; --line: #262b34; --accent: #8e90fa; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 48px; }
+h1 { margin: 0 0 4px; font-size: 22px; }
+p.lead { margin: 0 0 20px; color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.n { color: var(--muted); width: 1%; white-space: nowrap; text-align: right; }
+td.date { white-space: nowrap; color: var(--muted); width: 1%; }
+a { color: var(--accent); text-decoration: none; word-break: break-all; }
+a:hover { text-decoration: underline; }
+.langs a { display: inline-block; margin: 0 6px 2px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; word-break: normal; }`;
+
+/**
  * XSLT 1.0 for a sitemap index and a urlset. Same-origin and self-contained:
  * inline styles only (the default policy allows them), no scripts, no fonts,
  * light and dark from the visitor's system setting.
@@ -35,23 +58,7 @@ export const SITEMAP_XSL = `<?xml version="1.0" encoding="UTF-8"?>
         <meta name="robots" content="noindex, follow"/>
         <title>XML Sitemap</title>
         <style>
-          :root { color-scheme: light dark; --bg: #f7f8fa; --card: #fff; --text: #1b1f27; --muted: #5d6573; --line: #e3e6eb; --accent: #4f46e5; }
-          @media (prefers-color-scheme: dark) { :root { --bg: #0d0f13; --card: #15181e; --text: #e8eaf0; --muted: #a7aebc; --line: #262b34; --accent: #8e90fa; } }
-          * { box-sizing: border-box; }
-          body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-          main { max-width: 1100px; margin: 0 auto; padding: 32px 20px 48px; }
-          h1 { margin: 0 0 4px; font-size: 22px; }
-          p.lead { margin: 0 0 20px; color: var(--muted); }
-          .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
-          table { width: 100%; border-collapse: collapse; }
-          th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-          th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; white-space: nowrap; }
-          tr:last-child td { border-bottom: 0; }
-          td.n { color: var(--muted); width: 1%; white-space: nowrap; text-align: right; }
-          td.date { white-space: nowrap; color: var(--muted); width: 1%; }
-          a { color: var(--accent); text-decoration: none; word-break: break-all; }
-          a:hover { text-decoration: underline; }
-          .langs a { display: inline-block; margin: 0 6px 2px 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; word-break: normal; }
+${SITEMAP_VIEW_CSS}
         </style>
       </head>
       <body>

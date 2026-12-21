@@ -144,6 +144,12 @@
     "locales": "Langues (séparées par des virgules, facultatif)",
     "allowedIps": "IP autorisées (séparées par des virgules, facultatif)",
     "allowedOrigins": "Origines autorisées (séparées par des virgules, facultatif)",
+    "frontendShoppers": "Client frontend : le serveur d'un frontend headless connecte les clients avec cette clé",
+    "frontendShoppersHint": "La clé peut connecter des clients et agir pour eux (panier, paiement, commandes, compte) avec le jeton client qu'elle reçoit. Elle ne fonctionne jamais pour les comptes du personnel, jamais comme clé de gestion, et uniquement depuis les adresses IP autorisées. Elle peut aussi lire l'API publique.",
+    "frontendAccountUrl": "Adresse de la page de compte",
+    "frontendAccountUrlHint": "La page du frontend qu'ouvrent les liens des e-mails, par exemple https://shop.example.com/account. Elle reçoit action (reset-password, set-password ou sign-in) et, pour un lien de mot de passe, token. Les e-mails envoyés pour ce frontend ne renvoient jamais vers ce site.",
+    "frontendShoppersNeeds": "Un client frontend a besoin de l'adresse de sa page de compte, d'au moins une adresse IP autorisée et uniquement de la capacité content:read.",
+    "frontendClientBadge": "Client frontend",
     "rateLimit": "Limite de débit par minute (facultatif)",
     "expiresAt": "Expire le (facultatif)",
     "list": "Clés",
@@ -2565,7 +2571,10 @@
       "home": "Aller à l’accueil",
       "details": "Détails de l’erreur"
     },
-    "busy": "Traitement en cours…"
+    "busy": "Traitement en cours…",
+    "workspaceRestrictedTitle": "Pas encore en ligne",
+    "workspaceRestricted": "Vous pouvez déjà tout construire et remplir. La publication, le site public et les paiements s'ouvrent dès que cet espace de travail a terminé une étape obligatoire.",
+    "workspaceRestrictedAction": "Aller à cette étape"
   },
   "mediaField": {
     "noImageSelected": "Aucune image sélectionnée",

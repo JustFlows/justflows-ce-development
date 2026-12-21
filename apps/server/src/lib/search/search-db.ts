@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { extractPlainText } from "@justflows/blocks";
 import { searchTokens, searchHighlight, type SearchQuery } from "@justflows/content";
-import type { SearchBackend, SearchDocument } from "@justflows/sdk";
+import type { SearchBackend, SearchDocument, SearchResultGroup } from "@justflows/sdk";
+import { safePluginRedirect } from "../plugins/plugin-http.js";
 import { getContentTypeSettingsMap } from "../content/content-types-db.js";
 import { getDb } from "../database/db.js";
 import { registerCoreJob } from "../jobs/core-jobs.js";
@@ -112,6 +113,76 @@ async function withDeadline<T>(work: Promise<T>): Promise<T> {
     clearTimeout(timer);
   }
 }
+/** Plain text for a plugin result: no control characters, collapsed spaces, capped. */
+function plain(value: unknown, max: number): string {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/** At most this many plugin groups, and items a group, on one search page. */
+const MAX_RESULT_GROUPS = 5;
+const MAX_GROUP_ITEMS = 10;
+
+/**
+ * Keep what a `search.results` listener returned that is safe to show: plain text within limits,
+ * links that stay on the site, unique group ids, and only groups with an item left.
+ */
+export function cleanResultGroups(value: unknown, limit: number): SearchResultGroup[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const groups: SearchResultGroup[] = [];
+  for (const raw of value as unknown[]) {
+    if (groups.length >= MAX_RESULT_GROUPS) break;
+    if (!raw || typeof raw !== "object") continue;
+    const group = raw as Record<string, unknown>;
+    const id = typeof group.id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(group.id) ? group.id : "";
+    const label = plain(group.label, 60);
+    if (!id || !label || seen.has(id) || !Array.isArray(group.items)) continue;
+    const items: SearchResultGroup["items"] = [];
+    for (const rawItem of group.items as unknown[]) {
+      if (items.length >= Math.min(limit, MAX_GROUP_ITEMS)) break;
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const item = rawItem as Record<string, unknown>;
+      const title = plain(item.title, 200);
+      const url = safePluginRedirect(item.url);
+      if (!title || !url) continue;
+      const summary = plain(item.summary, 300);
+      const meta = plain(item.meta, 120);
+      items.push({ title, url, ...(summary ? { summary } : {}), ...(meta ? { meta } : {}) });
+    }
+    if (!items.length) continue;
+    const moreUrl = safePluginRedirect(group.moreUrl);
+    seen.add(id);
+    groups.push({ id, label, items, ...(moreUrl ? { moreUrl } : {}) });
+  }
+  return groups;
+}
+
+/**
+ * Plugins' own results for a public search (`search.results`). Never for staff searches, later
+ * pages or searches with filters, which are about pages. A slow or failing plugin adds nothing.
+ */
+export async function pluginResultGroups(siteId: string, query: SearchQuery): Promise<SearchResultGroup[]> {
+  const hooks = getRuntimeHooks();
+  if (!hooks.has("search.results") || query.page !== 1) return [];
+  if (query.type || query.taxonomy || query.term || query.after || query.before) return [];
+  const context = { siteId, q: query.q.trim().slice(0, 200), locale: query.locale ?? "", limit: Math.min(query.limit, MAX_GROUP_ITEMS) };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const value = await Promise.race([
+      hooks.applyFilter("search.results", [], context, { siteId }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Plugin search results timed out")), 3000);
+      }),
+    ]);
+    return cleanResultGroups(value, context.limit);
+  } catch {
+    console.error("[justflows] Plugin search results failed");
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function backend(siteId: string): Promise<SearchBackend | null> {
   return withDeadline(
     getRuntimeHooks().applyFilter("search.backend", null, { siteId }, { siteId }),
@@ -312,8 +383,11 @@ export async function searchContent(siteId: string, query: SearchQuery, access: 
     hasMore: false,
     backend: "database",
     typoTolerance: false,
+    groups: [] as SearchResultGroup[],
   };
   if (!tokens.length) return empty;
+  /** Plugin results run next to the page search, not after it. */
+  const groupsPromise = access.admin ? Promise.resolve([]) : pluginResultGroups(siteId, query);
   const params: (string | number | boolean | null)[] = [siteId];
   let where = "c.site_id = ? AND c.trashed_at IS NULL";
   const add = (sql: string, value: string) => {
@@ -443,5 +517,6 @@ export async function searchContent(siteId: string, query: SearchQuery, access: 
     hasMore: query.page * query.limit < total,
     backend: engine?.id ?? "database",
     typoTolerance: engine?.typoTolerance === true,
+    groups: await groupsPromise,
   };
 }

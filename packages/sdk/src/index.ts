@@ -207,6 +207,8 @@ export type {
   PluginHttpRequest,
   PluginHttpSession,
   PluginHttpResponse,
+  PluginHttpPage,
+  PluginPageBlock,
   PluginCaptchaConfig,
   PluginCaptchaApi,
   PluginCallRequest,
@@ -277,6 +279,8 @@ export type {
   PluginWorkspace,
   PluginWorkspaceSite,
   PluginWorkspaceContext,
+  PluginWorkspaceRestriction,
+  PluginWorkspaceRestrictionInput,
   PluginCreateWorkspaceInput,
   PluginAddSiteInput,
   PluginTenancyResult,
@@ -408,7 +412,7 @@ export type {
   ThemePatternRegistration,
 } from "./patterns.js";
 
-export type { SearchBackend, SearchDocument } from "./search.js";
+export type { SearchBackend, SearchDocument, SearchResultGroup, SearchResultItem, SearchResultsQuery } from "./search.js";
 export { cacheKeyMatchesPrefix, isSiteScopedCacheKey } from "./cache.js";
 export type { CacheStore, CacheStoreDefinition, CacheStoreStatus } from "./cache.js";
 export type { SpamCheckBackend, SpamCheckInput, SpamCheckResult } from "./spam.js";

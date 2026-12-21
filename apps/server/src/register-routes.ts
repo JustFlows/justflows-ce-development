@@ -10,6 +10,7 @@ import { publicPageRateLimit } from "./middleware/public-page-rate-limit.js";
 import { logSafe } from "./lib/security/log-safe.js";
 import { SITEMAP_FILE_ROUTE } from "./lib/rendering/sitemap-route.js";
 import { SITEMAP_XSL, SITEMAP_XSL_PATH, SITEMAP_XSL_TYPE } from "./lib/rendering/sitemap-xsl.js";
+import { SITEMAP_SCRIPT, SITEMAP_SCRIPT_PATH, SITEMAP_SCRIPT_TYPE } from "./lib/rendering/sitemap-view.js";
 import { requestBodyError, requestBodyErrorMessage } from "./lib/http/request-body-error.js";
 import { detectStaticErrorLocale, renderStaticErrorPage } from "./lib/rendering/static-error-page.js";
 import { adminClientDir, adminClientIndex, redirectToSettingsPath, renderAdminPage } from "./lib/admin/admin-ssr.js";
@@ -433,6 +434,11 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
   /** The stylesheet sitemaps name, so a browser shows them as a table. */
   app.get(SITEMAP_XSL_PATH, requireInstalled, (_req, res) => {
     res.type(SITEMAP_XSL_TYPE).set("Cache-Control", "public, max-age=3600").send(SITEMAP_XSL);
+  });
+
+  /** The script sitemaps load, so a browser without XSLT shows them as a table too. */
+  app.get(SITEMAP_SCRIPT_PATH, requireInstalled, (_req, res) => {
+    res.type(SITEMAP_SCRIPT_TYPE).set("Cache-Control", "public, max-age=3600").send(SITEMAP_SCRIPT);
   });
 
   /** Files of a sitemap index: numbered above 50,000 URLs, or one per language or type when split. */

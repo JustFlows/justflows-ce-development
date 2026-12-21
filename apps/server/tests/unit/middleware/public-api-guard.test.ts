@@ -58,6 +58,14 @@ const withToken = (headers: Record<string, string> = {}) => get("/menus", { auth
 beforeAll(async () => {
   const app = express();
   app.set("trust proxy", true);
+  /** Stands in for the frontend client middleware: the server's own address, kept apart from the shopper's. */
+  app.use((req, _res, next) => {
+    const connection = req.get("x-test-frontend-connection");
+    if (connection) {
+      req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: "site-a", accountUrl: null, rateLimitPerMin: null, connectionIp: connection, shopperAgent: null, shopper: null };
+    }
+    next();
+  });
   app.use("/api/v1", publicApiGuard, publicApiCors, publicApiRateLimit);
   app.get("/api/v1/menus", (req, res) => res.json({ ok: true, token: req.publicApiKey?.id ?? null }));
   server = app.listen(0, "127.0.0.1");
@@ -188,5 +196,16 @@ describe("public API restricted (justflows-ce#406)", () => {
     const res = await fetch(`${base}/api/v1/menus`, { method: "OPTIONS", headers: { origin: "https://shop.example.com" } });
     expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-headers")).toContain("Authorization");
+  });
+});
+
+describe("a frontend client's read token", () => {
+  it("checks the key's allowlist against the frontend server, never the forwarded shopper address", async () => {
+    mocks.settings.set("public_api_mode", "restricted");
+    mocks.keys = new Map([[VALID, key({ allowedIps: ["10.0.0.5"] })]]);
+    const fromServer = await withToken({ "x-forwarded-for": "203.0.113.9", "x-test-frontend-connection": "10.0.0.5" });
+    expect(fromServer.status).toBe(200);
+    const shopperAddress = await withToken({ "x-forwarded-for": "10.0.0.5", "x-test-frontend-connection": "203.0.113.9" });
+    expect(shopperAddress.status).toBe(404);
   });
 });

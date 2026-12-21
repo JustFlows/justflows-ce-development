@@ -65,3 +65,47 @@ export async function pluginRequirementError(
   }
   return `Activate ${joinNames(blocked)} before activating this plugin.`;
 }
+
+function parsedManifest(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why this plugin cannot be turned off or removed, or null when nothing
+ * needs it. The reverse of `pluginRequirementError`: an active plugin that
+ * lists this one in `requires` would be left running without it.
+ * Deactivating looks at this site, because `requires` is per site. Deleting
+ * removes the package for every site, so it looks at every site.
+ */
+export async function pluginDependentsError(
+  siteId: string,
+  pluginId: string,
+  mode: "deactivate" | "delete",
+): Promise<string | null> {
+  const db = await getDb();
+  const rows =
+    mode === "deactivate"
+      ? await db.query<{ plugin_id: string; manifest: unknown }>(
+          "SELECT plugin_id, manifest FROM plugins WHERE site_id = ? AND status = ? AND plugin_id <> ?",
+          [siteId, "active", pluginId],
+        )
+      : await db.query<{ plugin_id: string; manifest: unknown }>(
+          "SELECT plugin_id, manifest FROM plugins WHERE status = ? AND plugin_id <> ?",
+          ["active", pluginId],
+        );
+  const dependents: string[] = [];
+  for (const row of rows) {
+    if (dependents.includes(row.plugin_id)) continue;
+    if (declaredPluginRequires(parsedManifest(row.manifest)).includes(pluginId)) dependents.push(row.plugin_id);
+  }
+  if (dependents.length === 0) return null;
+  const needs = dependents.length === 1 ? "needs" : "need";
+  return mode === "deactivate"
+    ? `Deactivate ${joinNames(dependents)} first: ${needs === "needs" ? "it needs" : "they need"} this plugin.`
+    : `Deactivate ${joinNames(dependents)} on every site first: ${needs === "needs" ? "it needs" : "they need"} this plugin.`;
+}

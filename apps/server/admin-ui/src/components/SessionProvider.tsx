@@ -20,6 +20,14 @@ export interface SessionInfo {
   passkeyEnrollmentRequired?: boolean;
   /** The MFA policy covers this role and the account has no second factor yet (justflows-ce#54). */
   mfaEnrollmentRequired?: boolean;
+  /**
+   * The workspace is restricted until a step on one plugin screen (`url`,
+   * such as `/admin/plugins/acme.verify/start`) is done: staff prepare
+   * everything, but nothing is published and visitors see the coming-soon
+   * page. Null or absent when not restricted, for platform operators, and on
+   * older servers.
+   */
+  workspaceRestriction?: { pluginId: string; adminPath: string; url: string; reason: string | null } | null;
 }
 
 interface SessionValue {

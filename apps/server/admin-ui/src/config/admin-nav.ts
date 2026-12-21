@@ -116,6 +116,30 @@ export function contentEditorsFor(
   return items.filter((item) => item.contentType === contentType && Boolean(item.adminAppUrl));
 }
 
+/**
+ * Menu pages without a `visibility` route, and those whose route answered
+ * `{ visible: true }`. A plugin section left without pages is dropped, so its
+ * sidebar row, section tabs and palette entries all follow the same answer.
+ */
+export function filterDomainsByVisibility(domains: NavDomain[], visible: Readonly<Record<string, true>>): NavDomain[] {
+  return domains
+    .map((domain) => {
+      const items = domain.items.filter((item) => !item.visibilityUrl || visible[item.visibilityUrl] === true);
+      return items.length === domain.items.length ? domain : { ...domain, items };
+    })
+    .filter((domain) => domain.items.length > 0 || !domain.slug.startsWith("plugin:"));
+}
+
+/** The `visibility` routes a menu asks, each once. */
+export function visibilityUrlsOf(domains: NavDomain[]): string[] {
+  return [...new Set(domains.flatMap((domain) => domain.items.flatMap((item) => item.visibilityUrl ?? [])))];
+}
+
+/** Editors without a `visibility` route, and those whose route answered `{ visible: true }`. */
+export function shownEditors(editors: PluginMenuItem[], visible: Readonly<Record<string, true>>): PluginMenuItem[] {
+  return editors.filter((item) => !item.visibilityUrl || visible[item.visibilityUrl] === true);
+}
+
 const PLUGIN_SECTION_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export type PluginEditorSection = { id: string; label: string };

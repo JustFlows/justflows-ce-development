@@ -6,7 +6,8 @@ import { usePluginMenuItems } from "../PluginMenuProvider";
 import { Disclosure } from "../ui/Disclosure";
 import { Tabs } from "../ui/Tabs";
 import PluginContentFrame, { type PluginContentFrameHandle } from "../../pages/admin/content/PluginContentFrame";
-import { contentEditorsFor, localizedLabel, type PluginEditorSection } from "../../config/admin-nav";
+import { contentEditorsFor, localizedLabel, shownEditors, type PluginEditorSection } from "../../config/admin-nav";
+import { usePluginVisibility } from "../shell/usePluginVisibility";
 import { useT } from "../../i18n/I18nProvider";
 import type { EditorPanel } from "./entry-data";
 import type { EntryDraft, EntryItem } from "./useEntryDraft";
@@ -85,10 +86,16 @@ export function PluginEditor({
 
 export type PluginEditorItem = ReturnType<typeof contentEditorsFor>[number];
 
-/** Plugin screens that edit this content type (a shop's product data, say), in menu order. */
+/**
+ * Plugin screens that edit this content type (a shop's product data, say), in menu order.
+ * A screen whose menu item has a `visibility` route shows only once that route answers
+ * `{ visible: true }`, as in the sidebar.
+ */
 export function usePluginEditors(type: string): PluginEditorItem[] {
   const menuItems = usePluginMenuItems();
-  return useMemo(() => contentEditorsFor(menuItems, type), [menuItems, type]);
+  const editors = useMemo(() => contentEditorsFor(menuItems, type), [menuItems, type]);
+  const visible = usePluginVisibility(useMemo(() => editors.flatMap((item) => item.visibilityUrl ?? []), [editors]));
+  return useMemo(() => shownEditors(editors, visible), [editors, visible]);
 }
 
 /**

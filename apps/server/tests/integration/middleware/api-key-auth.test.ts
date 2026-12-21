@@ -130,6 +130,13 @@ describe("apiKeyAuth", () => {
     expect(JSON.stringify(entry)).not.toContain("jfk_good");
   });
 
+  it("refuses a frontend client key: it signs shoppers in and is never a management identity", async () => {
+    verifyResult = { ...verifyResult!, record: { ...verifyResult!.record, frontendShoppers: true } as FakeVerified["record"] };
+    const res = await fetch(url, { headers: { authorization: "Bearer jfk_good" } });
+    expect(res.status).toBe(401);
+    expect(auditEntries.at(-1)?.target).toBe("key-1");
+  });
+
   it("refuses every key when the global switch is off", async () => {
     manageEnabled = false;
     const res = await fetch(url, { headers: { authorization: "Bearer jfk_good" } });

@@ -5,11 +5,15 @@ import type { Request, Response, NextFunction } from "express";
 import type { PluginHttpMethod, PluginHttpRateLimit, PluginHttpRequest } from "@justflows/sdk";
 import { isProtectedHeaderName, SECURITY_HEADER_DEFS } from "../security/security-headers.js";
 import { resolveSession } from "../auth/auth-session.js";
+import { FRONTEND_CLIENT_HEADERS } from "../auth/frontend-shoppers.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { isInstallationRootRequest, sessionMatchesRequestSite } from "../tenancy/access.js";
 import { recordDiagnosticError } from "../runtime/diagnostics.js";
 import { runAsDelegate } from "../security/delegated-call.js";
 import { parseLocalePrefix } from "../i18n/locales.js";
+import { sanitizeBlockDocument } from "@justflows/blocks";
+import type { BlockNode } from "../runtime/types.js";
+import type { PluginBlocksPage } from "../../routes/public/public-site.js";
 
 /**
  * Headers a plugin may not set on the response.
@@ -37,7 +41,13 @@ const RESERVED_RESPONSE_HEADERS = new Set<string>([
  * Request headers never forwarded to plugin code.
  * `x-jf-plugin-caller` is set only by an in-process plugin call.
  */
-const STRIPPED_REQUEST_HEADERS = new Set(["cookie", "authorization", "proxy-authorization", "x-jf-plugin-caller"]);
+const STRIPPED_REQUEST_HEADERS = new Set([
+  "cookie",
+  "authorization",
+  "proxy-authorization",
+  "x-jf-plugin-caller",
+  ...FRONTEND_CLIENT_HEADERS,
+]);
 
 /** Never assign these as plain object keys sourced from request data. */
 const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -84,6 +94,31 @@ export function safePluginRedirect(value: unknown): string | null {
   return target;
 }
 
+/** Hosts a plugin may send the browser to over plain `http:`: only this machine, for local development. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Another website a plugin route may send the browser to (`externalRedirect`, SDK 1.12.0).
+ * Only an absolute https URL (http for loopback), without credentials, that cannot break the header.
+ */
+export function safePluginExternalRedirect(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const target = value.trim();
+  if (target.length < 1 || target.length > 2048) return null;
+  if (/[\u0000-\u001F\u007F\s\\]/.test(target)) return null;
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  const loopback = LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
+  if (url.username || url.password || !host) return null;
+  return url.toString();
+}
+
 /**
  * Slug of a published page a plugin route may render in the theme.
  * One path segment, so the value cannot point at another site or a file.
@@ -93,6 +128,25 @@ export function safePluginPageSlug(value: unknown): string | null {
   const slug = value.trim();
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length > 200) return null;
   return slug;
+}
+
+/**
+ * The page a plugin route asked the host to render (`PluginHttpResponse.page`), checked and
+ * trimmed, or null when it is not one. Blocks go through the same document sanitizer as stored
+ * content; unknown block types render as placeholders, as on any page.
+ */
+export function safePluginBlocksPage(value: unknown): PluginBlocksPage | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const title = typeof raw["title"] === "string" ? raw["title"].trim().slice(0, 200) : "";
+  if (!title || !Array.isArray(raw["blocks"])) return null;
+  const description = typeof raw["description"] === "string" ? raw["description"].trim().slice(0, 500) : "";
+  const status = raw["status"] === 404 || raw["status"] === 410 ? raw["status"] : 200;
+  const template = safePluginPageSlug(raw["template"]);
+  const canonical = typeof raw["canonicalPath"] === "string" ? raw["canonicalPath"].trim() : "";
+  const canonicalPath = /^\/(?!\/)[^\s\\]{0,1999}$/.test(canonical) ? canonical : null;
+  const blocks = sanitizeBlockDocument({ version: 1, blocks: raw["blocks"].slice(0, 500) }).blocks as BlockNode[];
+  return { title, description, blocks, status, template, noindex: raw["noindex"] === true, canonicalPath };
 }
 
 /** Name stored on the user row, for a form that should show who is signed in. */
@@ -112,13 +166,41 @@ async function sessionDisplayName(userId: string, siteId: string): Promise<strin
   }
 }
 
+/** A plugin's admin screen: the page the admin frames, `/ext/<id>/admin/...`. */
+const PLUGIN_ADMIN_PAGE = /^\/ext\/[^/]+\/admin(?:\/|$)/;
+
+/**
+ * The admin user's language: the `jf_locale` cookie the admin language switch sets,
+ * otherwise the browser's first Accept-Language tag. An active site locale of the same
+ * language wins (`nl` → `nl-NL`), so content lookups still find entries; otherwise the
+ * admin language itself, which plugins translate their messages by.
+ */
+function adminRequestLocale(
+  req: Pick<Request, "get"> & { cookies?: Record<string, unknown> },
+  activeLocales: string[],
+): string | null {
+  const cookie = typeof req.cookies?.jf_locale === "string" ? req.cookies.jf_locale : "";
+  const header = (req.get("accept-language") ?? "").split(",")[0]?.split(";")[0] ?? "";
+  const wanted = (cookie || header).trim();
+  if (!/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(wanted)) return null;
+  const lower = wanted.toLowerCase();
+  const language = lower.split("-")[0];
+  return (
+    activeLocales.find((code) => code.toLowerCase() === lower) ??
+    activeLocales.find((code) => code.toLowerCase().split("-")[0] === language) ??
+    wanted
+  );
+}
+
 /**
  * The visitor's language for a plugin route. Storefront scripts call
  * `/ext/<id>/...` from a page such as `/nl-NL/shop`; the same-origin Referer
- * carries that page's locale prefix. Anything else gets the site default.
+ * carries that page's locale prefix. A call from a plugin's admin screen
+ * (`/ext/<id>/admin/...`) gets the admin user's language. Anything else gets
+ * the site default.
  */
 export function pluginRequestLocale(
-  req: Pick<Request, "path" | "get">,
+  req: Pick<Request, "path" | "get"> & { cookies?: Record<string, unknown> },
   activeLocales: string[],
   defaultLocale: string,
 ): string {
@@ -132,12 +214,29 @@ export function pluginRequestLocale(
       if (url.host === host) {
         const fromPage = parseLocalePrefix(url.pathname, activeLocales).locale;
         if (fromPage) return fromPage;
+        if (PLUGIN_ADMIN_PAGE.test(url.pathname)) {
+          const admin = adminRequestLocale(req, activeLocales);
+          if (admin) return admin;
+        }
       }
     } catch {
-      // malformed Referer: fall through to the default
+      /** Malformed Referer: fall through to the default. */
     }
   }
   return defaultLocale;
+}
+
+/**
+ * The path a site-root page route answers under a language prefix: `/nl-NL/products` reaches the
+ * route registered at `/products`, so a plugin's own pages work in every site language as content
+ * pages do. Only GET, only an active language, and never the `/api/` or `/ext/` routes, which
+ * have no language. Null when the path has no such prefix.
+ */
+export function localizedPluginRoutePath(method: string, path: string, activeLocales: string[]): string | null {
+  if (method !== "GET" || activeLocales.length < 2) return null;
+  const { locale, restPath } = parseLocalePrefix(path, activeLocales);
+  if (!locale || restPath === "/" || /^\/(?:api|ext)(?:\/|$)/.test(restPath)) return null;
+  return restPath;
 }
 
 /** Whether the request's site has this plugin active. Single-site requests have no allowlist to apply. */
@@ -217,7 +316,14 @@ export async function dispatchPluginHttp(
     return;
   }
 
-  const matched = loader.httpRouter.match(method, req.path);
+  let matched = loader.httpRouter.match(method, req.path);
+  if (!matched && method === "GET") {
+    const { getActiveLocaleCodes } = await import("../i18n/languages-db.js");
+    const unprefixed = localizedPluginRoutePath(method, req.path, await getActiveLocaleCodes().catch(() => []));
+    const inner = unprefixed ? loader.httpRouter.match(method, unprefixed) : undefined;
+    /** Only a site-root route: a namespaced one keeps its own URL. */
+    if (inner && !inner.route.path.startsWith("/ext/")) matched = inner;
+  }
   if (!matched) {
     next();
     return;
@@ -413,6 +519,27 @@ export async function dispatchPluginHttp(
         const { sendPublicNotFound } = await import("../../routes/public/public-site.js");
         await sendPublicNotFound(req, res);
       }
+      return;
+    }
+
+    if (result.page !== undefined) {
+      const page = safePluginBlocksPage(result.page);
+      const { renderPluginBlocksPage, sendPublicNotFound } = await import("../../routes/public/public-site.js");
+      if (page) await renderPluginBlocksPage(req, res, matched.route.pluginId, page);
+      else if (!res.headersSent) await sendPublicNotFound(req, res);
+      return;
+    }
+
+    if (result.externalRedirect !== undefined) {
+      const target = safePluginExternalRedirect(result.externalRedirect);
+      if (target) {
+        const code = result.status ?? 302;
+        res.setHeader("Cache-Control", "private, no-store");
+        res.redirect([301, 302, 303, 307, 308].includes(code) ? code : 302, target);
+        return;
+      }
+      console.warn(`[justflows] plugin "${match.pluginId}" answered with an external redirect the host refuses`);
+      res.status(404).json(pluginHttpErrorBody(match.structuredErrors === true, 404, "Not found"));
       return;
     }
 

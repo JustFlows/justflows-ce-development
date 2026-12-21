@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: MIT
+
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "../auth/password-policy.js";
+
+/** A JSON body of the given schema, for a request or a response. */
+function json(schema: Record<string, unknown>) {
+  return { content: { "application/json": { schema } } };
+}
+
+/** A schema reference into this document's components. */
+function ref(name: string) {
+  return { $ref: `#/components/schemas/${name}` };
+}
+
+/** A response whose body is the shared `{ error }` shape. */
+function failure(description: string) {
+  return { description, ...json(ref("Error")) };
+}
+
+/** The headers a frontend client's server forwards for the shopper it acts for. */
+const SHOPPER_HEADERS = [
+  {
+    name: "X-Justflows-Shopper",
+    in: "header",
+    description: "The shopper token (`jfs_…`) from sign-in or registration. The request then runs as that shopper; without it, as a guest.",
+    schema: { type: "string" },
+  },
+  {
+    name: "X-Justflows-Shopper-IP",
+    in: "header",
+    description: "The shopper's IP address, for per-address limits and the audit log. The key's allowed IPs still check the server's address.",
+    schema: { type: "string" },
+  },
+  {
+    name: "X-Justflows-Shopper-Agent",
+    in: "header",
+    description: "The shopper's browser (User-Agent), to name the device session.",
+    schema: { type: "string" },
+  },
+] as const;
+
+const PASSWORD = { type: "string", minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH } as const;
+const RESET_TOKEN = { type: "string", minLength: 16, maxLength: 512, description: "The token from the emailed link." } as const;
+
+/**
+ * The sign-in, registration and password routes under `/api/auth`, as a
+ * headless frontend's server calls them with a frontend client key (see
+ * docs/AUTH.md, "Headless frontends"). The same routes serve the site's own
+ * pages with a session cookie; the fields only those pages use are left out.
+ */
+export const AUTH_API_OPENAPI = {
+  openapi: "3.1.0",
+  info: {
+    title: "Justflows Auth API",
+    version: "v1",
+    description:
+      "Sign shoppers in, register them and reset their passwords from a headless frontend's server. Send a frontend client key (an API key with **Frontend client** ticked) as `Authorization: Bearer jfk_…`, only from the server; a browser sending it is refused. Sign-in and registration answer with a shopper token (`jfs_…`) instead of a cookie; send it back as `X-Justflows-Shopper` to act for that shopper. A token that has expired, was revoked or belongs to another key gets `401` with `code: \"shopper_token_invalid\"`: forget it and treat the shopper as signed out. Emails sent during these requests link to the key's account page with `?action=reset-password|set-password&token=…` or `?action=sign-in`.",
+  },
+  servers: [{ url: "/api/auth" }],
+  security: [{ frontendClient: [] }],
+  components: {
+    securitySchemes: {
+      frontendClient: {
+        type: "http",
+        scheme: "bearer",
+        description: "A frontend client key (`jfk_…`). Server-side only, from one of the key's allowed IP addresses.",
+      },
+    },
+    schemas: {
+      Error: {
+        type: "object",
+        required: ["error"],
+        properties: {
+          error: { type: "string", description: "A message that can be shown to the shopper." },
+          code: { type: "string", description: "A stable code when the caller must act on it, such as `shopper_token_invalid`." },
+        },
+      },
+      ShopperSignedIn: {
+        type: "object",
+        required: ["ok", "role", "shopperToken", "expiresAt"],
+        properties: {
+          ok: { type: "boolean", const: true },
+          role: { type: "string" },
+          shopperToken: { type: "string", description: "`jfs_…`: keep it server-side, for example in an HttpOnly cookie of the frontend." },
+          expiresAt: { type: "string", format: "date-time" },
+        },
+      },
+      SecondFactorRequired: {
+        type: "object",
+        required: ["error", "totpRequired"],
+        properties: {
+          error: { type: "string" },
+          totpRequired: { type: "boolean", const: true },
+          totpAccepted: { type: "boolean", description: "Whether an authenticator code works; otherwise only a recovery code does." },
+        },
+      },
+      Captcha: {
+        type: ["object", "null"],
+        required: ["provider", "siteKey", "field", "scriptSrc", "widgetClass", "action"],
+        properties: {
+          provider: { type: "string" },
+          siteKey: { type: "string" },
+          field: { type: "string", description: "The form field the widget fills; send its value as `captchaToken`." },
+          scriptSrc: { type: "string" },
+          widgetClass: { type: "string" },
+          action: { type: "string" },
+        },
+      },
+      Ok: {
+        type: "object",
+        required: ["ok"],
+        properties: { ok: { type: "boolean" } },
+      },
+    },
+  },
+  paths: {
+    "/login": {
+      post: {
+        summary: "Sign a shopper in",
+        description: "Staff accounts get the same answer as a wrong password. The passkey second factor is not offered to a frontend client; send `totp` with an authenticator or recovery code.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: {
+          required: true,
+          ...json({
+            type: "object",
+            required: ["email", "password"],
+            properties: {
+              email: { type: "string", format: "email" },
+              password: { type: "string", minLength: 1 },
+              totp: { type: "string", maxLength: 64, description: "Authenticator or recovery code, when the account has two-factor sign-in." },
+            },
+          }),
+        },
+        responses: {
+          "200": { description: "Signed in", ...json(ref("ShopperSignedIn")) },
+          "400": failure("Invalid request"),
+          "401": {
+            description: "Wrong email or password, or a second factor is needed",
+            ...json({ oneOf: [ref("Error"), ref("SecondFactorRequired")] }),
+          },
+          "429": failure("Too many attempts"),
+          "503": failure("Sign-in could not be completed"),
+        },
+      },
+    },
+    "/logout": {
+      post: {
+        summary: "End the shopper's device session",
+        parameters: SHOPPER_HEADERS,
+        responses: { "200": { description: "Signed out (also when no shopper was signed in)", ...json(ref("Ok")) } },
+      },
+    },
+    "/me": {
+      get: {
+        summary: "The signed-in shopper",
+        parameters: SHOPPER_HEADERS,
+        responses: {
+          "200": {
+            description: "The account behind the shopper token",
+            ...json({
+              type: "object",
+              required: ["id", "email", "role"],
+              properties: {
+                id: { type: "string" },
+                email: { type: "string" },
+                role: { type: "string" },
+                displayName: { type: "string" },
+              },
+            }),
+          },
+          "401": failure("No shopper token, or `shopper_token_invalid`"),
+        },
+      },
+    },
+    "/registration": {
+      get: {
+        summary: "Whether shoppers can register, with a single-use form token",
+        responses: {
+          "200": {
+            description: "`enabled: false` when registration is closed; otherwise the form token and the CAPTCHA settings (null when none)",
+            ...json({
+              type: "object",
+              required: ["enabled"],
+              properties: {
+                enabled: { type: "boolean" },
+                defaultRole: { type: "string" },
+                formToken: { type: "string" },
+                captcha: ref("Captcha"),
+              },
+            }),
+          },
+        },
+      },
+    },
+    "/register": {
+      post: {
+        summary: "Register a shopper and sign them in",
+        description: "An email that belongs to a guest account answers 202 and mails the link to claim it; the password sent is not used.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: {
+          required: true,
+          ...json({
+            type: "object",
+            required: ["email", "username", "password"],
+            properties: {
+              email: { type: "string", format: "email" },
+              username: { type: "string", minLength: 2, maxLength: 60, pattern: "^[a-zA-Z0-9._-]+$" },
+              password: PASSWORD,
+              displayName: { type: "string", minLength: 1, maxLength: 255 },
+              formToken: { type: "string", maxLength: 512, description: "From `GET /registration`." },
+              captchaToken: { type: "string", maxLength: 4096 },
+            },
+          }),
+        },
+        responses: {
+          "201": { description: "Registered and signed in", ...json(ref("ShopperSignedIn")) },
+          "202": {
+            description: "A guest account has this email; the claim link was mailed",
+            ...json({ type: "object", required: ["ok", "emailed"], properties: { ok: { type: "boolean" }, emailed: { type: "boolean", const: true } } }),
+          },
+          "400": failure("Invalid details, form token or CAPTCHA; get a new form token"),
+          "403": failure("Registration is closed"),
+          "404": failure("Not installed"),
+          "409": failure("That email or username is already registered"),
+          "429": failure("Too many attempts"),
+          "503": failure("Registration could not be completed"),
+        },
+      },
+    },
+    "/password": {
+      post: {
+        summary: "Change the signed-in shopper's password",
+        description: "Signs the account out everywhere else.",
+        parameters: SHOPPER_HEADERS,
+        requestBody: {
+          required: true,
+          ...json({
+            type: "object",
+            required: ["currentPassword", "newPassword"],
+            properties: { currentPassword: { type: "string", minLength: 1 }, newPassword: PASSWORD },
+          }),
+        },
+        responses: {
+          "200": { description: "Changed", ...json(ref("Ok")) },
+          "400": failure("Invalid request, or the same password"),
+          "401": failure("Wrong current password, or no shopper"),
+          "429": failure("Too many attempts"),
+        },
+      },
+    },
+    "/password/forgot": {
+      get: {
+        summary: "Whether password reset emails can be sent",
+        responses: {
+          "200": { description: "Reset availability", ...json({ type: "object", required: ["enabled"], properties: { enabled: { type: "boolean" } } }) },
+        },
+      },
+      post: {
+        summary: "Mail a password reset link",
+        description: "Always answers `{ ok: true }`, so it does not tell whether the email has an account.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: {
+          required: true,
+          ...json({ type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }),
+        },
+        responses: {
+          "200": { description: "Accepted", ...json(ref("Ok")) },
+          "400": failure("Not a valid email address"),
+          "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/password/reset/verify": {
+      post: {
+        summary: "Whether a reset or set-password link is still valid",
+        requestBody: { required: true, ...json({ type: "object", required: ["token"], properties: { token: RESET_TOKEN } }) },
+        responses: {
+          "200": { description: "Validity", ...json({ type: "object", required: ["valid"], properties: { valid: { type: "boolean" } } }) },
+          "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/password/reset": {
+      post: {
+        summary: "Set a new password from an emailed link",
+        description: "Does not sign the shopper in; sign in afterwards.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: {
+          required: true,
+          ...json({ type: "object", required: ["token", "newPassword"], properties: { token: RESET_TOKEN, newPassword: PASSWORD } }),
+        },
+        responses: {
+          "200": { description: "Password set", ...json(ref("Ok")) },
+          "400": failure("Invalid or expired link, or a weak password"),
+          "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/openapi.json": {
+      get: {
+        summary: "This OpenAPI document",
+        security: [{}],
+        responses: { "200": { description: "OpenAPI 3.1 document" } },
+      },
+    },
+  },
+} as const;

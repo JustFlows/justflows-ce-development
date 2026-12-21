@@ -77,3 +77,35 @@ returned details are recursively redacted before display or export. Checks must
 not return credentials, personal data, raw provider responses, or another
 plugin's data. Registrations are removed automatically when the plugin is
 deactivated; the returned function supports earlier cleanup.
+
+Diagnostics opens on the main site only, so a check normally reports the main
+site's state. For per-site state an operator must see, such as data
+migrations, add `allSites: true` (SDK 1.12.0):
+
+```ts
+ctx.diagnostics.register({
+  id: "migrations",
+  label: "Data migrations",
+  allSites: true,
+  async run() {
+    /* Runs in each site's context: ctx reads that site's data. */
+    return { status: "ok", summary: "All migrations applied" };
+  },
+});
+```
+
+The host runs the check on every site where the plugin is active, one site at
+a time, with 5 seconds per site and 25 seconds in all. Diagnostics shows one
+result:
+
+- every site fine: the sites' own summary when they agree, with the number of
+  sites ("All migrations applied on all 11 sites"), else "OK";
+- a site with a warning or error: the worst status, and the first such site
+  by its address with its summary ("shop.example.com: … (and 2 more of 11
+  sites)"); the details list each site with a problem (up to 25), and how many
+  sites were checked;
+- sites not reached in time: counted as not checked, which makes the result a
+  warning.
+
+A site that throws or times out counts as an error. Older hosts ignore
+`allSites` and run the check for the main site only.

@@ -2,7 +2,7 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
-import { recordApiKeyUse, verifyApiKey } from "../lib/auth/api-keys.js";
+import { recordApiKeyUse } from "../lib/auth/api-keys.js";
 import { auditLog } from "../lib/security/audit-log.js";
 import { clientIp } from "../lib/security/rate-limit.js";
 import { logSafe } from "../lib/security/log-safe.js";
@@ -10,7 +10,7 @@ import { getMcpRateLimit, isMcpEnabled, mcpResourceUrl, publicOrigin } from "../
 import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from "../lib/ai/oauth/oauth-store.js";
 import { principalFromApiKey, principalFromGrant, type AgentPrincipal } from "../lib/ai/tools/principal.js";
 import { sessionMatchesRequestSite } from "../lib/tenancy/access.js";
-import { bearerToken, ipAllowed, originAllowed } from "./api-key-auth.js";
+import { bearerToken, ipAllowed, originAllowed, verifyRequestApiKey } from "./api-key-auth.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -94,7 +94,7 @@ export function mcpAuth(req: Request, res: Response, next: NextFunction): void {
 
     let verified;
     try {
-      verified = await verifyApiKey(token);
+      verified = await verifyRequestApiKey(req, token);
     } catch (err) {
       console.error("[justflows] mcp key verification error", JSON.stringify(logSafe(String(err))));
       challenge(req, res, true);
@@ -108,6 +108,7 @@ export function mcpAuth(req: Request, res: Response, next: NextFunction): void {
     const ip = clientIp(req);
     if (
       rejection ||
+      record.frontendShoppers ||
       !sessionMatchesRequestSite(owner.siteId) ||
       !ipAllowed(record, ip) ||
       !originAllowed(record, req.get("origin") ?? undefined)

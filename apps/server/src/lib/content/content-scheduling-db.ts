@@ -82,6 +82,11 @@ export async function setContentSchedule(
       throw new ScheduleError(409, "Content changed; reload before scheduling");
     const error = scheduleError(input, String(row.status));
     if (error) throw new ScheduleError(400, error);
+    /** A restricted workspace schedules no publishing; clearing a schedule or an unpublish date stays open. */
+    if (input.publishOn) {
+      const { publishRefusal, RESTRICTED_PUBLISH_ERROR } = await import("../tenancy/restrictions.js");
+      if (await publishRefusal(actor.siteId)) throw new ScheduleError(403, RESTRICTED_PUBLISH_ERROR);
+    }
     const nextStatus =
       row.status === "published" ? "published" : input.publishOn ? "scheduled" : "draft";
     await tx.run(
@@ -178,6 +183,11 @@ export async function transitionScheduledContent(
           ? (before.publishedAt ?? groupPublishedAt ?? time.toISOString())
           : before.publishedAt,
     };
+    /** Due while its workspace is restricted: it stays scheduled and publishes once the restriction lifts. */
+    if (transition === "publish") {
+      const { publishRefusal } = await import("../tenancy/restrictions.js");
+      if (await publishRefusal(siteId)) return false;
+    }
     if (transition === "publish") {
       const hooks = getRuntimeHooks();
       const ref = { contentId: id, siteId, revision: snapshot, revisionId: working?.id };

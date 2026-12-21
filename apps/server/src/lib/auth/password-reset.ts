@@ -8,6 +8,7 @@ import { auditLog } from "../security/audit-log.js";
 import { primarySiteOrigin } from "../email/email-asset-url.js";
 import { sendTemplateMail } from "../email/mail.js";
 import { accountSurface, authPagePath, type AuthSurface } from "./auth-surface.js";
+import { frontendAccountLink } from "./frontend-shoppers.js";
 import { GUEST_ROLE, isPlaceholderEmail } from "./guest-role.js";
 import {
   createPasswordReset,
@@ -40,9 +41,20 @@ function appOrigin(): string {
 /**
  * The link mailed to the account: the reset page of the surface it belongs to,
  * so a staff link carries the admin path to its own owner and nobody else. The
- * page strips the token from the URL on load.
+ * page strips the token from the URL on load. A member link made while a
+ * frontend client's request is handled goes to that frontend's account page
+ * instead (frontend-shoppers.ts), so the email never names this site.
  */
-export async function resetLinkFor(token: string, surface: AuthSurface = "site", origin = appOrigin()): Promise<string> {
+export async function resetLinkFor(
+  token: string,
+  surface: AuthSurface = "site",
+  origin = appOrigin(),
+  purpose: "reset-password" | "set-password" = "reset-password",
+): Promise<string> {
+  if (surface === "site") {
+    const frontend = frontendAccountLink(purpose, token);
+    if (frontend) return frontend;
+  }
   const query = `token=${encodeURIComponent(token)}`;
   return `${origin}${await authPagePath(surface, "reset-password")}?${query}`;
 }
@@ -222,7 +234,7 @@ export async function sendPasswordSetup(
   if (isPlaceholderEmail(user.email)) return { ok: false, status: 409, error: "This account has no email address to send a link to." };
   const surface = await accountSurface(user.role, user.id, siteId);
   const { token, expiresAt } = await createPasswordReset(user.id, siteId, null, PASSWORD_SETUP_TTL_MINUTES);
-  const link = await resetLinkFor(token, surface, (await primarySiteOrigin(siteId)) ?? appOrigin());
+  const link = await resetLinkFor(token, surface, (await primarySiteOrigin(siteId)) ?? appOrigin(), "set-password");
   if (process.env.NODE_ENV === "development") {
     console.log(`\n[dev] password setup for ${user.email}:\n      ${link}\n`);
   }

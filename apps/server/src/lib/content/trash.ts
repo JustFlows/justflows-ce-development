@@ -261,6 +261,7 @@ export async function restoreTrashItem(siteId: string, type: TrashType, id: stri
         "UPDATE menus SET slug = ?, original_slug = NULL, trashed_at = NULL, trashed_by = NULL WHERE id = ? AND site_id = ?",
         [slug, id, siteId],
       );
+      await (await import("../navigation/menus-db.js")).emitMenuEvent("menu.created", siteId, slug);
     }
     return;
   }

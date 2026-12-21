@@ -107,6 +107,8 @@ describe("permalink persistence and collision protection", () => {
     const candidate = serializeContentRow({ ...row, id: "new", type: "page" });
     expect(await uniquePermalinkSlug(candidate)).toBe("hello-2");
     await expect(uniquePermalinkSlug({ ...candidate, slug: "api" })).rejects.toThrow("reserved");
+    /** The sitemap's stylesheet and script view. */
+    await expect(uniquePermalinkSlug({ ...candidate, slug: "sitemap.js" })).rejects.toThrow("reserved");
     await expect(uniquePermalinkSlug({ ...candidate, slug: "control-room" })).rejects.toThrow(
       "reserved",
     );

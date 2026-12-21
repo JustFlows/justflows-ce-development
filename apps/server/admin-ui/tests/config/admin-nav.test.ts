@@ -17,6 +17,9 @@ import {
   pluginSectionSlug,
   parsePluginSections,
   showsSectionTabs,
+  shownEditors,
+  filterDomainsByVisibility,
+  visibilityUrlsOf,
 } from "../../src/config/admin-nav";
 import { isIconName } from "../../src/components/Icon";
 import { developerModeDefault } from "../../src/components/DeveloperModeProvider";
@@ -243,6 +246,31 @@ describe("content editor plugin sections", () => {
     ];
     expect(contentEditorsFor(items, "product").map((item) => item.pluginId)).toEqual(["justflows.shop", "justflows.bookings"]);
     expect(contentEditorsFor(items, undefined)).toEqual([]);
+  });
+
+  it("shows an editor with a visibility route only once it answered visible", () => {
+    const base = { label: "x", path: "p", icon: "", domain: "commerce" };
+    const items = [
+      { ...base, pluginId: "justflows.shop", id: "catalog", contentType: "product", adminAppUrl: "/a" },
+      { ...base, pluginId: "acme.listing", id: "listing", contentType: "product", adminAppUrl: "/b", visibilityUrl: "/api/acme/listing/menu" },
+    ];
+    expect(shownEditors(items, {}).map((item) => item.id)).toEqual(["catalog"]);
+    expect(shownEditors(items, { "/api/acme/listing/menu": true }).map((item) => item.id)).toEqual(["catalog", "listing"]);
+  });
+
+  it("hides menu pages, section tabs included, until their visibility route answers visible", () => {
+    const page = (key: string, visibilityUrl?: string) => ({ key, to: `/plugins/acme/${key}`, icon: "box", ...(visibilityUrl ? { visibilityUrl } : {}) });
+    const domains = [
+      { key: "content", slug: "content", icon: "file", items: [page("posts")] },
+      { key: "acme", slug: "plugin:acme", icon: "box", items: [page("merchants"), page("store", "/api/acme/store/menu")] },
+      { key: "only", slug: "plugin:only", icon: "box", items: [page("store", "/api/only/menu")] },
+    ];
+    expect(visibilityUrlsOf([...domains, ...domains])).toEqual(["/api/acme/store/menu", "/api/only/menu"]);
+    const hidden = filterDomainsByVisibility(domains, {});
+    expect(hidden.map((domain) => [domain.slug, domain.items.map((item) => item.key)])).toEqual([["content", ["posts"]], ["plugin:acme", ["merchants"]]]);
+    expect(hidden[0]).toBe(domains[0]);
+    const shown = filterDomainsByVisibility(domains, { "/api/acme/store/menu": true, "/api/only/menu": true });
+    expect(shown.map((domain) => domain.items.length)).toEqual([1, 2, 1]);
   });
 
   it("picks a panel label in the admin language", () => {

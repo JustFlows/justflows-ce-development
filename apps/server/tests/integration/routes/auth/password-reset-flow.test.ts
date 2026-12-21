@@ -44,6 +44,7 @@ interface ResetRow {
 let users: UserRow[];
 let resets: ResetRow[];
 let sentMail: { to: string; subject: string; text: string }[];
+let deviceSessions: Array<{ id: string; user_id: string; site_id: string }> = [];
 
 let settings = {
   adminEmail: "admin@example.com",
@@ -80,6 +81,10 @@ const fakeDb = {
       }
       return [] as T[];
     }
+    if (/FROM user_sessions/i.test(sql)) {
+      const [id] = params as string[];
+      return deviceSessions.filter((row) => row.id === id) as unknown as T[];
+    }
     if (/FROM password_resets/i.test(sql)) {
       const [tokenHash, notAfter] = params as [string, string];
       return resets
@@ -89,6 +94,16 @@ const fakeDb = {
     return [] as T[];
   },
   async run(sql: string, params: unknown[] = []): Promise<void> {
+    if (/^INSERT INTO users/i.test(sql)) {
+      const [id, siteId, email, , displayName, hash, role] = params as string[];
+      users.push({ id: id!, site_id: siteId!, email: email!, display_name: displayName!, role: role!, password_hash: hash!, token_version: 0 });
+      return;
+    }
+    if (/^INSERT INTO user_sessions/i.test(sql)) {
+      const [id, userId, siteId] = params as string[];
+      deviceSessions.push({ id: id!, user_id: userId!, site_id: siteId! });
+      return;
+    }
     if (/^INSERT INTO password_resets/i.test(sql)) {
       const [id, user_id, site_id, token_hash, requested_ip, created_at, expires_at] =
         params as (string | null)[];
@@ -214,6 +229,7 @@ const { csrfProtection } = await import("../../../../src/middleware/csrf.js");
 const { hashPassword, verifyPassword } = await import("../../../../src/lib/auth/password.js");
 const { hashResetToken } = await import("../../../../src/lib/auth/password-reset-db.js");
 const { resetRateLimits } = await import("../../../../src/lib/security/rate-limit.js");
+const { runWithFrontendLinks } = await import("../../../../src/lib/auth/frontend-shoppers.js");
 
 let server: Server;
 let base: string;
@@ -300,6 +316,17 @@ beforeAll(async () => {
     next();
   });
   app.use(express.json());
+  /**
+   * Stands in for the frontend client middleware (tested in
+   * frontend-client-flow): a request marked `x-test-frontend` comes from a
+   * frontend client whose account page is that header's value.
+   */
+  app.use((req, _res, next) => {
+    const accountUrl = req.get("x-test-frontend");
+    if (!accountUrl) { next(); return; }
+    req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: SITE_ID, accountUrl, rateLimitPerMin: null, connectionIp: "127.0.0.1", shopperAgent: null, shopper: null };
+    runWithFrontendLinks(accountUrl, () => next());
+  });
   app.use("/api", csrfProtection);
   app.use("/api/auth", authRoutes);
   server = app.listen(0);
@@ -316,6 +343,7 @@ beforeEach(async () => {
   resetRateLimits();
   sentMail = [];
   resets = [];
+  deviceSessions = [];
   settings = {
     adminEmail: "admin@example.com",
     usersCanRegister: false,
@@ -725,5 +753,92 @@ describe("guest accounts are claimed by email", () => {
       formToken: createRegistrationFormToken(Date.now() - 10_000),
     }, jar);
     expect(res.status).toBe(409);
+  });
+});
+
+/**
+ * A server-side frontend client (no cookie, no CSRF): emails it causes link to
+ * its own account page, never to this site's pages.
+ */
+describe("through a frontend client", () => {
+  const ACCOUNT = "https://shop.example/account";
+  async function viaFrontend(path: string, body: unknown) {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", authorization: "Bearer jfk_frontend", "x-test-frontend": ACCOUNT },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any>, setCookie: res.headers.getSetCookie() };
+  }
+
+  it("mails a reset link to the frontend's account page, which redeems it", async () => {
+    expect((await viaFrontend("/api/auth/password/forgot", { email: "person@example.com" })).body).toEqual({ ok: true });
+    await flush();
+    expect(sentMail).toHaveLength(1);
+    const link = /https:\/\/\S+/.exec(sentMail[0]!.text)![0];
+    expect(link).toMatch(/^https:\/\/shop\.example\/account\?action=reset-password&token=/);
+    expect(sentMail[0]!.text).not.toContain("/reset-password?");
+
+    const token = tokenFromMail();
+    expect((await viaFrontend("/api/auth/password/reset/verify", { token })).body).toEqual({ valid: true });
+    const reset = await viaFrontend("/api/auth/password/reset", { token, newPassword: "a-brand-new-password-9" });
+    expect(reset.status).toBe(200);
+    expect(await verifyPassword("a-brand-new-password-9", users[0]!.password_hash)).toBe(true);
+  });
+
+  it("only ever serves members: an admin path sent along is ignored", async () => {
+    users[0]!.role = "administrator";
+    await viaFrontend("/api/auth/password/forgot", { email: "person@example.com", adminPath: "/control-room" });
+    await flush();
+    expect(sentMail).toHaveLength(0);
+  });
+
+  it("registers a shopper with a shopper token instead of a cookie, and links the welcome mail to the frontend", async () => {
+    settings.usersCanRegister = true;
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    const res = await viaFrontend("/api/auth/register", {
+      email: "new@example.com",
+      username: "newshopper",
+      password: "a-long-enough-passphrase-1",
+      formToken: createRegistrationFormToken(Date.now() - 10_000),
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.shopperToken).toMatch(/^jfs_/);
+    expect(res.body.redirectTo).toBeUndefined();
+    expect(res.setCookie.some((cookie) => cookie.startsWith("jf_session="))).toBe(false);
+    expect(users.some((user) => user.email === "new@example.com")).toBe(true);
+    expect(deviceSessions).toHaveLength(1);
+    await flush();
+    const welcome = sentMail.find((mail) => mail.to === "new@example.com");
+    expect(welcome?.text).toContain(`${ACCOUNT}?action=sign-in`);
+    expect(welcome?.text).not.toContain("/login");
+  });
+
+  it("does not register through a frontend when new accounts would be staff", async () => {
+    settings.usersCanRegister = true;
+    settings.defaultRole = "editor";
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    const res = await viaFrontend("/api/auth/register", {
+      email: "new@example.com",
+      username: "newshopper",
+      password: "a-long-enough-passphrase-1",
+      formToken: createRegistrationFormToken(Date.now() - 10_000),
+    });
+    expect(res.status).toBe(403);
+    expect(users.some((user) => user.email === "new@example.com")).toBe(false);
+  });
+
+  it("sends a guest's claim link to the frontend's account page", async () => {
+    settings.usersCanRegister = true;
+    users.push({ id: "44444444-4444-4444-8444-444444444444", site_id: SITE_ID, email: "guest@example.com", display_name: "Guest", role: "guest", password_hash: "!guest", token_version: 0 });
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    const res = await viaFrontend("/api/auth/register", {
+      email: "guest@example.com",
+      username: "claimer",
+      password: "a-long-enough-passphrase-1",
+      formToken: createRegistrationFormToken(Date.now() - 10_000),
+    });
+    expect(res.status).toBe(202);
+    expect(sentMail.at(-1)!.text).toContain(`${ACCOUNT}?action=set-password&token=`);
   });
 });

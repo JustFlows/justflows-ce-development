@@ -86,12 +86,34 @@ beforeAll(async () => {
   const handler = async (req: PluginHttpRequest) => {
     mocks.seen.push(req.session);
     mocks.delegates.push(currentDelegate()?.kind);
-    return { body: { ok: true, authorization: req.headers["authorization"] ?? null } };
+    return {
+      body: {
+        ok: true,
+        authorization: req.headers["authorization"] ?? null,
+        shopperHeaders: Object.keys(req.headers).filter((name) => name.startsWith("x-justflows-shopper")),
+      },
+    };
   };
   router.register("justflows.store", "GET", "catalog", handler);
   router.register("justflows.store", "PUT", "catalog/:id", handler);
   const app = express();
   app.use(express.json());
+  /** Stands in for the frontend client middleware, which admits the key before any route. */
+  app.use((req, _res, next) => {
+    if (req.get("x-test-frontend-admitted") === "1" && mocks.key) {
+      req.frontendClient = {
+        keyId: String(mocks.key.id),
+        name: "storefront",
+        siteId: "site-1",
+        accountUrl: null,
+        rateLimitPerMin: null,
+        connectionIp: "127.0.0.1",
+        shopperAgent: null,
+        shopper: null,
+      };
+    }
+    next();
+  });
   app.use(dispatchPluginHttp);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -191,5 +213,39 @@ describe("management API keys on plugin routes", () => {
     expect((await put("jfk_good")).status).toBe(200);
     expect((await put("jfk_good")).status).toBe(429);
     expect(mocks.seen).toHaveLength(1);
+  });
+});
+
+describe("frontend client keys on plugin routes", () => {
+  const frontendPut = (admitted: boolean) =>
+    fetch(`${base}/ext/justflows.store/catalog/abc`, {
+      method: "PUT",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer jfk_good",
+        "x-justflows-shopper": "jfs_token",
+        "x-justflows-shopper-ip": "203.0.113.9",
+        ...(admitted ? { "x-test-frontend-admitted": "1" } : {}),
+      },
+      body: "{}",
+    });
+
+  it("never acts as a management key, even with the Manage API on", async () => {
+    mocks.key = key({ frontendShoppers: true, capabilities: ["content:read"] });
+    const res = await frontendPut(false);
+    expect(res.status).toBe(401);
+    expect(mocks.seen).toEqual([]);
+    expect(mocks.audits).toContain("apikey.auth_failed");
+  });
+
+  it("runs as the request's shopper once admitted, without CSRF, delegation or the shopper headers", async () => {
+    mocks.key = key({ frontendShoppers: true, capabilities: ["content:read"] });
+    mocks.manageApi = false;
+    const res = await frontendPut(true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ authorization: null, shopperHeaders: [] });
+    expect(mocks.seen[0]?.role).not.toBe("api-key");
+    expect(mocks.delegates).toEqual([undefined]);
+    expect(mocks.used).toEqual([]);
   });
 });

@@ -4,11 +4,19 @@ import { getSiteId, getSiteSetting } from "./site-settings.js";
 
 const BYPASS_ROLES = new Set(["administrator", "editor"]);
 
+/**
+ * Whether visitors may see the site: the owner made it public, and its
+ * workspace is not restricted (`workspace_restrictions`). A restricted
+ * workspace's sites show visitors the coming-soon page while staff prepare
+ * them; a restriction that cannot be read counts as none.
+ */
 export async function isSitePublic(): Promise<boolean> {
   const siteId = await getSiteId();
   if (!siteId) return false;
   const value = await getSiteSetting<boolean>(siteId, "site_public");
-  return value === true;
+  if (value !== true) return false;
+  const { restrictionForCurrentWorkspace } = await import("../tenancy/restrictions.js");
+  return (await restrictionForCurrentWorkspace().catch(() => null)) === null;
 }
 
 export async function shouldDiscourageSearchEngines(): Promise<boolean> {

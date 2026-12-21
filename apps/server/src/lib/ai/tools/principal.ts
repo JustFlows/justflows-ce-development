@@ -57,6 +57,8 @@ export function syntheticKey(input: {
     allowedOrigins: [],
     rateLimitPerMin: input.rateLimitPerMin ?? null,
     mcpUserTools: false,
+    frontendShoppers: false,
+    frontendAccountUrl: null,
     expiresAt: null,
     revokedAt: null,
     lastUsedAt: null,

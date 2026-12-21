@@ -17,6 +17,7 @@ const env = vi.hoisted(() => ({
   ownerCaps: ["content:read", "content:create", "content:update", "content:delete", "content:publish"],
   keyCaps: ["content:read"],
   userTools: false,
+  frontendClient: false,
 }));
 
 vi.mock("../../../../src/lib/ai/ai-settings.js", async (orig) => ({
@@ -38,7 +39,7 @@ vi.mock("../../../../src/lib/auth/api-keys.js", async (orig) => {
             record: {
               id: "key-1", siteId: "s1", name: "Cursor", keyPrefix: "jfk_good", ownerUserId: "u1", createdBy: "u1",
               capabilities: env.keyCaps, scope: {}, allowedIps: [], allowedOrigins: [], rateLimitPerMin: null,
-              mcpUserTools: env.userTools, expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null,
+              mcpUserTools: env.userTools, frontendShoppers: env.frontendClient, expiresAt: null, revokedAt: null, lastUsedAt: null, lastUsedIp: null,
               requestCount: 0, createdAt: "", updatedAt: "",
             },
             owner: { userId: "u1", siteId: "s1", role: "editor" },
@@ -103,6 +104,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 beforeEach(() => {
+  env.frontendClient = false;
   env.enabled = true;
   env.requestSite = "s1";
   env.separateDatabase = false;
@@ -212,6 +214,11 @@ describe("MCP API-only and site isolation", () => {
     const { res, body } = await rpc("tools/list");
     expect(res.status).toBe(401);
     expect(body).toEqual({ error: "Unauthorized" });
+  });
+  it("refuses a frontend client key, which is never a management identity", async () => {
+    env.frontendClient = true;
+    const { res } = await rpc("tools/list");
+    expect(res.status).toBe(401);
   });
   it("includes the authenticated site predicate in content lookup", async () => {
     await rpc("tools/call", { name: "content_get", arguments: { id: "foreign-content" } });

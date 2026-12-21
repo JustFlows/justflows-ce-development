@@ -14,7 +14,8 @@ declare global {
 }
 
 function bindSession(req: Request, res: Response, session: SessionPayload): boolean {
-  syncCsrfCookie(req, res, session);
+  /** A frontend client sends no cookies, so it gets none. */
+  if (!req.frontendClient) syncCsrfCookie(req, res, session);
   if (!sessionMatchesRequestSite(session.siteId)) {
     res.status(403).json({ error: "This session is not for this site" });
     return false;
@@ -94,7 +95,7 @@ export function requireCapability(
           res.status(403).json({ error: "Forbidden" });
           return;
         }
-        syncCsrfCookie(req, res, session);
+        if (!req.frontendClient) syncCsrfCookie(req, res, session);
         req.session = session;
         if (!(await enrolmentAllows(req, res, session))) return;
         next();
@@ -120,7 +121,7 @@ export function optionalSession(req: Request, res: Response, next: NextFunction)
   resolveSession(req, res)
     .then((session) => {
       if (session && sessionMatchesRequestSite(session.siteId)) {
-        syncCsrfCookie(req, res, session);
+        if (!req.frontendClient) syncCsrfCookie(req, res, session);
         req.session = session;
       }
       next();

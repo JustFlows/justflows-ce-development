@@ -32,6 +32,7 @@ export const RESERVED_PERMALINK_SEGMENTS = new Set([
   "robots.txt",
   "sitemap.xml",
   "sitemap.xsl",
+  "sitemap.js",
   "security.txt",
   ".well-known",
   "justflows-comments",

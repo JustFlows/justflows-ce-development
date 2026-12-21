@@ -31,7 +31,15 @@ import {
   resolveResetToken,
 } from "../../lib/auth/password-reset.js";
 import { clearUserResets, hashResetToken } from "../../lib/auth/password-reset-db.js";
-import { emitAuthEvent, finishSignIn } from "../../lib/auth/sign-in.js";
+import { emitAuthEvent, finishFrontendSignIn, finishSignIn } from "../../lib/auth/sign-in.js";
+import { frontendAccountLink } from "../../lib/auth/frontend-shoppers.js";
+
+/** Whether `role` lands an account in the admin app: the staff side. */
+async function isStaffRole(role: string, siteId: string): Promise<boolean> {
+  const { getEffectiveAccess } = await import("../../lib/auth/access-policy.js");
+  const access = await getEffectiveAccess("", siteId, role);
+  return access.capabilities.some((capability) => capability !== "content:read");
+}
 import { PasskeyAnswerSchema, requestOptions, usablePasskeys, verifyPasskeyForAccount } from "../../lib/auth/webauthn/ceremonies.js";
 import passkeyRoutes from "./passkeys.js";
 import oidcRoutes, { identityRoutes } from "./oidc.js";
@@ -105,6 +113,16 @@ router.get("/status", async (req, res) => {
   res.json({ signedIn: true, email: session.email, accountUrl: await accountHomeUrl(siteId) });
 });
 
+/**
+ * The auth routes a headless frontend's server calls with a frontend client
+ * key, as OpenAPI, so it can type its client. Public: it describes routes, not
+ * data.
+ */
+router.get("/openapi.json", async (_req, res) => {
+  const { AUTH_API_OPENAPI } = await import("../../lib/http/openapi-auth.js");
+  res.json(AUTH_API_OPENAPI);
+});
+
 router.get("/me", requireSession, async (req, res) => {
   const session = req.session!;
   const { getEffectiveAccess } = await import("../../lib/auth/access-policy.js");
@@ -130,7 +148,13 @@ router.get("/me", requireSession, async (req, res) => {
   const named = await (await getDb())
     .query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = ? LIMIT 1", [session.userId])
     .catch(() => []);
+  /** What a restricted workspace's staff are told, and where to go (workspace_restrictions); null for operators. */
+  const workspaceRestriction = operator || session.role === "subscriber" ? null : await (async () => {
+    const { restrictionForCurrentWorkspace } = await import("../../lib/tenancy/restrictions.js");
+    return restrictionForCurrentWorkspace().catch(() => null);
+  })();
   res.json({
+    workspaceRestriction,
     displayName: named[0]?.display_name?.trim() || undefined,
     passkeyEnrollmentRequired: passkeyEnrollmentRequired || enrolment === "passkey",
     mfaEnrollmentRequired: enrolment === "mfa",
@@ -169,6 +193,13 @@ async function passkeyEnrolmentPath(staff: boolean, adminPath: string, siteId: s
 }
 
 router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
+  /**
+   * A frontend client (lib/auth/frontend-shoppers.ts) signs a shopper in from
+   * its own server: the same checks, a shopper token instead of a cookie,
+   * never a staff account, and no passkey ceremony, which is bound to this
+   * site's own pages.
+   */
+  const frontend = req.frontendClient;
   const ip = clientIp(req);
   if (!consumeRateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000)) {
     // The window grows with each exhausted one, so the caller cannot work it
@@ -242,7 +273,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
     // response nor its timing confirms the password or that the account is staff.
     const adminPath = (await getAdminPathConfig()).path;
     const redirectTo = await postAuthRedirect(user.role, user.id, user.site_id);
-    if (redirectTo === adminPath && !knowsAdminPath(body.data.adminPath, adminPath)) {
+    if (redirectTo === adminPath && (frontend || !knowsAdminPath(body.data.adminPath, adminPath))) {
       void auditLog({
         siteId: user.site_id,
         action: "auth.login_failed",
@@ -251,7 +282,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
         actorEmail: user.email,
         target: normalizedEmail,
         ...auditContext(req),
-        detail: "staff sign-in outside the admin path",
+        detail: frontend ? "staff sign-in through a frontend client" : "staff sign-in outside the admin path",
       });
       await new Promise((r) => setTimeout(r, 300 + Math.random() * 200));
       // Never a hint, even on the default path: anything other than the
@@ -296,7 +327,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
       const supplied = body.data.totp?.trim() ?? "";
       const answer = body.data.passkey;
       const challengeFactors = async (error: string) => {
-        const passkeyOptions = passkeyAccepted
+        const passkeyOptions = passkeyAccepted && !frontend
           ? await requestOptions(req, factors.policy, {
               siteId: user.site_id,
               userId: user.id,
@@ -321,7 +352,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
 
       let codeOk = false;
       let detail = "wrong second factor";
-      if (answer && passkeyAccepted) {
+      if (answer && passkeyAccepted && !frontend) {
         const check = await verifyPasskeyForAccount(req, {
           requestSiteId: user.site_id,
           homeSiteId: user.home_site_id,
@@ -371,6 +402,21 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
       }
     }
 
+    if (frontend) {
+      const issued = await finishFrontendSignIn(req, user);
+      if (!issued) {
+        res.status(503).json({ error: "Sign-in could not be completed. Try again." });
+        return;
+      }
+      res.json({
+        ok: true,
+        role: user.role,
+        ...issued,
+        ...(factors.mode === "require" && !passkeyAccepted ? { passkeyEnrollmentRequired: true } : {}),
+      });
+      return;
+    }
+
     if (!(await finishSignIn(req, res, user, "password"))) {
       res.status(503).json({ error: "Sign-in could not be completed. Try again." });
       return;
@@ -394,7 +440,8 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
 
 router.post("/logout", logoutRequestLimit, async (req, res) => {
   // Revoke this device only. Account-wide revocation remains available after
-  // password changes and through the explicit sessions control.
+  // password changes and through the explicit sessions control. For a frontend
+  // client this is the shopper token's device session.
   const session = getSession(req);
   if (session) {
     let revoked = false;
@@ -413,6 +460,10 @@ router.post("/logout", logoutRequestLimit, async (req, res) => {
      * really ended, so a replayed or already revoked cookie announces nothing.
      */
     if (revoked) void emitAuthEvent("auth.logout", { userId: session.userId, email: session.email, siteId: session.siteId });
+  }
+  if (req.frontendClient) {
+    res.json({ ok: true });
+    return;
   }
   clearSessionCookie(res);
   res.json({ ok: true });
@@ -493,7 +544,13 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
     }
 
     const general = await getGeneralSettings(siteId);
-    if (!general.usersCanRegister) {
+    /**
+     * A frontend client registers shoppers only: when new accounts would get a
+     * staff role, its registration is closed, as a shopper token could never
+     * act for that account anyway.
+     */
+    const frontend = req.frontendClient;
+    if (!general.usersCanRegister || (frontend && (await isStaffRole(general.defaultRole, siteId)))) {
       res.status(403).json({ error: "Registration is closed" });
       return;
     }
@@ -571,27 +628,37 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
       // hooks are optional during early boot
     }
 
-    const sid = await createDeviceSession({
-      userId: id,
-      siteId,
-      userAgent: req.get("user-agent"),
-      ip: clientIp(req),
-    });
-    if (!sid) {
-      res.status(503).json({ error: "Registration could not be completed. Try again." });
-      return;
+    /** A frontend client gets a shopper token for the new account; a browser gets the cookie. */
+    let issued: { shopperToken: string; expiresAt: string } | null = null;
+    if (frontend) {
+      issued = await finishFrontendSignIn(req, { id, site_id: siteId, email, role: general.defaultRole, token_version: 0 }, "registration");
+      if (!issued) {
+        res.status(503).json({ error: "Registration could not be completed. Try again." });
+        return;
+      }
+    } else {
+      const sid = await createDeviceSession({
+        userId: id,
+        siteId,
+        userAgent: req.get("user-agent"),
+        ip: clientIp(req),
+      });
+      if (!sid) {
+        res.status(503).json({ error: "Registration could not be completed. Try again." });
+        return;
+      }
+      setSessionCookie(res, {
+        sid,
+        userId: id,
+        siteId,
+        role: general.defaultRole,
+        email,
+        tv: 0,
+      });
     }
-    setSessionCookie(res, {
-      sid,
-      userId: id,
-      siteId,
-      role: general.defaultRole,
-      email,
-      tv: 0,
-    });
 
     const origin = (process.env.APP_URL ?? "").replace(/\/$/, "");
-    const loginUrl = origin ? `${origin}/login` : "/login";
+    const loginUrl = frontendAccountLink("sign-in") ?? (origin ? `${origin}/login` : "/login");
     void import("../../lib/email/mail.js")
       .then(async (mail) => {
         await mail.notifyAdmin(
@@ -606,6 +673,11 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
         });
       })
       .catch((err) => console.error("Registration mail failed:", err));
+
+    if (issued) {
+      res.status(201).json({ ok: true, role: general.defaultRole, ...issued });
+      return;
+    }
 
     // Public self-registration never learns a moved admin path, even when the
     // default role is a staff role; that user signs in on the hidden page later.
@@ -791,7 +863,8 @@ router.post("/password/forgot", passwordForgotRequestLimit, closedToMembers, asy
     return;
   }
 
-  void requestSurface(body.data.adminPath)
+  /** A frontend client only ever serves members: never the admin's surface. */
+  void requestSurface(req.frontendClient ? undefined : body.data.adminPath)
     .then((surface) => processForgotPassword(email, {
       ip,
       userAgent: (req.get("user-agent") ?? "").slice(0, 255) || null,
@@ -820,7 +893,7 @@ router.post("/password/reset/verify", passwordResetRequestLimit, closedToMembers
     return;
   }
   try {
-    const reset = await resolveResetForSurface(body.data.token, body.data.adminPath);
+    const reset = await resolveResetForSurface(body.data.token, req.frontendClient ? undefined : body.data.adminPath);
     res.json({ valid: reset !== null });
   } catch (err) {
     console.error("Reset verify error", err);
@@ -864,7 +937,7 @@ router.post("/password/reset", passwordResetRequestLimit, closedToMembers, async
 
   try {
     const { ResetNotClaimedError } = await import("../../lib/auth/password-reset-db.js");
-    const reset = await resolveResetForSurface(body.data.token, body.data.adminPath);
+    const reset = await resolveResetForSurface(body.data.token, req.frontendClient ? undefined : body.data.adminPath);
     if (!reset) {
       await new Promise((r) => setTimeout(r, 200 + Math.random() * 150));
       res

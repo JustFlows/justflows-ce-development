@@ -113,6 +113,7 @@ import type { HtmlAlternate, PublicPageContext } from "@justflows/sdk";
 import { buildSitemapXml } from "../../lib/rendering/sitemap.js";
 import { SITEMAP_FILE_ROUTE } from "../../lib/rendering/sitemap-route.js";
 import { SITEMAP_XSL, SITEMAP_XSL_PATH, SITEMAP_XSL_TYPE } from "../../lib/rendering/sitemap-xsl.js";
+import { SITEMAP_SCRIPT, SITEMAP_SCRIPT_PATH, SITEMAP_SCRIPT_TYPE } from "../../lib/rendering/sitemap-view.js";
 import { siteOrigin } from "../../lib/rendering/site-origin.js";
 import {
   CSS_PROVIDER_PREFIX,
@@ -1022,6 +1023,57 @@ export async function renderPluginThemedPage(req: Request, res: Response, slug: 
     ),
   );
   return true;
+}
+
+/** A page a plugin route builds itself: already validated by `plugin-http.ts`. */
+export interface PluginBlocksPage {
+  title: string;
+  description: string;
+  blocks: BlockNode[];
+  status: 200 | 404 | 410;
+  /** Theme template hint: `page-<template>.json` is tried before `page.json`. */
+  template: string | null;
+  noindex: boolean;
+  canonicalPath: string | null;
+}
+
+/**
+ * Render blocks a plugin route returned (`PluginHttpResponse.page`) as a page of the active
+ * theme, at the URL the visitor asked for: header, template, widgets, footer, SEO head. There is
+ * no content row, so the page is not in the page cache: its contents can depend on the query
+ * string and on live data the plugin reads on every request.
+ */
+export async function renderPluginBlocksPage(req: Request, res: Response, pluginId: string, page: PluginBlocksPage): Promise<void> {
+  if (!(await ensureSiteIsPublic(req, res))) return;
+  res.locals.jfContentCacheBypass = true;
+  res.setHeader("Cache-Control", "no-cache");
+  if (page.noindex || page.status !== 200) res.setHeader("X-Robots-Tag", "noindex");
+  await sendPublicHtml(
+    req,
+    res,
+    `plugin-blocks:${pluginId}:${req.originalUrl}`,
+    false,
+    async () => {
+      const ctx = await buildPageContext(req, res, req.path);
+      const withHeader = await applyPageHeader(req, res, ctx, undefined, false);
+      const bodyHtml = withSiteWidgets(applyFootnotes(await renderBlocksHtml(page.blocks)), withHeader);
+      const viewData: Record<string, unknown> = {
+        title: page.title,
+        seoDescription: page.description,
+        mainClass: "site-main site-main--page",
+        ...(page.canonicalPath ? { canonicalPath: page.canonicalPath } : {}),
+        ...(page.noindex || page.status !== 200 ? { discourageSearchEngines: true } : {}),
+      };
+      const themed = await renderThemeTemplateHtml(
+        { kind: "singular", contentType: "page", slug: page.template ?? "" },
+        withHeader,
+        templateBlockContext({ content: null, formattedDate: null, contentBodyHtml: bodyHtml }, withHeader),
+        viewData,
+      );
+      return themed ?? (await renderPage("template", { ...withHeader, ...viewData, bodyHtml }));
+    },
+    page.status,
+  );
 }
 
 /** Render the site's normal themed 404 for routes intercepted before this router. */
@@ -2128,6 +2180,11 @@ router.get("/sitemap.xml", async (_req, res, next) => {
 /** The stylesheet sitemaps name, so a browser shows them as a table. */
 router.get(SITEMAP_XSL_PATH, (_req, res) => {
   res.type(SITEMAP_XSL_TYPE).set("Cache-Control", "public, max-age=3600").send(SITEMAP_XSL);
+});
+
+/** The script sitemaps load, so a browser without XSLT shows them as a table too. */
+router.get(SITEMAP_SCRIPT_PATH, (_req, res) => {
+  res.type(SITEMAP_SCRIPT_TYPE).set("Cache-Control", "public, max-age=3600").send(SITEMAP_SCRIPT);
 });
 
 /** Files of a sitemap index: numbered above 50,000 URLs, or one per language or type when split. */

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 /* eslint-disable @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-condition -- it validates what plugins pass at runtime; the types describe the contract, not what a plain-JavaScript plugin may send */
 
-import type { PluginAuditApi, PluginHold, PluginHoldsApi, PluginPermission } from "@justflows/sdk";
+import type { PluginAuditApi, PluginHold, PluginHoldsApi, PluginPermission, PluginWorkspaceRestriction } from "@justflows/sdk";
+import { clearRestriction, listRestrictions, setRestriction } from "../tenancy/restrictions.js";
 import {
   clearHold,
   listHolds,
@@ -55,6 +56,23 @@ export function createPluginHoldsApi(pluginId: string, permissions: ReadonlySet<
     async usedInWorkspace(tenantId, targetPluginId) {
       await requireTenancy(pluginId, permissions, "Checking plugin use");
       return pluginUsedInWorkspace(String(tenantId), String(targetPluginId));
+    },
+    /** A plugin sets, lifts and lists only its own restrictions. */
+    async restrict(input) {
+      await requireTenancy(pluginId, permissions, "Restricting a workspace");
+      const saved = await setRestriction({ tenantId: String(input?.tenantId ?? ""), pluginId, adminPath: String(input?.adminPath ?? ""), reason: input?.reason ?? null }, `plugin:${pluginId}`);
+      auditHold(pluginId, `workspace restricted for ${saved.tenantId} (screen ${saved.adminPath})`, saved.tenantId);
+      return { ...saved } satisfies PluginWorkspaceRestriction;
+    },
+    async unrestrict(tenantId) {
+      await requireTenancy(pluginId, permissions, "Lifting a workspace restriction");
+      const removed = await clearRestriction(String(tenantId), pluginId);
+      if (removed) auditHold(pluginId, `workspace restriction lifted for ${String(tenantId)}`, String(tenantId));
+      return removed;
+    },
+    async restrictions() {
+      await requireTenancy(pluginId, permissions, "Listing workspace restrictions");
+      return (await listRestrictions({ pluginId })).map((restriction) => ({ ...restriction }));
     },
   };
 }

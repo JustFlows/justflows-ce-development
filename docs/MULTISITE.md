@@ -216,6 +216,16 @@ Work without a request (plugin jobs, network-admin user management, inbound mail
 
 A plugin with `platform:tenancy` can list the active sites of that same workspace from any of them with `ctx.tenancy.siblingSites()`. It cannot see another workspace. `ctx.plugins.call` accepts `siteId` for one of those sites, and the called plugin still checks the session. A support plugin can use this to show orders that another plugin keeps on another site in the workspace. The order stays on the site that took it. Signing in on one hostname does not sign the person in on another.
 
+From the installation's main site, `ctx.plugins.call` with `siteId` also reaches a site in **another** workspace (SDK 1.12.0, #164). This is for platform plugins that bring several workspaces together, such as a marketplace reading its merchants' Shops. The host allows it only when all of these hold:
+
+- the calling plugin holds `platform:tenancy` and the call starts on the main site (a request there, a network route, or a job running for the main site);
+- no AI agent, API key or connected app is behind the work: those calls are refused, as other tenancy calls are;
+- the target site and its workspace are active.
+
+The called plugin still checks the session it receives. Every such call writes `plugin.cross_workspace_call` to the main site's audit log, naming the calling plugin, the called plugin, the method and the route, with the target site as the target.
+
+The other way round, a plugin on any site can run one of its **own** routes on the main site with `ctx.plugins.call(ownId, { method, path, mainSite: true })` (SDK 1.12.0). The route gets `req.site`, the calling site and its workspace as the host knows them, so the main site acts for that workspace only. It needs `platform:tenancy`, does not combine with `siteId`, and is refused for AI agents, API keys and connected apps. Shop uses it for own-shop payments through the platform's Mollie Connect app.
+
 ### Network-wide plugin behaviour
 
 A plugin with the `platform:network` permission can let the main site apply something to every site, for example a tracking tag. Its hooks registered with `{ network: true }` run on every site while the plugin is active on the main site, also on sites that never activated it. All its other hooks, routes, and jobs stay on the sites that activated it. Files those network hooks load from `/ext/<plugin id>/` are served on every site.
@@ -240,6 +250,17 @@ A **hold** keeps one plugin off in a workspace, on every site in it, until it is
 A hold row names one workspace, or `*` for every workspace. A row for one workspace, either a hold or a **release**, wins over the `*` row. A hold can have a start time and is not in effect before it, which gives a grace period. Holds never apply to the main site's workspace, and do nothing while multisite is off, so self-hosted installs are unchanged.
 
 Only a platform operator, or a plugin with `platform:tenancy` on the main site, can change holds. Plugins use `ctx.holds` (`list`, `set`, `clear`, `workspacesUsing`, `usedInWorkspace`), which is refused for AI agents and API keys. A hold stays in place when the plugin that wrote it stops or fails. **Platform → Workspaces → (workspace) → Plugin holds** shows which plugins are held there and who set the hold. Operators can also use `GET`, `PUT`, and `DELETE /api/platform/tenants/:id/plugin-holds[/:pluginId]` as a break-glass; normally the plugin that owns the policy writes holds. Every change is audited (`plugin.hold_changed`, and `plugin.hold_set` or `plugin.hold_cleared` in the platform audit). Holds are read on each check, so a change applies on the next request. ([#372](https://github.com/JustFlows/justflows-ce/issues/372))
+
+### Workspace restrictions
+
+A **restriction** lets a workspace prepare but not go live until a step is done on one plugin screen, such as the KYC plugin's verification form. Only a plugin with `platform:tenancy` on the main site sets one, through `ctx.holds.restrict({ tenantId, adminPath, reason })` (SDK 1.12.0): `adminPath` is one of its own screens under `/admin/plugins/<plugin id>/`, such as `verify`, and `reason` is plain text for operators and the audit log. `unrestrict(tenantId)` lifts the plugin's own restriction and `restrictions()` lists them. One restriction per workspace; one another plugin set is refused (409). Every change is in the audit log (`plugin.hold_changed`). While a workspace is restricted:
+
+- its staff keep the whole admin and every plugin to build and fill their sites. The admin shows a notice ("Not live yet") that links to the plugin's screen; `/api/auth/me` returns it as `workspaceRestriction`;
+- publishing content, and setting a publish date, are refused with `403` and `code: "workspace_restricted"`. Drafts save as usual, clearing a schedule still works, and an entry that comes due while restricted stays scheduled and publishes once the restriction lifts;
+- visitors of its sites see the coming-soon page, even when **Settings → General** makes the site public. Signed-in administrators and editors still see the site;
+- `ctx.tenancy.current()` has `restricted: true`, so plugins can stop business there. Shop refuses checkout, new payments, payment links and orders other plugins open (`403 workspace_restricted`).
+
+The main site's workspace, platform operators and members are never restricted, and nothing is restricted with multisite off. Public pages read restrictions through a 10-second cache, so a change made in another server process applies within seconds. A purged workspace's restriction is removed with it.
 
 Creating, listing, suspending, reactivating, and deleting workspaces requires the `platform:tenancy` manifest permission. The same operations are on the management API at `/api/manage/v1/tenants` for an API key whose user is a platform operator.
 

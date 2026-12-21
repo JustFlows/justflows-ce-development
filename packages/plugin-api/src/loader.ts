@@ -49,6 +49,22 @@ import { PluginPatternRegistry } from "./pattern-registry.js";
 import { PluginVisibilityRuleRegistry } from "./visibility-rule-registry.js";
 import { PluginPlaceholderRegistry, placeholderImgHtml } from "./placeholder-registry.js";
 
+/** The site a plugin's call to its own main-site route came from (`req.site`). */
+export interface PluginCallingSite {
+  siteId: string;
+  tenantId: string;
+  rootSite: boolean;
+}
+
+/** A plugin call into another site, as the host's `runForSite` receives it. */
+export interface PluginSiteCall {
+  callerId: string;
+  targetId: string;
+  method: string;
+  /** The route path relative to the called plugin. */
+  path: string;
+}
+
 export interface LoadedPlugin {
   manifest: PluginManifest;
   module: PluginModule;
@@ -344,7 +360,10 @@ export class PluginLoader {
   private readonly eventPublisher: ((event: string, payload: unknown, siteId: string) => Promise<void>) | undefined;
   private readonly currentSiteId: (() => string | undefined) | undefined;
   private readonly runForSite:
-    | ((siteId: string, fn: () => Promise<PluginHttpResponse>) => Promise<PluginHttpResponse>)
+    | ((siteId: string, fn: () => Promise<PluginHttpResponse>, call?: PluginSiteCall) => Promise<PluginHttpResponse>)
+    | undefined;
+  private readonly runOnMainSite:
+    | ((fn: (site: PluginCallingSite) => Promise<PluginHttpResponse>, call: PluginSiteCall) => Promise<PluginHttpResponse>)
     | undefined;
   private readonly captchaFactory: (pluginId: string) => PluginCaptchaApi;
   private readonly aiFactory: () => PluginAiApi;
@@ -407,11 +426,19 @@ export class PluginLoader {
       /** Persist outbound events before actions (whose listener failures are isolated). */
       eventPublisher?: (event: string, payload: unknown, siteId: string) => Promise<void>;
       /**
-       * Run a plugin call inside another site of the same workspace. The loader
-       * only invokes this after the caller declares `platform:tenancy` and the
-       * site id is well formed. The host refuses a site outside that workspace.
+       * Run a plugin call inside another site. The loader only invokes this
+       * after the caller declares `platform:tenancy` and the site id is well
+       * formed. The host allows a site of the same workspace, or, from the
+       * installation's main site, a site of another workspace; `call` names
+       * the caller, the target and the route, for the audit log.
        */
-      runForSite?: (siteId: string, fn: () => Promise<PluginHttpResponse>) => Promise<PluginHttpResponse>;
+      runForSite?: (siteId: string, fn: () => Promise<PluginHttpResponse>, call?: PluginSiteCall) => Promise<PluginHttpResponse>;
+      /**
+       * Runs a plugin's call to its own route as the installation's main site
+       * (`PluginCallRequest.mainSite`), handing `fn` the calling site. The host
+       * refuses it for AI agents and API keys. Without it such calls answer 501.
+       */
+      runOnMainSite?: (fn: (site: PluginCallingSite) => Promise<PluginHttpResponse>, call: PluginSiteCall) => Promise<PluginHttpResponse>;
       /** Builds `ctx.captcha` for one plugin, so its default action can follow the plugin id. */
       captchaFactory?: (pluginId: string) => PluginCaptchaApi;
       aiFactory?: () => PluginAiApi;
@@ -426,6 +453,7 @@ export class PluginLoader {
     this.activateTimeoutMs = options?.activateTimeoutMs ?? DEFAULT_ACTIVATE_TIMEOUT_MS;
     this.currentSiteId = options?.currentSiteId;
     this.runForSite = options?.runForSite;
+    this.runOnMainSite = options?.runOnMainSite;
     this.captchaFactory = options?.captchaFactory ?? (() => NULL_CAPTCHA);
     this.aiFactory = options?.aiFactory ?? (() => NULL_AI);
     this.eventPublisher = options?.eventPublisher;
@@ -1101,7 +1129,9 @@ export class PluginLoader {
   }
 
   private async callPlugin(callerId: string, targetId: string, request: PluginCallRequest) {
-    if (!PLUGIN_ID_RE.test(targetId) || targetId === callerId) {
+    /** A plugin calls itself only to reach its own route on the main site. */
+    const mainSite = request.mainSite === true;
+    if (!PLUGIN_ID_RE.test(targetId) || (targetId === callerId) !== mainSite) {
       return { status: 404, body: { error: { code: "not_found", message: "That plugin is not available." } } };
     }
     const entry = this.plugins.get(targetId);
@@ -1134,6 +1164,21 @@ export class PluginLoader {
       session: request.session ?? null,
     };
     const invoke = () => Promise.resolve(pluginCallDepth.run(depth + 1, () => matched.route.handler(httpRequest)));
+    if (mainSite) {
+      if (request.siteId) {
+        return { status: 400, body: { error: { code: "rejected", message: "Name a site or the main site, not both." } } };
+      }
+      if (!this.plugins.get(callerId)?.manifest.permissions.includes("platform:tenancy")) {
+        return { status: 403, body: { error: { code: "forbidden", message: "This plugin cannot open the main site." } } };
+      }
+      if (!this.runOnMainSite) {
+        return { status: 501, body: { error: { code: "unavailable", message: "This host cannot open the main site." } } };
+      }
+      return this.runOnMainSite(
+        (site) => Promise.resolve(pluginCallDepth.run(depth + 1, () => matched.route.handler({ ...httpRequest, site }))),
+        { callerId, targetId, method: request.method, path: leaf },
+      );
+    }
     const siteId = request.siteId?.trim() ?? "";
     if (!siteId) return invoke();
     if (!/^[0-9a-f-]{8,80}$/i.test(siteId)) {
@@ -1146,7 +1191,7 @@ export class PluginLoader {
     if (!this.runForSite) {
       return { status: 501, body: { error: { code: "unavailable", message: "This host cannot open another site." } } };
     }
-    return this.runForSite(siteId, invoke);
+    return this.runForSite(siteId, invoke, { callerId, targetId, method: request.method, path: leaf });
   }
 
   private scopedFiles(pluginId: string, siteId: string, permissions: Set<PluginPermission>): PluginFilesApi {

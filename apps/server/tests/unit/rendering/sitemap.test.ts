@@ -284,7 +284,8 @@ describe("sitemap layout", () => {
       `<?xml-stylesheet type="text/xsl" href="${SITEMAP_XSL_PATH}"?>`,
     ]);
     expect(xml).toContain("  <url>\n    <loc>https://example.test/about</loc>\n");
-    expect(xml).toMatch(/\n  <\/url>\n<\/urlset>\n$/);
+    /** The script view comes last, so the browser has every URL when it runs. */
+    expect(xml).toMatch(/\n  <\/url>\n  <script xmlns="http:\/\/www\.w3\.org\/1999\/xhtml" src="\/sitemap\.js"><\/script>\n<\/urlset>\n$/);
   });
 
   it("ships a stylesheet for the index and for a urlset, with languages and dates", () => {

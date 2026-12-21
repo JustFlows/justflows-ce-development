@@ -97,10 +97,20 @@ export function createPluginNetworkApi(pluginId: string): PluginNetworkApi {
         name: String(row.name ?? ""),
         hostname: String(row.hostname),
         mainSite: String(row.id) === rootId,
-        url: siteOrigin(String(row.hostname), getTenantContext()?.devPort),
+        url: siteOrigin(String(row.hostname), getTenantContext()?.devPort ?? serverPort()),
       };
     },
   };
+}
+
+/**
+ * The port this server listens on, for loopback site links built outside a
+ * request (a job), where no `Host` header gives the dev port. Only used for
+ * loopback names, so a public site never gets it.
+ */
+export function serverPort(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const port = env.PORT?.trim();
+  return port && /^\d{1,5}$/.test(port) ? port : undefined;
 }
 
 /** Public origin for a site hostname. A loopback name keeps the dev port and plain HTTP. */

@@ -139,16 +139,22 @@ describe("plugin schema compiler", () => {
     expect(tables).toEqual(["store_carts"]);
   });
 
-  it("parameterizes the MariaDB SHOW TABLES fallback pattern", async () => {
+  it("falls back to a plain SHOW TABLES on MariaDB and keeps only the plugin's tables", async () => {
     const query = vi
       .fn()
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ table_name: "hello_world_entries" }]);
+      .mockResolvedValueOnce([{ table_name: "hello_world_entries" }, { table_name: "helloXworld_other" }, { table_name: "users" }]);
 
     const tables = await listPluginOwnedTables({ query }, "justflows.hello-world", "mariadb");
 
     expect(tables).toEqual(["hello_world_entries"]);
-    expect(query).toHaveBeenNthCalledWith(2, "SHOW TABLES LIKE ?", ["hello\\_world\\_%"]);
+    /** MariaDB refuses `SHOW TABLES LIKE ?` as a prepared statement, so the fallback takes no parameter. */
+    expect(query).toHaveBeenNthCalledWith(2, "SHOW TABLES");
+  });
+
+  it("finds no tables, without an error, for a plugin that has none", async () => {
+    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ table_name: "users" }]);
+    expect(await listPluginOwnedTables({ query }, "justflows.consent", "mariadb", true)).toEqual([]);
   });
 
   it("rejects identifiers that could escape the plugin prefix", () => {

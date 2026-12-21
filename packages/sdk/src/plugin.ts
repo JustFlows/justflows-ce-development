@@ -1197,11 +1197,22 @@ export interface PluginCallRequest {
   session?: PluginHttpSession | null;
   /**
    * Run the route as this site. The caller needs `platform:tenancy`. The host
-   * allows only another active site in the same workspace, and the plugin
-   * that is called still checks the session. Absent means the
-   * current site. Older hosts ignore this field.
+   * allows another active site in the same workspace and, from the
+   * installation's main site (SDK 1.12.0), an active site in any workspace:
+   * never for an AI agent or API key, and audit-logged. The plugin that is
+   * called still checks the session. Absent means the current site. Older
+   * hosts ignore this field.
    */
   siteId?: string;
+  /**
+   * Run one of the calling plugin's own routes as the installation's main
+   * site, from any site: pass the caller's own id as the plugin id. The
+   * route's handler gets `req.site`, the calling site and its workspace as
+   * the host knows them, so the main site can act for that workspace only.
+   * Needs `platform:tenancy`; not with `siteId`; never for an AI agent or
+   * API key. SDK 1.12.0; older hosts refuse a plugin calling itself.
+   */
+  mainSite?: true;
 }
 
 export interface PluginBridgeApi {
@@ -1262,13 +1273,17 @@ export interface PluginHttpRequest {
   trustedOrigin?: boolean;
   /**
    * The site the request arrived on, and its workspace. Set on `{ network: true }`
-   * routes, whose handler runs with the main site's storage. Absent otherwise
-   * and on older hosts.
+   * routes, whose handler runs with the main site's storage, and on a plugin's
+   * call to its own route on the main site (`PluginCallRequest.mainSite`,
+   * SDK 1.12.0), where it names the calling site. Absent otherwise and on
+   * older hosts.
    */
   site?: { siteId: string; tenantId: string; rootSite: boolean };
   /**
    * The visitor's language: the locale of the site page that made the request
-   * (`/nl-NL/shop` → `nl-NL`), otherwise the site default. Pass it to
+   * (`/nl-NL/shop` → `nl-NL`); on a call from the plugin's admin screen, the
+   * admin user's language (an active site locale of that language, else the
+   * language code such as `de`); otherwise the site default. Pass it to
    * `ctx.content.listPublished({ locale, fallback: true })` to answer in the
    * visitor's language. Absent on older hosts.
    */
@@ -1330,6 +1345,56 @@ export interface PluginHttpResponse {
    * published public page, and does not cache the response.
    */
   renderPage?: string;
+  /**
+   * Render blocks this route built, in the active theme, at the URL the visitor
+   * asked for: a product or profile page made from plugin data, with no content
+   * row behind it. The host sanitizes the blocks as it does stored content, wraps
+   * them in the site header, footer and widgets, and does not cache the response.
+   * Ignored when `redirect` or `renderPage` is set. Since SDK 1.12.0.
+   */
+  page?: PluginHttpPage;
+  /**
+   * Send the browser to another website, such as a shop an offer links to: an
+   * absolute `https:` URL (`http:` only for `localhost` and loopback addresses),
+   * without a user name or password, at most 2,048 characters. The host answers
+   * 302 (or `status` when it is 301, 302, 303, 307 or 308) with `no-store`, and
+   * ignores anything else. Build the URL from the plugin's own records, never
+   * from the request: a URL taken from the query would make the route an open
+   * redirect. Ignored when `redirect`, `renderPage` or `page` is set. Since SDK 1.12.0.
+   */
+  externalRedirect?: string;
+}
+
+/** One block of a {@link PluginHttpPage}, in the shape stored content uses. */
+export interface PluginPageBlock {
+  id: string;
+  type: string;
+  version: number;
+  props: Record<string, unknown>;
+  children?: PluginPageBlock[];
+}
+
+/** A page a plugin route asks the host to render through the active theme. */
+export interface PluginHttpPage {
+  /** Document title, up to 200 characters. Required. */
+  title: string;
+  /** Meta description, up to 500 characters. */
+  description?: string;
+  /** The page body. The host keeps the first 500 top-level blocks. */
+  blocks: PluginPageBlock[];
+  /** 200 (default), 404 or 410. A 404 or 410 page is also marked noindex. */
+  status?: 200 | 404 | 410;
+  /**
+   * Theme template hint: the host renders through the theme's `page-<template>`
+   * template when it has one, else its `page` template. One lower-case slug
+   * (`marketplace-product`); prefix it with your plugin's name so it cannot
+   * clash with a real page slug.
+   */
+  template?: string;
+  /** Ask search engines not to index this page. */
+  noindex?: boolean;
+  /** Same-site path for the canonical link, such as `/p/phone/123`. */
+  canonicalPath?: string;
 }
 
 export type PluginHttpHandler = (
@@ -2205,6 +2270,28 @@ export interface PluginHoldInput {
   actionPath?: string | null;
 }
 
+/** One workspace restriction, as `ctx.holds.restrictions()` returns it (SDK 1.12.0). */
+export interface PluginWorkspaceRestriction {
+  tenantId: string;
+  /** Always the plugin that set it. */
+  pluginId: string;
+  /** The plugin's own admin screen the admin links to, under `/admin/plugins/<pluginId>/`, such as `verify`. */
+  adminPath: string;
+  /** Plain text for operators and the audit log; the admin shows staff its own translated notice. */
+  reason: string | null;
+  setBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PluginWorkspaceRestrictionInput {
+  tenantId: string;
+  /** One of the plugin's own admin screens: lowercase segments such as `verify`. */
+  adminPath: string;
+  /** At most 500 characters of plain text. */
+  reason?: string | null;
+}
+
 /**
  * Workspace plugin holds. While a hold is in effect for a workspace, the host
  * treats that plugin as off on every site in it, next to `<plugin id>.enabled`:
@@ -2232,6 +2319,22 @@ export interface PluginHoldsApi {
    * SDK 1.6.0; absent on older hosts.
    */
   usedInWorkspace?(tenantId: string, pluginId: string): Promise<boolean>;
+  /**
+   * Restrict a workspace until a step on one of this plugin's own screens is
+   * done, such as verifying who owns it. Its staff keep the whole admin to
+   * prepare their sites, with a notice linking to that screen, but nothing
+   * goes public: publishing and scheduling content are refused (403
+   * `workspace_restricted`), visitors of its sites see the coming-soon page,
+   * and `ctx.tenancy.current().restricted` is true there so plugins stop
+   * taking orders or listing it. Never the main site's workspace. One
+   * restriction per workspace: one another plugin set is refused (409).
+   * SDK 1.12.0; absent on older hosts.
+   */
+  restrict?(input: PluginWorkspaceRestrictionInput): Promise<PluginWorkspaceRestriction>;
+  /** Lift this plugin's restriction on a workspace. True when there was one. SDK 1.12.0; absent on older hosts. */
+  unrestrict?(tenantId: string): Promise<boolean>;
+  /** The restrictions this plugin set. SDK 1.12.0; absent on older hosts. */
+  restrictions?(): Promise<PluginWorkspaceRestriction[]>;
 }
 
 /** One entry for the host audit log. Never put document contents or secrets in it. */
@@ -2281,6 +2384,12 @@ export interface PluginWorkspaceContext {
   databaseMode: "current" | "separate";
   /** True on the site created with the installation. */
   rootSite: boolean;
+  /**
+   * True while a platform plugin restricts this workspace (see
+   * `PluginHoldsApi.restrict`): staff may prepare, but take no orders or
+   * payments and list nothing publicly. SDK 1.12.0; absent on older hosts.
+   */
+  restricted?: boolean;
 }
 
 export interface PluginWorkspaceAdminInput {
@@ -2403,7 +2512,7 @@ export interface PluginOutboundRequest {
   body?: string;
   /** Default 15 000, at most 30 000. */
   timeoutMs?: number;
-  /** Largest response body accepted. Default 1 MB, at most 10 MB. */
+  /** Largest response body accepted. Default 1 MB, at most 40 MB (10 MB on hosts before SDK 1.12.0). */
   maxBytes?: number;
 }
 
@@ -2770,6 +2879,15 @@ export interface PluginDiagnosticCheck {
   id: string;
   label: string;
   run(): PluginDiagnosticResult | Promise<PluginDiagnosticResult>;
+  /**
+   * Run the check on every site where the plugin is active, not only on the
+   * main site whose Diagnostics shows it (SDK 1.12.0). The host runs `run()`
+   * in each site's context and shows one combined result that names the
+   * sites with a warning or error. Use it for per-site state an operator must
+   * see, such as data migrations. Older hosts ignore it and run the check for
+   * the main site only.
+   */
+  allSites?: boolean;
 }
 export interface PluginDiagnosticsApi {
   /** Publish a sanitized, read-only health check. Requires `diagnostics:publish`. */ register(
