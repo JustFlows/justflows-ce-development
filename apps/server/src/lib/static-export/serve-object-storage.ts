@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+import { currentPublicThemeOff } from "../tenancy/public-theme.js";
 import { isAccountPath } from "../../middleware/account-cache.js";
 import { Readable } from "node:stream";
 import type { Request, Response, NextFunction } from "express";
@@ -45,7 +46,9 @@ export async function serveStaticExportFromObjectStorage(
       [admin, "/admin", ...CORE_DYNAMIC_PREFIXES.map((p) => `/${p}`)].some(
         (p) => pathname === p || pathname.startsWith(`${p}/`),
       ) ||
-      !(await isCurrentSiteStaticExportEnabled())
+      !(await isCurrentSiteStaticExportEnabled()) ||
+      /** A switched-off public website serves no exported pages either (#408). */
+      (await currentPublicThemeOff())
     ) {
       next();
       return;

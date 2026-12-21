@@ -330,6 +330,15 @@ in the registry ending in `$` is that screen only, so turning off
 `feature.themes` (`/admin/themes$`) hides the theme list and keeps the
 customizer at `/admin/themes/customize`, which `feature.customizer` covers.
 
+`feature.publicTheme` (Public website) switches off the site's themed pages
+for visitors, for a site shown by a headless frontend instead. Every page,
+archive, search, sitemap and preview link then answers the 404 page, uncached
+and `noindex`, and exported static pages are not served either. Routes plugins
+register stay open, so a plugin's own pages, such as a storefront, keep
+working. Administrators and editors still see the site, so the page builder
+preview works. `favicon.ico` and `robots.txt` stay. Switching it on or off
+purges the site's pages at the CDN.
+
 The admin server checks the same screens: a signed-in full page load of a
 switched-off screen, such as a bookmark, is redirected to the admin home
 instead of being rendered, as the app does after a click.

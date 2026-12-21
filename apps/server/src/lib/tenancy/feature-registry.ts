@@ -169,6 +169,8 @@ export const FEATURES: readonly FeatureDefinition[] = [
     api: [{ prefix: "/patterns", methods: WRITES }, { prefix: "/reusable-blocks", methods: WRITES }],
     manage: [{ prefix: "/patterns", methods: WRITES }, { prefix: "/reusable-blocks", methods: WRITES }],
   },
+  /** The themed public website; plugin routes stay open (see `public-theme.ts`). */
+  { key: "feature.publicTheme", label: "Public website", adminPaths: [] },
   { key: "feature.cookies", label: "Cookie banner", adminPaths: [], api: [{ prefix: "/cookies" }], manage: [{ prefix: "/cookies" }] },
 ];
 

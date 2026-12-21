@@ -160,6 +160,8 @@ async function effectiveLimit(meter: QuotaMeterDefinition, scopeId: string, stor
 }
 
 async function emitUpdated(scope: QuotaScope, scopeId: string, limits: Record<string, number | null>): Promise<void> {
+  /** A public website switched on or off reaches the CDN at once (#408). */
+  if (scope === "site") await (await import("./public-theme.js")).refreshPublicTheme(scopeId);
   try {
     const { getRuntimeHooks } = await import("../plugins/plugin-runtime.js");
     await getRuntimeHooks().dispatchAction(
