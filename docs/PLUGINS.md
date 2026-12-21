@@ -1202,6 +1202,31 @@ enough for a route that runs on every page, such as a menu item's
   when they try to use the held plugin.
 - The main site's workspace is never held.
 
+#### Feature holds (SDK 1.12.0)
+
+`ctx.holds.setFeature` holds a website feature off for every site of a
+workspace, sites created later included. Use it when a plugin's policy needs a
+feature gone whatever the workspace's plan allows, such as the public website
+of a workspace that sells through a marketplace instead:
+
+```ts
+await ctx.holds?.setFeature?.({ tenantId: workspaceId, feature: "feature.publicTheme", reason: "Sells through the marketplace." });
+await ctx.holds?.clearFeature?.(workspaceId, "feature.publicTheme");
+const mine = await ctx.holds?.featureHolds?.({ tenantId: workspaceId });
+```
+
+- `feature` is a `feature.*` switch listed by `ctx.quotas.meters()` (with its
+  label, so a plugin can offer the switches as a setting) or a content type's
+  switch, `feature.contentType.<slug>` (`feature.pages` and `feature.posts`
+  for Pages and Posts). Anything else is refused.
+- A held feature is off everywhere a switched-off one is: the menu, the admin
+  and management APIs, MCP and, for `feature.publicTheme`, the public website.
+- A hold never changes the limits a plan stored. Lifting it gives the plan's
+  value back. Each plugin's hold is its own: lifting yours leaves another
+  plugin's hold on the same feature in place.
+- The main site's workspace is never held, and holds need multisite. Operators
+  see them under Platform → Workspaces with the plugin that set each.
+
 `ctx.audit.log` writes a `plugin.event` row to the host audit log. It never
 throws into the plugin:
 

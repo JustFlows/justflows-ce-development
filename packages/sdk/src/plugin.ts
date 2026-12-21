@@ -2335,6 +2335,42 @@ export interface PluginHoldsApi {
   unrestrict?(tenantId: string): Promise<boolean>;
   /** The restrictions this plugin set. SDK 1.12.0; absent on older hosts. */
   restrictions?(): Promise<PluginWorkspaceRestriction[]>;
+  /**
+   * Hold a website feature off for every site of a workspace, sites created
+   * later included, such as `feature.publicTheme` while a workspace sells
+   * through a marketplace instead of its own site. `feature` is a `feature.*`
+   * switch of `ctx.quotas.meters()` or a content type's
+   * (`feature.contentType.<slug>`). The feature is off while any hold or its
+   * stored limit says so; a hold never changes the limits a plan stored, and
+   * other plugins' holds on the same feature stay. Never the main site's
+   * workspace. Shown to operators under Platform → Workspaces with the plugin
+   * that set it. Setting it again replaces this plugin's reason.
+   * SDK 1.12.0; absent on older hosts.
+   */
+  setFeature?(input: PluginFeatureHoldInput): Promise<PluginFeatureHold>;
+  /** Lift this plugin's hold on a feature in a workspace. True when there was one. SDK 1.12.0; absent on older hosts. */
+  clearFeature?(tenantId: string, feature: string): Promise<boolean>;
+  /** The feature holds this plugin set, optionally for one workspace. SDK 1.12.0; absent on older hosts. */
+  featureHolds?(filter?: { tenantId?: string }): Promise<PluginFeatureHold[]>;
+}
+
+/** A feature a plugin holds off in a workspace (`ctx.holds.setFeature`). */
+export interface PluginFeatureHold {
+  tenantId: string;
+  /** The switch, such as `feature.publicTheme`. */
+  feature: string;
+  /** The plugin that set the hold. */
+  pluginId: string;
+  /** Shown to operators. At most 500 characters. */
+  reason: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PluginFeatureHoldInput {
+  tenantId: string;
+  feature: string;
+  reason?: string | null;
 }
 
 /** One entry for the host audit log. Never put document contents or secrets in it. */

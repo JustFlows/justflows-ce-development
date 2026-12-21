@@ -5,6 +5,7 @@ import { useT } from "../../../i18n/I18nProvider";
 import { initialJson } from "../../../ssr-data";
 import { useDateTimeText } from "../../../lib/use-date-time-text";
 import PluginHoldsCard from "./PluginHoldsCard";
+import FeatureHoldsCard from "./FeatureHoldsCard";
 import PluginWorkspacePanels from "./PluginWorkspacePanels";
 import QuotaLimitsCard, { type QuotaMeter } from "./QuotaLimitsCard";
 
@@ -312,6 +313,7 @@ export default function PlatformWorkspacePage() {
           meters={record.quotas?.meters ?? []}
         />
         {id ? <PluginHoldsCard key={`plugin-holds:${id}`} workspaceId={id} /> : null}
+        {id ? <FeatureHoldsCard key={`feature-holds:${id}`} workspaceId={id} /> : null}
         {id ? <PluginWorkspacePanels key={`plugin-panels:${id}`} workspaceId={id} /> : null}
       </div>
     </>

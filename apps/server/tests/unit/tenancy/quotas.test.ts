@@ -26,6 +26,10 @@ vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({
   }),
 }));
 
+/** Features a test holds off for the site's workspace (#408). */
+const held = vi.hoisted(() => ({ keys: new Set<string>() }));
+vi.mock("../../../src/lib/tenancy/feature-holds.js", () => ({ heldFeaturesForSite: async () => held.keys }));
+
 vi.mock("../../../src/lib/tenancy/connections.js", () => ({
   separateDatabaseForSite: async () => null,
   borrowSeparateDatabase: async () => null,
@@ -303,6 +307,19 @@ describe("flagsTurnedOff (#408)", () => {
       expect([...(await flagsTurnedOff(SITE, ["feature.comments", "feature.design"]))].sort()).toEqual(["feature.comments", "feature.design"]);
     } finally {
       effective.filter = null;
+    }
+  });
+
+  it("turns a held feature off whatever is stored, and never a plugin's own flag (#408)", async () => {
+    held.keys = new Set(["feature.comments", "feature.contentType.product", "justflows.acme.enabled"]);
+    try {
+      control.query.mockReset();
+      control.query.mockImplementation(async (sql: string) => (sql.includes("quota_limits") ? [{ meter_key: "feature.comments", limit_value: 1 }] : []));
+      const { flagsTurnedOff, checkQuota } = await import("../../../src/lib/tenancy/quotas.js");
+      expect([...(await flagsTurnedOff(SITE, ["feature.comments", "feature.contentType.product", "feature.trash"]))].sort()).toEqual(["feature.comments", "feature.contentType.product"]);
+      expect(await checkQuota("feature.comments", SITE, { delta: 0 })).toMatchObject({ ok: false, limit: 0 });
+    } finally {
+      held.keys = new Set();
     }
   });
 

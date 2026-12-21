@@ -281,6 +281,8 @@ export type {
   PluginWorkspaceContext,
   PluginWorkspaceRestriction,
   PluginWorkspaceRestrictionInput,
+  PluginFeatureHold,
+  PluginFeatureHoldInput,
   PluginCreateWorkspaceInput,
   PluginAddSiteInput,
   PluginTenancyResult,

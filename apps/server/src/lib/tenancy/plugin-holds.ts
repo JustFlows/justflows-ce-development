@@ -160,7 +160,7 @@ async function rootWorkspaceId(db: DbClient): Promise<string | null> {
 }
 
 /** The workspace a site belongs to, and whether it is the root site's. */
-async function workspaceOfSite(siteId: string): Promise<{ tenantId: string; root: boolean } | null> {
+export async function workspaceOfSite(siteId: string): Promise<{ tenantId: string; root: boolean } | null> {
   const current = getTenantContext();
   if (current?.siteId === siteId && current.tenantId) {
     if (current.rootSite === true) return { tenantId: current.tenantId, root: true };

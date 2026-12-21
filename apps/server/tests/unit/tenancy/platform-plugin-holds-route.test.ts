@@ -40,6 +40,11 @@ vi.mock("../../../src/lib/tenancy/plugin-holds.js", async (importOriginal) => ({
   clearHold: mocks.clearHold,
 }));
 
+vi.mock("../../../src/lib/tenancy/feature-holds.js", () => ({
+  listFeatureHolds: async ({ tenantId }: { tenantId: string }) =>
+    tenantId === "ws-a" ? [{ tenantId, feature: "feature.publicTheme", pluginId: "justflows.marketplace", reason: null, createdAt: "", updatedAt: "" }] : [],
+}));
+
 const { default: router } = await import("../../../src/routes/platform/tenants.js");
 
 let server: Server;
@@ -108,5 +113,17 @@ describe("Platform → Workspace plugin holds", () => {
 
   it("answers 404 for an unknown workspace", async () => {
     expect((await fetch(`${base}/tenants/ws-missing/plugin-holds`)).status).toBe(404);
+  });
+});
+
+describe("GET /tenants/:id/feature-holds (#408)", () => {
+  it("lists the workspace's feature holds with each switch's label", async () => {
+    const res = await fetch(`${base}/tenants/ws-a/feature-holds`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ holds: [expect.objectContaining({ feature: "feature.publicTheme", label: "Public website", pluginId: "justflows.marketplace" })] });
+  });
+
+  it("is a 404 for an unknown workspace", async () => {
+    expect((await fetch(`${base}/tenants/ws-x/feature-holds`)).status).toBe(404);
   });
 });

@@ -144,7 +144,18 @@ async function storedLimits(scope: QuotaScope, scopeId: string): Promise<Map<str
   }
 }
 
+/** Whether `key` is a website on/off switch, including a content type's. */
+export function isSiteFlag(key: string): boolean {
+  const meter = meterByKey(key);
+  return meter?.unit === "flag" && meter.scope === "site";
+}
+
 async function effectiveLimit(meter: QuotaMeterDefinition, scopeId: string, stored: number | null): Promise<number | null> {
+  /** A workspace feature hold turns the switch off, whatever is stored (#408). */
+  if (meter.unit === "flag" && meter.scope === "site" && meter.key.startsWith("feature.")) {
+    const { heldFeaturesForSite } = await import("./feature-holds.js");
+    if ((await heldFeaturesForSite(scopeId).catch(() => new Set<string>())).has(meter.key)) return 0;
+  }
   try {
     const { getRuntimeHooks } = await import("../plugins/plugin-runtime.js");
     const proposed = await getRuntimeHooks().applyFilter(

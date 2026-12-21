@@ -6401,6 +6401,15 @@
       "released": "Released",
       "notYet": "Not in effect yet",
       "startsAt": "From {date}"
+    },
+    "featureHolds": {
+      "title": "Feature holds",
+      "intro": "Features held here are off on every site in this workspace, whatever the plan allows. The plugin that set a hold lifts it.",
+      "none": "No feature is held in this workspace.",
+      "feature": "Feature",
+      "plugin": "Set by",
+      "reason": "Reason",
+      "since": "Since"
     }
   },
   "signup": {

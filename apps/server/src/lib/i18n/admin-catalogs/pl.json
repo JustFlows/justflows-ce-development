@@ -6627,6 +6627,15 @@
       "released": "Zwolniona",
       "notYet": "Jeszcze nie obowiązuje",
       "startsAt": "Od {date}"
+    },
+    "featureHolds": {
+      "title": "Blokady funkcji",
+      "intro": "Zablokowane tutaj funkcje są wyłączone na każdej stronie w tym obszarze roboczym, niezależnie od tego, na co pozwala plan. Blokadę zdejmuje wtyczka, która ją założyła.",
+      "none": "W tym obszarze roboczym żadna funkcja nie jest zablokowana.",
+      "feature": "Funkcja",
+      "plugin": "Założona przez",
+      "reason": "Powód",
+      "since": "Od"
     }
   },
   "signup": {

@@ -6406,6 +6406,15 @@
       "released": "Freigegeben",
       "notYet": "Noch nicht wirksam",
       "startsAt": "Ab {date}"
+    },
+    "featureHolds": {
+      "title": "Funktionssperren",
+      "intro": "Hier gesperrte Funktionen sind auf jeder Website dieses Arbeitsbereichs aus, unabhängig davon, was der Tarif erlaubt. Das Plugin, das eine Sperre gesetzt hat, hebt sie auch wieder auf.",
+      "none": "In diesem Arbeitsbereich ist keine Funktion gesperrt.",
+      "feature": "Funktion",
+      "plugin": "Gesetzt von",
+      "reason": "Grund",
+      "since": "Seit"
     }
   },
   "signup": {

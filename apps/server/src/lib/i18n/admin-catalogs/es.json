@@ -6406,6 +6406,15 @@
       "released": "Liberado",
       "notYet": "Aún no está en vigor",
       "startsAt": "Desde {date}"
+    },
+    "featureHolds": {
+      "title": "Funciones bloqueadas",
+      "intro": "Las funciones bloqueadas aquí están desactivadas en todos los sitios de este espacio de trabajo, permita lo que permita el plan. El plugin que puso un bloqueo es el que lo levanta.",
+      "none": "No hay ninguna función bloqueada en este espacio de trabajo.",
+      "feature": "Función",
+      "plugin": "Puesto por",
+      "reason": "Motivo",
+      "since": "Desde"
     }
   },
   "signup": {

@@ -192,6 +192,8 @@
   "PluginEmailTemplateDefinition",
   "PluginEmailVariableDefinition",
   "PluginEvent",
+  "PluginFeatureHold",
+  "PluginFeatureHoldInput",
   "PluginFilesApi",
   "PluginGetPublishedQuery",
   "PluginGuestInput",

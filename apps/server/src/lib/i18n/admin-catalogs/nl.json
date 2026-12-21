@@ -6403,6 +6403,15 @@
       "released": "Vrijgegeven",
       "notYet": "Nog niet van kracht",
       "startsAt": "Vanaf {date}"
+    },
+    "featureHolds": {
+      "title": "Functieblokkades",
+      "intro": "Functies die hier geblokkeerd zijn, staan uit op elke site in deze werkruimte, wat het abonnement ook toestaat. De plugin die een blokkade zette, heft die ook op.",
+      "none": "Er is geen functie geblokkeerd in deze werkruimte.",
+      "feature": "Functie",
+      "plugin": "Gezet door",
+      "reason": "Reden",
+      "since": "Sinds"
     }
   },
   "signup": {

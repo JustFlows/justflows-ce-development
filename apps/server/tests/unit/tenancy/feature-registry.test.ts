@@ -119,6 +119,14 @@ describe("the feature registry (#408)", () => {
     expect(manageFeatures("GET", "/themes")).toEqual([]);
   });
 
+  it("offers the website builder's switches with labels, so ctx.quotas.meters() lists them for plugin settings", () => {
+    const labels = new Map(listMeterDefinitions("site").map((meter) => [meter.key, meter.label]));
+    for (const key of ["feature.pages", "feature.posts", "feature.contentTypes", "feature.taxonomies", "feature.themes", "feature.customizer", "feature.widgets", "feature.menus", "feature.patterns", "feature.cookies", "feature.publicTheme"]) {
+      expect(labels.get(key), key).toMatch(/^[A-Z]/);
+    }
+    expect(labels.get("feature.publicTheme")).toBe("Public website");
+  });
+
   it("names the switch of each content type's entries", () => {
     expect(contentTypeFeature("page")).toBe("feature.pages");
     expect(contentTypeFeature("post")).toBe("feature.posts");
