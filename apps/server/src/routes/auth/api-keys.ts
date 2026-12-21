@@ -37,6 +37,8 @@ function toDto(record: ApiKeyRecord) {
     allowedOrigins: record.allowedOrigins,
     rateLimitPerMin: record.rateLimitPerMin,
     mcpUserTools: record.mcpUserTools,
+    frontendShoppers: record.frontendShoppers,
+    frontendAccountUrl: record.frontendAccountUrl,
     expiresAt: record.expiresAt,
     revokedAt: record.revokedAt,
     lastUsedAt: record.lastUsedAt,
@@ -70,6 +72,8 @@ const CreateSchema = z.object({
   allowedOrigins: z.array(z.string().max(255)).max(50).optional(),
   rateLimitPerMin: z.number().int().min(1).max(100_000).nullable().optional(),
   mcpUserTools: z.boolean().optional(),
+  frontendShoppers: z.boolean().optional(),
+  frontendAccountUrl: z.string().max(500).nullable().optional(),
   expiresAt: z.string().datetime().nullable().optional(),
 });
 
@@ -81,6 +85,8 @@ const PatchSchema = z.object({
   allowedOrigins: z.array(z.string().max(255)).max(50).optional(),
   rateLimitPerMin: z.number().int().min(1).max(100_000).nullable().optional(),
   mcpUserTools: z.boolean().optional(),
+  frontendShoppers: z.boolean().optional(),
+  frontendAccountUrl: z.string().max(500).nullable().optional(),
   expiresAt: z.string().datetime().nullable().optional(),
 });
 
@@ -191,11 +197,13 @@ router.post("/", async (req, res) => {
       allowedOrigins: body.data.allowedOrigins,
       rateLimitPerMin: body.data.rateLimitPerMin ?? null,
       mcpUserTools: body.data.mcpUserTools === true,
+      frontendShoppers: body.data.frontendShoppers === true,
+      frontendAccountUrl: body.data.frontendAccountUrl ?? null,
       expiresAt: body.data.expiresAt ?? null,
     });
     auditFromRequest(req, "apikey.created", {
       target: record.id,
-      detail: `caps=${record.capabilities.length}`,
+      detail: `caps=${record.capabilities.length}${record.frontendShoppers ? " frontend-client" : ""}`,
     });
     res.status(201).json({ key: secret, record: toDto(record) });
   } catch (err) {
@@ -225,6 +233,8 @@ router.patch("/:id", async (req, res) => {
         allowedOrigins: body.data.allowedOrigins,
         rateLimitPerMin: body.data.rateLimitPerMin,
         mcpUserTools: body.data.mcpUserTools,
+        frontendShoppers: body.data.frontendShoppers,
+        frontendAccountUrl: body.data.frontendAccountUrl,
         expiresAt: body.data.expiresAt,
       },
       ownerOf(req),

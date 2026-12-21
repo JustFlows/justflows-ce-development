@@ -421,6 +421,23 @@ export async function getMenuBySlug(siteId: string, slug: string): Promise<MenuR
   return rows[0] ? parseMenuRow(rows[0]) : null;
 }
 
+/**
+ * Tells plugins and webhook subscribers (such as a headless frontend that
+ * caches menus) that a menu's live state changed. A failing listener never
+ * undoes the write.
+ * @param event what happened to the menu
+ * @param siteId the menu's site
+ * @param slug the menu's slug
+ */
+export async function emitMenuEvent(event: "menu.created" | "menu.updated" | "menu.deleted", siteId: string, slug: string): Promise<void> {
+  try {
+    const { getRuntimeHooks } = await import("../plugins/plugin-runtime.js");
+    await getRuntimeHooks().dispatchAction(event, { siteId, slug }, { siteId, source: "system" });
+  } catch {
+    /** Listeners are best-effort; the menu is already stored. */
+  }
+}
+
 export async function createMenu(siteId: string, slug: string, name: string): Promise<MenuRow> {
   const db = await getDb();
   const id = randomUUID();
@@ -431,6 +448,7 @@ export async function createMenu(siteId: string, slug: string, name: string): Pr
     name,
     "[]",
   ]);
+  await emitMenuEvent("menu.created", siteId, slug);
   return {
     id,
     site_id: siteId,
@@ -511,6 +529,7 @@ export async function updateMenu(
     "UPDATE menus SET name = ?, items = ?, design = ?, draft_items = NULL, draft_design = NULL WHERE site_id = ? AND slug = ?",
     [name, JSON.stringify(items), JSON.stringify(design), siteId, slug],
   );
+  await emitMenuEvent("menu.updated", siteId, slug);
   return { ...menu, name, items, design, draftItems: null, draftDesign: null };
 }
 
@@ -527,6 +546,7 @@ export async function deleteMenu(siteId: string, slug: string, userId?: string):
     "UPDATE menus SET original_slug = slug, slug = ?, trashed_at = CURRENT_TIMESTAMP, trashed_by = ? WHERE site_id = ? AND slug = ?",
     [trashedSlug, userId ?? null, siteId, slug],
   );
+  await emitMenuEvent("menu.deleted", siteId, slug);
   return true;
 }
 

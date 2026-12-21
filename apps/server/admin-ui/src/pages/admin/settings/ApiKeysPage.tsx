@@ -21,6 +21,9 @@ type ApiKey = {
   allowedOrigins: string[];
   rateLimitPerMin: number | null;
   mcpUserTools: boolean;
+  /** A frontend client: signs shoppers in from a headless frontend's server (docs/AUTH.md). */
+  frontendShoppers?: boolean;
+  frontendAccountUrl?: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -48,6 +51,8 @@ type FormState = {
   allowedOrigins: string;
   rateLimitPerMin: string;
   mcpUserTools: boolean;
+  frontendShoppers: boolean;
+  frontendAccountUrl: string;
   expiresAt: string;
 };
 
@@ -61,8 +66,13 @@ const EMPTY: FormState = {
   allowedOrigins: "",
   rateLimitPerMin: "",
   mcpUserTools: false,
+  frontendShoppers: false,
+  frontendAccountUrl: "",
   expiresAt: "",
 };
+
+/** The only capability a frontend client key may carry, besides signing shoppers in. */
+const FRONTEND_CLIENT_CAPABILITY = "content:read";
 
 
 
@@ -150,6 +160,8 @@ export default function ApiKeysPage() {
           allowedOrigins: csv(form.allowedOrigins),
           rateLimitPerMin: form.rateLimitPerMin ? Number(form.rateLimitPerMin) : null,
           mcpUserTools: form.mcpUserTools && form.capabilities.includes("users:manage"),
+          frontendShoppers: form.frontendShoppers,
+          ...(form.frontendShoppers ? { frontendAccountUrl: form.frontendAccountUrl.trim() } : {}),
           expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
         }),
       });
@@ -212,9 +224,18 @@ export default function ApiKeysPage() {
     }
   }
 
+  /**
+   * A frontend client may only read public content and must name the server
+   * addresses it calls from; the server refuses anything else too.
+   */
+  const frontendClientValid =
+    !form.frontendShoppers ||
+    (csv(form.allowedIps).length > 0 &&
+      /^https?:\/\/\S+$/.test(form.frontendAccountUrl.trim()) &&
+      form.capabilities.every((cap) => cap === FRONTEND_CLIENT_CAPABILITY));
   const canSubmit = useMemo(
-    () => form.name.trim().length > 0 && form.capabilities.length > 0 && !saving,
-    [form, saving],
+    () => form.name.trim().length > 0 && form.capabilities.length > 0 && frontendClientValid && !saving,
+    [form, saving, frontendClientValid],
   );
 
   if (loading) return <p>{t("common.loading")}</p>;
@@ -504,7 +525,46 @@ export default function ApiKeysPage() {
             </label>
           </div>
 
-          {mcpAllowed && form.capabilities.includes("users:manage") && (
+          <div className="jf-field">
+            <label className="jf-checkrow">
+              <input
+                type="checkbox"
+                checked={form.frontendShoppers}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    frontendShoppers: e.target.checked,
+                    ...(e.target.checked ? { capabilities: [FRONTEND_CLIENT_CAPABILITY], mcpUserTools: false } : {}),
+                  })
+                }
+              />
+              <span>{t("apiKeys.frontendShoppers")}</span>
+            </label>
+            <p className="jf-field__hint">{t("apiKeys.frontendShoppersHint")}</p>
+            {form.frontendShoppers && (
+              <>
+                <label className="jf-field">
+                  <span className="jf-field__label">{t("apiKeys.frontendAccountUrl")}</span>
+                  <input
+                    className="jf-input"
+                    type="url"
+                    required
+                    maxLength={500}
+                    placeholder="https://"
+                    aria-describedby="api-key-account-url-hint"
+                    value={form.frontendAccountUrl}
+                    onChange={(e) => setForm({ ...form, frontendAccountUrl: e.target.value })}
+                  />
+                </label>
+                <p className="jf-field__hint" id="api-key-account-url-hint">{t("apiKeys.frontendAccountUrlHint")}</p>
+              </>
+            )}
+            {form.frontendShoppers && !frontendClientValid && (
+              <p className="jf-field__hint" role="alert">{t("apiKeys.frontendShoppersNeeds")}</p>
+            )}
+          </div>
+
+          {mcpAllowed && !form.frontendShoppers && form.capabilities.includes("users:manage") && (
             <label className="jf-checkrow">
               <input
                 type="checkbox"
@@ -554,6 +614,7 @@ export default function ApiKeysPage() {
                         <span className="jf-badge jf-badge--warn">{t("apiKeys.revoked")}</span>
                       )}
                       {key.mcpUserTools && <span className="jf-badge">{t("ai.apps.userTools")}</span>}
+                      {key.frontendShoppers && <span className="jf-badge">{t("apiKeys.frontendClientBadge")}</span>}
                     </td>
                     <td className="jf-td--mono">{key.keyPrefix}…</td>
                     <td>{key.capabilities.length}</td>

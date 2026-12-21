@@ -7,7 +7,6 @@ import {
   keyHolds,
   pluginCapabilityIds,
   recordApiKeyUse,
-  verifyApiKey,
   type ApiKeyRecord,
 } from "../auth/api-keys.js";
 import { getEffectiveAccess } from "../auth/access-policy.js";
@@ -16,7 +15,7 @@ import { auditLog } from "../security/audit-log.js";
 import { clientIp } from "../security/rate-limit.js";
 import { logSafe } from "../security/log-safe.js";
 import { sessionMatchesRequestSite } from "../tenancy/access.js";
-import { bearerToken, ipAllowed, originAllowed } from "../../middleware/api-key-auth.js";
+import { bearerToken, ipAllowed, originAllowed, verifyRequestApiKey } from "../../middleware/api-key-auth.js";
 import { manageApiRateLimit } from "../../middleware/manage-api-rate-limit.js";
 
 /**
@@ -35,7 +34,9 @@ import { manageApiRateLimit } from "../../middleware/manage-api-rate-limit.js";
  * be enforced.
  *
  * Only `jfk_` tokens are handled. Any other Authorization value is ignored,
- * so the route behaves as for an anonymous visitor.
+ * so the route behaves as for an anonymous visitor. A frontend client key is
+ * not a management key: its request runs as its shopper (see
+ * lib/auth/frontend-shoppers.ts).
  */
 
 export interface PluginKeySession {
@@ -94,17 +95,23 @@ export async function resolvePluginKeySession(req: Request, res: Response): Prom
 
   let verified;
   try {
-    verified = await verifyApiKey(token);
+    verified = await verifyRequestApiKey(req, token);
   } catch (err) {
     console.error("[justflows] plugin route key verification error", JSON.stringify(logSafe(String(err))));
     return { kind: "denied" };
   }
   if (!verified) return { kind: "denied" };
+  /**
+   * A frontend client was checked by the frontend client middleware; the
+   * route runs as its shopper or as a guest, never as the key.
+   */
+  if (verified.record.frontendShoppers && req.frontendClient?.keyId === verified.record.id) return { kind: "none" };
 
   const { record, owner, rejection } = verified;
   const ip = clientIp(req);
   if (
     rejection ||
+    record.frontendShoppers ||
     scoped(record) ||
     !sessionMatchesRequestSite(owner.siteId) ||
     !ipAllowed(record, ip) ||

@@ -643,6 +643,7 @@ makes both correctness and performance attributable to a specific extension.
 | `content.revisionSaved` / `revisionDiscarded` / `revisionRestored`              | `{ contentId, siteId, revisionId }`                                                                                                                                                                                                         |
 | `comments.created`                                                              | `{ siteId, contentId, commentId, parentId, status }` — a visitor or moderator comment was stored as `pending` or `approved`. Spam and trash do not fire it. No email, IP address, or comment text.                                          |
 | `contentType.created` / `updated` / `deleted`                                   | `{ siteId, slug }` — after a content type is stored or removed. `updated` covers its label, names per language, fields and settings. Use it to drop anything built from type names, such as llms.txt sections. |
+| `menu.created` / `updated` / `deleted`                                          | `{ siteId, slug }` — after a menu is added (or restored from the trash), its live name, items or design change, or it moves to the trash. Saving a draft fires nothing. Also webhook events.                   |
 | `media.uploaded`                                                                | `{ siteId, mediaId, url }`                                                                                                                                                                                                                  |
 | `media.deleted`                                                                 | `{ siteId, mediaId }`                                                                                                                                                                                                                       |
 | `user.created` / `updated` / `deleted`                                          | `{ userId }`                                                                                                                                                                                                                                |
@@ -864,6 +865,14 @@ engine implementing `search`, `upsert`, and `remove`, or preserve the existing
 value. The hook requires `content:read`, is removed on deactivation, and cannot
 override host publication/access checks. See [Search](SEARCH.md) for lifecycle,
 candidate limits, privacy, and the canonical plugin example.
+
+## Plugin search results filter
+
+`search.results` receives `SearchResultGroup[]` and `{ siteId, q, locale, limit }`
+(SDK 1.12.0). Append one group of results that are not pages, such as products,
+and return the list. Public searches only, first page, without filters, within
+3 seconds. The host keeps plain text and same-site links. Requires
+`content:read`. See [Search](SEARCH.md#plugin-results-next-to-pages-sdk-1120).
 
 ## Comment spam backend filter
 

@@ -373,6 +373,14 @@ export async function publishRow(
     revisionId: working?.id,
   };
 
+  /** A restricted workspace prepares drafts but publishes nothing (workspace_restrictions). */
+  const { publishRefusal } = await import("../tenancy/restrictions.js");
+  const restricted = await publishRefusal(siteId);
+  if (restricted) {
+    res.status(403).json(restricted);
+    return;
+  }
+
   try {
     await hooks.dispatchGate("content.beforeUpdate", contentRef, ctx);
     await hooks.dispatchGate("content.beforePublish", contentRef, ctx);

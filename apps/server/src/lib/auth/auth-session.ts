@@ -68,6 +68,17 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
     if (currentVersion !== null && Number(session.tv ?? 0) !== currentVersion) return null;
 
     const role = await effectivePrimaryRole(session.siteId, user.role);
+    /**
+     * A shopper token never acts for staff: an account that became staff
+     * after it signed in through a frontend client is refused, not elevated.
+     */
+    if (session.fc) {
+      const { isStaffAccount } = await import("./auth-surface.js");
+      if (await isStaffAccount(role, session.userId, session.siteId)) return null;
+      return role !== session.role || user.email !== session.email
+        ? { ...session, role, email: user.email, tv: currentVersion ?? session.tv ?? 0 }
+        : session;
+    }
     if (role !== session.role || user.email !== session.email) {
       setSessionCookie(res, {
         sid: session.sid,

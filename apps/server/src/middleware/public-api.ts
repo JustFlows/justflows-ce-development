@@ -1,12 +1,12 @@
 import type { NextFunction, Request, Response } from "express";
-import { keyCan, recordApiKeyUse, verifyApiKey, type ApiKeyRecord } from "../lib/auth/api-keys.js";
+import { keyCan, recordApiKeyUse, type ApiKeyRecord } from "../lib/auth/api-keys.js";
 import { canUsePublicApiWhileOff, getPublicApiPolicy, type PublicApiPolicy } from "../lib/http/public-api-access.js";
 import { auditLog } from "../lib/security/audit-log.js";
 import { ipOnAllowlist } from "../lib/security/ip-allowlist.js";
 import { clientIp } from "../lib/security/rate-limit.js";
 import { sessionMatchesRequestSite } from "../lib/tenancy/access.js";
 import { enforceQuota } from "../lib/tenancy/quotas.js";
-import { bearerToken, ipAllowed, originAllowed } from "./api-key-auth.js";
+import { bearerToken, ipAllowed, keyCallerIp, originAllowed, verifyRequestApiKey } from "./api-key-auth.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -51,13 +51,13 @@ async function auditRefusedToken(req: Request, siteId: string, keyId: string | n
 export async function admitReadToken(req: Request, policy: PublicApiPolicy): Promise<ApiKeyRecord | null> {
   const token = bearerToken(req);
   if (!token) return null;
-  const verified = await verifyApiKey(token).catch(() => null);
+  const verified = await verifyRequestApiKey(req, token).catch(() => null);
   if (!verified) {
     await auditRefusedToken(req, "", null);
     return null;
   }
   const { record, owner, rejection } = verified;
-  const ip = clientIp(req);
+  const ip = keyCallerIp(req);
   const refused =
     rejection !== null ||
     !sessionMatchesRequestSite(owner.siteId) ||

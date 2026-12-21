@@ -11,6 +11,7 @@ import { getHomeContent } from "../content/home-page.js";
 import { listPublishedContentRefs } from "../content/content-public.js";
 import { getAnonymousVisibilityScope } from "../content/visibility-scope.js";
 import { SITEMAP_XSL_INSTRUCTION } from "./sitemap-xsl.js";
+import { SITEMAP_SCRIPT_ELEMENT } from "./sitemap-view.js";
 import { errorPageMatcher } from "./error-pages.js";
 import { getDefaultLocale } from "../i18n/languages-db.js";
 import { localePath, parseLocalePrefix } from "../i18n/locales.js";
@@ -23,7 +24,11 @@ export const SITEMAP_MAX_URLS = 50_000;
 /** Byte budget per file, under the protocol's 50 MB so long slugs never exceed it. */
 export const SITEMAP_MAX_BYTES = 45 * 1024 * 1024;
 
-/** The XML declaration, then the stylesheet browsers use to show the sitemap as a table. */
+/**
+ * The XML declaration, then the stylesheet browsers use to show the sitemap as a
+ * table. Browsers without XSLT run {@link SITEMAP_SCRIPT_ELEMENT}, the last child
+ * of every root element, instead.
+ */
 const XML_HEAD = `<?xml version="1.0" encoding="UTF-8"?>\n${SITEMAP_XSL_INSTRUCTION}`;
 const URLSET_OPEN = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">';
 
@@ -49,7 +54,7 @@ function urlEntry(entry: SitemapEntry, origin: string): string {
 }
 
 function urlsetXml(lines: readonly string[]): string {
-  return `${XML_HEAD}${URLSET_OPEN}\n${lines.join("\n")}${lines.length ? "\n" : ""}</urlset>\n`;
+  return `${XML_HEAD}${URLSET_OPEN}\n${lines.join("\n")}${lines.length ? "\n" : ""}  ${SITEMAP_SCRIPT_ELEMENT}\n</urlset>\n`;
 }
 
 /**
@@ -158,7 +163,7 @@ export async function buildSitemapXml(siteId: string, file?: string | number): P
       const children = [`    <loc>${esc(`${origin}/sitemap-${name}.xml`)}</loc>`, ...(lastmod ? [`    <lastmod>${esc(lastmod)}</lastmod>`] : [])];
       return `  <sitemap>\n${children.join("\n")}\n  </sitemap>`;
     });
-    return `${XML_HEAD}<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${lines.join("\n")}${lines.length ? "\n" : ""}</sitemapindex>\n`;
+    return `${XML_HEAD}<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${lines.join("\n")}${lines.length ? "\n" : ""}  ${SITEMAP_SCRIPT_ELEMENT}\n</sitemapindex>\n`;
   }
   /** A single-file sitemap has no other files; /sitemap.xml is the only one. */
   const entries = single ? undefined : files.get(String(file).toLowerCase());

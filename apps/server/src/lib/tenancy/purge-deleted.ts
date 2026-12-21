@@ -225,6 +225,9 @@ export async function purgeDeletedTenant(tenantId: string, actorId: string | nul
   /** A purged workspace's holds and releases go with it; holds for every workspace stay. */
   const { clearWorkspaceHolds } = await import("./plugin-holds.js");
   await clearWorkspaceHolds(db, tenantId);
+  /** So is a restriction a plugin set on it. */
+  const { clearWorkspaceRestriction } = await import("./restrictions.js");
+  await clearWorkspaceRestriction(db, tenantId);
   const actor = actorId && UUID.test(actorId) ? actorId : null;
   await db.run(
     "INSERT INTO platform_audit (id, actor_id, action, target, detail, created_at) VALUES (?, ?, 'tenant.purged', ?, ?, ?)",

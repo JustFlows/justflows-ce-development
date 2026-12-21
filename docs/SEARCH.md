@@ -108,6 +108,44 @@ stopword settings, and concurrent writes. No leading-wildcard LIKE scan or
 per-query index rebuild is used. Use an external engine for larger corpora or
 specialized language/typo behavior.
 
+## Plugin results next to pages (SDK 1.12.0)
+
+Some things worth finding are not pages: a shop's products, a marketplace's
+offers, a directory's entries. A plugin with `content:read` adds them to public
+site search through `search.results`, as one group with its own heading above
+the page results:
+
+```ts
+ctx.hooks.filter("search.results", async (groups, { q, locale, limit }) => [
+  ...groups,
+  {
+    id: "acme.products",
+    label: "Products",
+    moreUrl: `/products?q=${encodeURIComponent(q)}`,
+    items: (await findProducts(q, locale, limit)).map((product) => ({
+      title: product.name,
+      url: `/p/${product.slug}`,
+      summary: product.summary,
+      meta: product.price,
+    })),
+  },
+]);
+```
+
+- Called only for public searches (the site search page and `GET /api/v1/search`),
+  on the first page, without type, taxonomy, term or date filters. Staff
+  searches in the admin never ask plugins.
+- The listener has 3 seconds; a slow or failing plugin adds nothing and the page
+  results still show.
+- The host keeps plain text only (title up to 200 characters, summary 300,
+  meta 120, label 60), at most 5 groups and 10 items a group, and drops every
+  item and `moreUrl` that is not a path on the same site.
+- The plugin decides what is public: the host has no visibility rules for these
+  results.
+- The results count on the page includes the plugin items. The JSON answer
+  carries them as `groups`.
+- Unlike `search.backend`, this does not change how pages are searched.
+
 ## External backend plugins
 
 `SearchBackend` and `SearchDocument` are public SDK types. A plugin with

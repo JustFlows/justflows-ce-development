@@ -77,6 +77,7 @@ export const AUDIT_ACTIONS = [
   "plugin.permissions_approved",
   "plugin.hold_changed",
   "plugin.event",
+  "plugin.cross_workspace_call",
   "theme.installed",
   "theme.activated",
   "theme.deleted",

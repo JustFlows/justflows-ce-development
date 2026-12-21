@@ -55,6 +55,8 @@ The key's other lists still apply: its own allowed addresses (single addresses o
 
 Keep the token on a server. A token in a browser bundle can be copied by anyone who opens the page.
 
+A [frontend client](AUTH.md#headless-frontends-frontend-clients) key, which also signs shoppers in for a headless storefront, works as a read token too. Its allowed addresses are checked against the frontend server, never against the shopper address it forwards.
+
 ## Rate limits
 
 - Anonymous callers (Public mode): 120 requests a minute per address.

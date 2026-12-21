@@ -39,6 +39,9 @@ Create, name, list, rotate and revoke keys at **Admin → Settings → API**.
   CIDR ranges, IPv4 or IPv6 (`198.51.100.0/24`, `2001:db8::/32`).
 - Keys record `created`, `last used`, `expires` and a request counter.
 - Revocation and expiry take effect **immediately**, without a restart.
+- A key marked **Frontend client** signs shoppers in for a headless frontend
+  ([Headless frontends](AUTH.md#headless-frontends-frontend-clients)). It is
+  never a management key: this API and MCP refuse it.
 - Every create / rotate / revoke and every authentication failure is written to
   the audit log with the key id — never the secret.
 

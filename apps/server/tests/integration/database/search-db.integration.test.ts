@@ -6,7 +6,8 @@ import { SearchQuerySchema } from "@justflows/content";
 
 let engine: SearchBackend | null = null;
 vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({
-  getRuntimeHooks: () => ({ applyFilter: async () => engine }),
+  /** A backend engine filter only; no plugin adds its own result groups (`search.results`). */
+  getRuntimeHooks: () => ({ has: (name: string) => name !== "search.results", applyFilter: async () => engine }),
 }));
 vi.mock("../../../src/lib/navigation/permalinks-db.js", () => ({
   contentPermalinks: async (rows: Array<{ slug: string }>) => rows.map((row) => `/${row.slug}`),

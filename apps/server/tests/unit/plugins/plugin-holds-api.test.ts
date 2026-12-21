@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   setHold: vi.fn(),
   clearHold: vi.fn(),
   listHolds: vi.fn(),
+  setRestriction: vi.fn(),
+  clearRestriction: vi.fn(),
+  listRestrictions: vi.fn(),
   audits: [] as Array<Record<string, unknown>>,
 }));
 
@@ -16,6 +19,11 @@ vi.mock("../../../src/lib/tenancy/plugin-holds.js", () => ({
   listHolds: mocks.listHolds,
   workspacesUsingPlugin: async () => ["ws-a"],
   pluginUsedInWorkspace: async (tenantId: string) => tenantId === "ws-a",
+}));
+vi.mock("../../../src/lib/tenancy/restrictions.js", () => ({
+  setRestriction: mocks.setRestriction,
+  clearRestriction: mocks.clearRestriction,
+  listRestrictions: mocks.listRestrictions,
 }));
 vi.mock("../../../src/lib/security/audit-log.js", () => ({
   auditLog: async (entry: Record<string, unknown>) => {
@@ -85,5 +93,26 @@ describe("ctx.audit", () => {
     await audit.log({ event: "case.read" });
     expect(mocks.audits).toHaveLength(1);
     expect(mocks.audits[0]?.actorId).toBeNull();
+  });
+});
+
+describe("ctx.holds workspace restrictions", () => {
+  const holds = createPluginHoldsApi("justflows.kyc", new Set(["platform:tenancy"]));
+
+  it("restricts, lifts and lists only the plugin's own restrictions, audited, after the platform checks", async () => {
+    mocks.setRestriction.mockResolvedValue({ tenantId: "ws-a", pluginId: "justflows.kyc", adminPath: "verify", reason: null, setBy: "plugin:justflows.kyc", createdAt: "", updatedAt: "" });
+    mocks.clearRestriction.mockResolvedValue(true);
+    mocks.listRestrictions.mockResolvedValue([]);
+    await runWithTenant(root, () => holds.restrict!({ tenantId: "ws-a", adminPath: "verify", pluginId: "justflows.other" } as never));
+    expect(mocks.setRestriction).toHaveBeenCalledWith({ tenantId: "ws-a", pluginId: "justflows.kyc", adminPath: "verify", reason: null }, "plugin:justflows.kyc");
+    expect(await runWithTenant(root, () => holds.unrestrict!("ws-a"))).toBe(true);
+    expect(mocks.clearRestriction).toHaveBeenCalledWith("ws-a", "justflows.kyc");
+    await holds.restrictions!();
+    expect(mocks.listRestrictions).toHaveBeenCalledWith({ pluginId: "justflows.kyc" });
+    expect(mocks.audits.map((entry) => entry["detail"])).toEqual(["justflows.kyc: workspace restricted for ws-a (screen verify)", "justflows.kyc: workspace restriction lifted for ws-a"]);
+    mocks.requireTenancy.mockRejectedValue(new Error("root site only"));
+    await expect(holds.restrict!({ tenantId: "ws-b", adminPath: "verify" })).rejects.toThrow(/root site/);
+    await expect(holds.unrestrict!("ws-b")).rejects.toThrow(/root site/);
+    expect(mocks.setRestriction).toHaveBeenCalledTimes(1);
   });
 });

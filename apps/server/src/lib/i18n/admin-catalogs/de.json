@@ -144,6 +144,12 @@
     "locales": "Sprachen (kommagetrennt, optional)",
     "allowedIps": "Erlaubte IPs (kommagetrennt, optional)",
     "allowedOrigins": "Erlaubte Origins (kommagetrennt, optional)",
+    "frontendShoppers": "Frontend-Client: Der Server eines Headless-Frontends meldet Kunden mit diesem Schlüssel an",
+    "frontendShoppersHint": "Der Schlüssel kann Kunden anmelden und mit dem zurückgegebenen Kunden-Token für sie handeln (Warenkorb, Kasse, Bestellungen, Konto). Er gilt nie für Mitarbeiterkonten, nie als Verwaltungsschlüssel und nur von den erlaubten IP-Adressen. Außerdem kann er die öffentliche API lesen.",
+    "frontendAccountUrl": "Adresse der Kontoseite",
+    "frontendAccountUrlHint": "Die Frontend-Seite, die Links in E-Mails öffnen, zum Beispiel https://shop.example.com/account. Sie erhält action (reset-password, set-password oder sign-in) und bei einem Passwortlink token. E-Mails für dieses Frontend verlinken nie auf diese Website.",
+    "frontendShoppersNeeds": "Ein Frontend-Client braucht die Adresse seiner Kontoseite, mindestens eine erlaubte IP-Adresse und nur die Berechtigung content:read.",
+    "frontendClientBadge": "Frontend-Client",
     "rateLimit": "Rate-Limit pro Minute (optional)",
     "expiresAt": "Läuft ab am (optional)",
     "list": "Schlüssel",
@@ -2565,7 +2571,10 @@
       "home": "Zu Start",
       "details": "Fehlerdetails"
     },
-    "busy": "Wird bearbeitet…"
+    "busy": "Wird bearbeitet…",
+    "workspaceRestrictedTitle": "Noch nicht live",
+    "workspaceRestricted": "Du kannst jetzt schon alles aufbauen und befüllen. Veröffentlichen, die öffentliche Website und Zahlungen werden freigeschaltet, sobald dieser Arbeitsbereich einen erforderlichen Schritt abgeschlossen hat.",
+    "workspaceRestrictedAction": "Zu diesem Schritt"
   },
   "mediaField": {
     "noImageSelected": "Kein Bild ausgewählt",

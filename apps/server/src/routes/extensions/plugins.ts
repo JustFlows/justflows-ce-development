@@ -399,6 +399,13 @@ router.delete("/:id", requireRole("administrator"), async (req, res) => {
     res.status(403).json({ error: "Only the main site can remove a plugin." });
     return;
   }
+  /** Removing the package affects every site: refuse while an active plugin anywhere `requires` it. */
+  const { pluginDependentsError } = await import("../../lib/plugins/plugin-requirements.js");
+  const dependents = await pluginDependentsError(session.siteId, pluginId, "delete");
+  if (dependents) {
+    res.status(409).json({ error: dependents });
+    return;
+  }
   const shouldPurge = await shouldPurgePluginData(session.siteId, pluginId);
   const shouldPurgeContent = await shouldPurgePluginContent(session.siteId, pluginId);
   const { getDb } = await import("../../lib/database/db.js");

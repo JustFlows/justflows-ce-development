@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import type { UserCapability } from "@justflows/sdk";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,8 @@ const INSERT_COLUMNS = [
   "allowed_origins_json",
   "rate_limit_per_min",
   "mcp_user_tools",
+  "frontend_shoppers",
+  "frontend_account_url",
   "expires_at",
   "created_at",
   "updated_at",
@@ -310,5 +313,87 @@ describe("rotate and revoke take effect immediately", () => {
       scope: { ownership: "self" },
     });
     expect(record.scope.ownership).toBe("self");
+  });
+});
+
+describe("frontend client keys", () => {
+  it("stores the flag and reads it back", async () => {
+    const { record, secret } = await createApiKey({
+      siteId: "s1",
+      name: "storefront",
+      owner,
+      capabilities: ["content:read"],
+      allowedIps: ["10.0.0.5"],
+      frontendShoppers: true,
+      frontendAccountUrl: "https://shop.example/account",
+    });
+    expect(record.frontendShoppers).toBe(true);
+    expect((await verifyApiKey(secret))?.record.frontendShoppers).toBe(true);
+  });
+
+  it("may carry content:read only", async () => {
+    await expect(
+      createApiKey({
+        siteId: "s1",
+        name: "too much",
+        owner,
+        capabilities: ["content:read", "content:update"],
+        allowedIps: ["10.0.0.5"],
+        frontendShoppers: true,
+      frontendAccountUrl: "https://shop.example/account",
+      }),
+    ).rejects.toThrow(/only have the content:read capability/);
+  });
+
+  it("must name the server addresses it calls from", async () => {
+    await expect(
+      createApiKey({ siteId: "s1", name: "anywhere", owner, capabilities: ["content:read"], frontendShoppers: true, frontendAccountUrl: "https://shop.example/account" }),
+    ).rejects.toThrow(/at least one allowed IP address/);
+  });
+
+  it("checks the resulting key when an update turns the flag on or drops the addresses", async () => {
+    const { record } = await createApiKey({ siteId: "s1", name: "editor", owner, capabilities: ["content:update"] });
+    await expect(
+      updateApiKey("s1", record.id, { frontendShoppers: true,
+      frontendAccountUrl: "https://shop.example/account", allowedIps: ["10.0.0.5"] }, owner),
+    ).rejects.toThrow(/only have the content:read capability/);
+
+    const { record: client } = await createApiKey({
+      siteId: "s1",
+      name: "storefront",
+      owner,
+      capabilities: ["content:read"],
+      allowedIps: ["10.0.0.5"],
+      frontendShoppers: true,
+      frontendAccountUrl: "https://shop.example/account",
+    });
+    await expect(updateApiKey("s1", client.id, { allowedIps: [] }, owner)).rejects.toThrow(/at least one allowed IP address/);
+    const off = await updateApiKey("s1", client.id, { frontendShoppers: false, allowedIps: [] }, owner);
+    expect(off?.frontendShoppers).toBe(false);
+  });
+
+  it("stores the account page address emails link to", async () => {
+    const { record, secret } = await createApiKey({
+      siteId: "s1",
+      name: "storefront",
+      owner,
+      capabilities: ["content:read"],
+      allowedIps: ["10.0.0.5"],
+      frontendShoppers: true,
+      frontendAccountUrl: " https://shop.example/account?lang=nl ",
+    });
+    expect(record.frontendAccountUrl).toBe("https://shop.example/account?lang=nl");
+    expect((await verifyApiKey(secret))?.record.frontendAccountUrl).toBe("https://shop.example/account?lang=nl");
+    const moved = await updateApiKey("s1", record.id, { frontendAccountUrl: "http://localhost:3010/account" }, owner);
+    expect(moved?.frontendAccountUrl).toBe("http://localhost:3010/account");
+    await expect(updateApiKey("s1", record.id, { frontendAccountUrl: null }, owner)).rejects.toThrow(/account page address/);
+  });
+
+  it("needs an https account page without credentials or a fragment", async () => {
+    const base = { siteId: "s1", name: "storefront", owner, capabilities: ["content:read"] as UserCapability[], allowedIps: ["10.0.0.5"], frontendShoppers: true };
+    await expect(createApiKey(base)).rejects.toThrow(/needs its account page address/);
+    for (const bad of ["http://shop.example/account", "https://user:pw@shop.example/account", "https://shop.example/account#x", "javascript:alert(1)", "not a url"]) {
+      await expect(createApiKey({ ...base, frontendAccountUrl: bad })).rejects.toThrow(/must be an https URL/);
+    }
   });
 });

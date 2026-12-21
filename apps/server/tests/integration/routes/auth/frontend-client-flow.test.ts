@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: MIT
+import express from "express";
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+process.env.APP_SECRET = "test-secret-that-is-at-least-32-characters-long";
+process.env.STATE = "INSTALLED";
+
+/**
+ * Frontend clients (justflows-ce#196): a server-side headless frontend signs a
+ * shopper in with its key and acts for them with a shopper token, through the
+ * real auth routes, CSRF guard and session middleware, with one in-memory user
+ * row (the same harness as hidden-admin-login).
+ */
+interface UserRow {
+  id: string;
+  site_id: string;
+  email: string;
+  password_hash: string;
+  role: string;
+  token_version: number;
+  totp_secret: string | null;
+  totp_confirmed_at: string | null;
+  totp_recovery_codes: string | null;
+}
+
+let user: UserRow;
+let deviceSessions: Array<{ id: string; user_id: string; site_id: string; expires_at: string; revoked_at: string | null }>;
+
+/**
+ * Apply a SET clause.
+ *
+ * Placeholders are consumed in order and only by assignments that actually have
+ * one — `col = NULL` binds no parameter, so counting columns rather than `?`
+ * would shift every later value (and silently write the WHERE-clause ids into
+ * columns, which is exactly what it did the first time).
+ */
+function applySet(row: UserRow, setClause: string, params: unknown[]): void {
+  let next = 0;
+  for (const assignment of setClause.split(",")) {
+    const [rawColumn, ...rest] = assignment.split("=");
+    const column = rawColumn!.trim();
+    const expression = rest.join("=").trim();
+    const target = row as unknown as Record<string, unknown>;
+
+    if (expression === "?") {
+      target[column] = params[next++] ?? null;
+    } else if (/^null$/i.test(expression)) {
+      target[column] = null;
+    }
+    // Anything else (COALESCE, arithmetic) is handled by an earlier branch.
+  }
+}
+
+/** Minimal SQL interpreter covering only the statements these routes issue. */
+const fakeDb = {
+  async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    if (/FROM users/i.test(sql)) {
+      const byEmail = /email = \?/.test(sql);
+      // Sign-in scopes the lookup to the site, so the email is not always the first parameter.
+      const match = byEmail ? params.includes(user.email) : user.id === params[0];
+      return match ? ([{ ...user }] as unknown as T[]) : [];
+    }
+    if (/FROM sites/i.test(sql)) return [{ id: user.site_id, name: "Test Site" }] as unknown as T[];
+    if (/FROM user_sessions/i.test(sql)) {
+      const [id, userId, siteId, now] = params as string[];
+      return deviceSessions.filter(
+        (session) =>
+          session.id === id &&
+          session.user_id === userId &&
+          session.site_id === siteId &&
+          !session.revoked_at &&
+          (now === undefined || session.expires_at > now),
+      ) as unknown as T[];
+    }
+    return [] as T[];
+  },
+  async run(sql: string, params: unknown[] = []): Promise<void> {
+    if (/^INSERT INTO user_sessions/i.test(sql)) {
+      const [id, userId, siteId, , , , , expiresAt] = params as string[];
+      deviceSessions.push({
+        id: id!,
+        user_id: userId!,
+        site_id: siteId!,
+        expires_at: expiresAt!,
+        revoked_at: null,
+      });
+      return;
+    }
+    if (/UPDATE users SET token_version/i.test(sql)) {
+      user.token_version += 1;
+      return;
+    }
+    const setClause = /UPDATE users SET (.+?) WHERE/i.exec(sql)?.[1];
+    if (!setClause) return;
+    applySet(user, setClause, params);
+  },
+  async execute(sql: string, params: unknown[] = []): Promise<number> {
+    if (/UPDATE user_sessions SET revoked_at/i.test(sql)) {
+      const [revokedAt, id, userId, siteId] = params as string[];
+      const session = deviceSessions.find(
+        (row) => row.id === id && row.user_id === userId && row.site_id === siteId && !row.revoked_at,
+      );
+      if (!session) return 0;
+      session.revoked_at = revokedAt!;
+      return 1;
+    }
+    return 0;
+  },
+  async close(): Promise<void> {},
+};
+
+vi.mock("../../../../src/lib/database/db.js", () => ({
+  getDb: async () => fakeDb,
+  getControlDb: async () => fakeDb,
+  resetDb: () => {},
+}));
+vi.mock("../../../../src/lib/email/mail.js", () => ({
+  sendMail: async () => ({ ok: true }),
+  sendTemplateMail: async () => ({ ok: true }),
+  notifyAdmin: async () => ({ ok: true }),
+}));
+const adminPath = vi.hoisted(() => ({ path: "/admin" }));
+vi.mock("../../../../src/lib/admin/admin-path.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/admin/admin-path.js")>()),
+  getAdminPathConfig: async () => ({ path: adminPath.path, oldPathBehavior: "not_found" }),
+}));
+const siteState = vi.hoisted(() => ({ closed: false }));
+vi.mock("../../../../src/lib/settings/site-visibility.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/settings/site-visibility.js")>()),
+  isSiteClosed: async () => siteState.closed,
+}));
+/** Actions the routes send to plugins, so a test can see `auth.login` / `auth.logout`. */
+const dispatched: Array<{ event: string; payload: unknown }> = [];
+vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
+  getRuntimeHooks: () => ({
+    dispatchAction: async (event: string, payload: unknown) => {
+      dispatched.push({ event, payload });
+    },
+    applyFilter: async (_name: string, value: unknown) => value,
+    has: () => false,
+  }),
+  ensurePluginRuntime: async () => {},
+  getPluginLoader: () => null,
+}));
+
+
+const STOREFRONT = "jfk_storefront";
+const OTHER_FRONTEND = "jfk_other";
+const MANAGEMENT = "jfk_management";
+const keyState = vi.hoisted(() => ({
+  allowedIps: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] as string[],
+  rejection: null as string | null,
+  used: [] as string[],
+  audits: [] as Array<{ action: string; detail?: string | null }>,
+}));
+/** An account with a passkey, when a test turns it on; every passkey check is recorded. */
+const passkeyState = { enabled: false, checked: 0 };
+vi.mock("../../../../src/lib/auth/webauthn/ceremonies.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/lib/auth/webauthn/ceremonies.js")>();
+  return {
+    ...actual,
+    usablePasskeys: async (...args: Parameters<typeof actual.usablePasskeys>) =>
+      passkeyState.enabled
+        ? { policy: { mode: "allow", userVerification: "preferred" }, mode: "allow", passkeys: [{ id: "passkey-1" }] }
+        : actual.usablePasskeys(...args),
+    verifyPasskeyForAccount: async () => {
+      passkeyState.checked++;
+      return { ok: true };
+    },
+  };
+});
+vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/lib/auth/api-keys.js")>();
+  const record = (id: string, frontendShoppers: boolean) => ({
+    id,
+    name: id === "key-storefront" ? "Storefront" : "Other",
+    capabilities: ["content:read"],
+    scope: {},
+    allowedIps: keyState.allowedIps,
+    allowedOrigins: [],
+    rateLimitPerMin: null,
+    frontendShoppers,
+    frontendAccountUrl: frontendShoppers ? "https://shop.example/account" : null,
+  });
+  return {
+    ...actual,
+    verifyApiKey: async (token: string) => {
+      const ids: Record<string, [string, boolean]> = {
+        [STOREFRONT]: ["key-storefront", true],
+        [OTHER_FRONTEND]: ["key-other", true],
+        [MANAGEMENT]: ["key-management", false],
+      };
+      const known = ids[token];
+      if (!known) return null;
+      return {
+        record: record(known[0], known[1]),
+        owner: { userId: "owner", siteId: "22222222-2222-4222-8222-222222222222", role: "administrator" },
+        rejection: keyState.rejection,
+      };
+    },
+    recordApiKeyUse: async (id: string) => void keyState.used.push(id),
+  };
+});
+vi.mock("../../../../src/lib/tenancy/quotas.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/tenancy/quotas.js")>()),
+  enforceQuota: async () => null,
+}));
+vi.mock("../../../../src/lib/http/manage-api-settings.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/http/manage-api-settings.js")>()),
+  getManageApiRateLimit: async () => 1000,
+}));
+vi.mock("../../../../src/lib/security/audit-log.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/security/audit-log.js")>()),
+  auditLog: async (entry: { action: string; detail?: string | null }) => void keyState.audits.push({ action: entry.action, detail: entry.detail ?? null }),
+}));
+const { default: authRoutes } = await import("../../../../src/routes/auth/auth.js");
+const { csrfProtection } = await import("../../../../src/middleware/csrf.js");
+const { optionalSession, requireSession } = await import("../../../../src/middleware/auth.js");
+const { frontendClientAuth, frontendClientRateLimit, frontendClientRefusalLimit } = await import("../../../../src/middleware/frontend-client.js");
+const { hashPassword } = await import("../../../../src/lib/auth/password.js");
+const { resetRateLimits } = await import("../../../../src/lib/security/rate-limit.js");
+
+let server: Server;
+let base: string;
+
+type Call = { status: number; body: Record<string, any>; cookies: string[] };
+
+async function call(method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<Call> {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any>, cookies: res.headers.getSetCookie?.() ?? [] };
+}
+
+/** The headers a frontend server sends: its key, and the shopper's token, address and browser when it has them. */
+function frontend(token?: string, key = STOREFRONT, extra: Record<string, string> = {}): Record<string, string> {
+  return {
+    authorization: `Bearer ${key}`,
+    "x-justflows-shopper-ip": "203.0.113.9",
+    "x-justflows-shopper-agent": "Shopper Browser 1.0",
+    ...(token ? { "x-justflows-shopper": token } : {}),
+    ...extra,
+  };
+}
+
+async function signIn(extra: Record<string, unknown> = {}, headers = frontend()): Promise<Call> {
+  return call("POST", "/api/auth/login", headers, { email: user.email, password: "correct-horse-battery", ...extra });
+}
+
+beforeAll(async () => {
+  const app = express();
+  app.set("trust proxy", "loopback");
+  app.use((req, _res, next) => {
+    req.cookies = Object.fromEntries(
+      (req.headers.cookie ?? "")
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const separator = part.indexOf("=");
+          return [part.slice(0, separator), decodeURIComponent(part.slice(separator + 1))];
+        }),
+    );
+    next();
+  });
+  app.use(express.json());
+  app.use(frontendClientRefusalLimit, frontendClientAuth, frontendClientRateLimit);
+  app.use("/api", csrfProtection);
+  app.use("/api/auth", authRoutes);
+  /** Stand-ins for a shopper route (requireSession) and a guest-friendly one (optionalSession). */
+  app.get("/api/probe/me", requireSession, (req, res) => res.json({ userId: req.session!.userId, role: req.session!.role }));
+  app.post("/api/probe/basket", optionalSession, (req, res) =>
+    res.json({ userId: req.session?.userId ?? null, ip: req.ip, client: req.frontendClient?.name ?? null }),
+  );
+  app.get("/api/probe/link", async (_req, res) => {
+    const { frontendAccountLink } = await import("../../../../src/lib/auth/frontend-shoppers.js");
+    res.json({ link: frontendAccountLink("sign-in") });
+  });
+  server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((r) => server.once("listening", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(() => {
+  server?.close();
+});
+
+beforeEach(async () => {
+  resetRateLimits();
+  await frontendClientRefusalLimit.resetKey("127.0.0.1");
+  passkeyState.enabled = false;
+  passkeyState.checked = 0;
+  adminPath.path = "/admin";
+  siteState.closed = false;
+  keyState.allowedIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+  keyState.rejection = null;
+  keyState.used = [];
+  keyState.audits = [];
+  user = {
+    id: "11111111-1111-4111-8111-111111111111",
+    site_id: "22222222-2222-4222-8222-222222222222",
+    email: "shopper@example.com",
+    password_hash: await hashPassword("correct-horse-battery"),
+    role: "subscriber",
+    token_version: 0,
+    totp_secret: null,
+    totp_confirmed_at: null,
+    totp_recovery_codes: null,
+  };
+  deviceSessions = [];
+});
+
+describe("shopper sign-in through a frontend client", () => {
+  it("returns a shopper token on a device session, and sets no cookie", async () => {
+    const res = await signIn();
+    expect(res.status).toBe(200);
+    expect(res.body.shopperToken).toMatch(/^jfs_/);
+    expect(Date.parse(res.body.expiresAt)).toBeGreaterThan(Date.now() + 13 * 24 * 60 * 60 * 1000);
+    expect(res.body.redirectTo).toBeUndefined();
+    expect(res.cookies).toEqual([]);
+    expect(deviceSessions).toHaveLength(1);
+    expect(keyState.audits).toContainEqual({ action: "auth.login", detail: "password via frontend client Storefront" });
+  });
+
+  it("acts as that shopper on later calls, without cookies or CSRF", async () => {
+    const { body } = await signIn();
+    const me = await call("GET", "/api/probe/me", frontend(body.shopperToken));
+    expect(me.status).toBe(200);
+    expect(me.body).toEqual({ userId: user.id, role: "subscriber" });
+    expect(me.cookies).toEqual([]);
+
+    const basket = await call("POST", "/api/probe/basket", frontend(body.shopperToken), {});
+    expect(basket.status).toBe(200);
+    expect(basket.body).toEqual({ userId: user.id, ip: "203.0.113.9", client: "Storefront" });
+  });
+
+  it("answers a wrong password and a staff account exactly alike", async () => {
+    const wrong = await signIn({ password: "not-the-password" });
+    resetRateLimits();
+    user.role = "administrator";
+    const staff = await signIn();
+    resetRateLimits();
+    const staffWithPath = await signIn({ adminPath: "/admin" });
+    expect(wrong.status).toBe(401);
+    expect(staff.status).toBe(401);
+    expect(staff.body).toEqual(wrong.body);
+    expect(staffWithPath.body).toEqual(wrong.body);
+    expect(deviceSessions).toHaveLength(0);
+  });
+
+  it("follows the member sign-in while the site is closed", async () => {
+    siteState.closed = true;
+    expect((await signIn()).status).toBe(503);
+  });
+});
+
+describe("what a shopper token can never do", () => {
+  it("works only with the key that signed the shopper in", async () => {
+    const { body } = await signIn();
+    const other = await call("GET", "/api/probe/me", frontend(body.shopperToken, OTHER_FRONTEND));
+    expect(other.status).toBe(401);
+    expect(other.body.code).toBe("shopper_token_invalid");
+    const bare = await call("GET", "/api/probe/me", { "x-justflows-shopper": body.shopperToken });
+    expect(bare.status).toBe(401);
+  });
+
+  it("is refused as a session cookie", async () => {
+    const { body } = await signIn();
+    const cookie = `jf_session=${encodeURIComponent(String(body.shopperToken).slice(4))}`;
+    expect((await call("GET", "/api/probe/me", { cookie })).status).toBe(401);
+  });
+
+  it("stops working once the account becomes staff", async () => {
+    const { body } = await signIn();
+    user.role = "administrator";
+    expect((await call("GET", "/api/probe/me", frontend(body.shopperToken))).status).toBe(401);
+  });
+
+  it("gives each shopper only their own identity", async () => {
+    const first = await signIn();
+    const firstId = user.id;
+    user = { ...user, id: "33333333-3333-4333-8333-333333333333", email: "second@example.com" };
+    resetRateLimits();
+    const second = await signIn();
+    expect((await call("GET", "/api/probe/me", frontend(second.body.shopperToken))).body.userId).toBe(user.id);
+    /** The first token names the first account, which this harness no longer holds, so it resolves to nobody. */
+    const stale = await call("GET", "/api/probe/me", frontend(first.body.shopperToken));
+    expect(stale.status).toBe(401);
+    expect(stale.body.userId).not.toBe(user.id);
+    expect(firstId).not.toBe(user.id);
+  });
+
+  it("ends with sign-out, which revokes only that device session", async () => {
+    const { body } = await signIn();
+    const out = await call("POST", "/api/auth/logout", frontend(body.shopperToken), {});
+    expect(out.status).toBe(200);
+    expect(out.cookies).toEqual([]);
+    expect(deviceSessions[0]?.revoked_at).toBeTruthy();
+    expect((await call("GET", "/api/probe/me", frontend(body.shopperToken))).status).toBe(401);
+  });
+});
+
+describe("guests and the frontend client key", () => {
+  it("lets a guest through as anonymous, with the shopper's address", async () => {
+    const basket = await call("POST", "/api/probe/basket", frontend(), {});
+    expect(basket.status).toBe(200);
+    expect(basket.body).toEqual({ userId: null, ip: "203.0.113.9", client: "Storefront" });
+    expect(keyState.used).toEqual(["key-storefront"]);
+  });
+
+  it("ignores a cookie session sent along with the key", async () => {
+    const res = await call("GET", "/api/probe/me", frontend(undefined, STOREFRONT, { cookie: "jf_session=anything" }));
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses the key from an address it does not allow, from a browser, or once revoked", async () => {
+    keyState.allowedIps = ["10.0.0.5"];
+    expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(401);
+    keyState.allowedIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+    expect((await call("POST", "/api/probe/basket", frontend(undefined, STOREFRONT, { origin: "https://shop.example" }), {})).status).toBe(401);
+    keyState.rejection = "revoked";
+    expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(401);
+    expect(keyState.audits.filter((entry) => entry.action === "apikey.auth_failed")).toHaveLength(3);
+  });
+
+  it("points email links at the key's account page for the rest of the request, and only then", async () => {
+    expect((await call("GET", "/api/probe/link", frontend())).body.link).toBe("https://shop.example/account?action=sign-in");
+    expect((await call("GET", "/api/probe/link")).body.link).toBeNull();
+    expect((await call("GET", "/api/probe/link", { authorization: `Bearer ${MANAGEMENT}` })).body.link).toBeNull();
+  });
+
+  it("leaves a management key to the routes' own checks", async () => {
+    const res = await call("POST", "/api/probe/basket", { authorization: `Bearer ${MANAGEMENT}` }, {});
+    expect(res.status).toBe(200);
+    expect(res.body.client).toBeNull();
+  });
+
+  it("does not let a forwarded address be anything but an IP address", async () => {
+    const res = await call("POST", "/api/probe/basket", frontend(undefined, STOREFRONT, { "x-justflows-shopper-ip": "not-an-ip" }), {});
+    expect(res.body.ip).not.toBe("not-an-ip");
+  });
+});
+
+describe("second factors through a frontend client", () => {
+  it("never checks a passkey answer a frontend server sends", async () => {
+    passkeyState.enabled = true;
+    const passkey = {
+      ceremonyId: "a".repeat(64),
+      credential: { id: "passkey-1", rawId: "passkey-1", type: "public-key", response: { clientDataJSON: "e30" } },
+    };
+    const res = await signIn({ passkey });
+    expect(res.status).toBe(401);
+    expect(res.body.totpRequired).toBe(true);
+    expect(res.body.passkeyRequired).toBeUndefined();
+    expect(res.body.shopperToken).toBeUndefined();
+    expect(passkeyState.checked).toBe(0);
+  });
+});
+
+describe("refused frontend client requests", () => {
+  it("stops an address after 60 refusals a minute, before the key is looked up", async () => {
+    keyState.rejection = "revoked";
+    for (let attempt = 0; attempt < 60; attempt++) {
+      expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(401);
+    }
+    keyState.rejection = null;
+    keyState.audits = [];
+    const blocked = await call("POST", "/api/probe/basket", frontend(), {});
+    expect(blocked.status).toBe(429);
+    expect(keyState.audits).toEqual([]);
+  });
+
+  it("counts a refused shopper token, but never an accepted request", async () => {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(200);
+    }
+    for (let attempt = 0; attempt < 60; attempt++) {
+      expect((await call("GET", "/api/probe/me", frontend("jfs_not-a-token"))).status).toBe(401);
+    }
+    expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(429);
+  });
+
+  it("treats an empty shopper header as a guest", async () => {
+    const basket = await call("POST", "/api/probe/basket", frontend(undefined, STOREFRONT, { "x-justflows-shopper": " " }), {});
+    expect(basket.status).toBe(200);
+    expect(basket.body.userId).toBeNull();
+  });
+
+  it("leaves requests without a key alone", async () => {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      expect((await call("GET", "/api/probe/me")).status).toBe(401);
+    }
+  });
+});
+
+describe("the auth OpenAPI document", () => {
+  it("is served without a key, with the frontend client scheme", async () => {
+    const res = await call("GET", "/api/auth/openapi.json");
+    expect(res.status).toBe(200);
+    expect(res.body.servers).toEqual([{ url: "/api/auth" }]);
+    expect(res.body.components.securitySchemes.frontendClient).toMatchObject({ type: "http", scheme: "bearer" });
+  });
+});

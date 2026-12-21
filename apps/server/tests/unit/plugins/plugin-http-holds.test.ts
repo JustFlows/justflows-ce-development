@@ -65,6 +65,10 @@ beforeAll(async () => {
   router.register("justflows.store", "GET", "catalog", handler);
   router.register("justflows.review", "GET", "form", handler, { network: true });
   router.register("justflows.review", "GET", "queue", handler);
+  router.register("justflows.store", "GET", "out", async () => ({ externalRedirect: "https://shop.example/p/1?ref=mk" }));
+  router.register("justflows.store", "GET", "out-moved", async () => ({ externalRedirect: "https://shop.example/p/1", status: 307 }));
+  router.register("justflows.store", "GET", "out-bad", async () => ({ externalRedirect: "javascript:alert(1)" }));
+  router.register("justflows.store", "GET", "out-both", async () => ({ redirect: "/thanks", externalRedirect: "https://shop.example/" }));
   const app = express();
   app.use(express.json());
   app.use((req, res, next) => runWithTenant(context, () => dispatchPluginHttp(req, res, next)));
@@ -141,5 +145,30 @@ describe("platformOperator on the session", () => {
     mocks.operator = false;
     await fetch(`${base}/ext/justflows.store/catalog`);
     expect(mocks.seen.map((entry) => entry.operator)).toEqual([undefined, true, undefined]);
+  });
+});
+
+describe("external redirects (SDK 1.12.0)", () => {
+  it("send the browser to the shop with 302 and no-store", async () => {
+    const res = await fetch(`${base}/ext/justflows.store/out`, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://shop.example/p/1?ref=mk");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("keep a redirect status the plugin asked for", async () => {
+    const res = await fetch(`${base}/ext/justflows.store/out-moved`, { redirect: "manual" });
+    expect(res.status).toBe(307);
+  });
+
+  it("answer not found for an address the host refuses", async () => {
+    const res = await fetch(`${base}/ext/justflows.store/out-bad`, { redirect: "manual" });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("location")).toBeNull();
+  });
+
+  it("lose to a same-site redirect", async () => {
+    const res = await fetch(`${base}/ext/justflows.store/out-both`, { redirect: "manual" });
+    expect(res.headers.get("location")).toBe("/thanks");
   });
 });

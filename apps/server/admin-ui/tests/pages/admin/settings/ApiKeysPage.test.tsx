@@ -142,6 +142,45 @@ describe("ApiKeysPage", () => {
     expect(post?.body).toMatchObject({ name: "Reader", capabilities: ["content:read"] });
   });
 
+  it("creates a frontend client key: content:read only, from named server addresses", async () => {
+    const user = userEvent.setup();
+    render(<ApiKeysPage />);
+    await screen.findByRole("heading", { name: "apiKeys.title" });
+
+    await user.type(screen.getByLabelText("apiKeys.name"), "Storefront");
+    await user.click(screen.getByRole("checkbox", { name: "apiKeys.frontendShoppers" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("apiKeys.frontendShoppersNeeds");
+    expect(screen.getByRole("button", { name: "apiKeys.add" })).toBeDisabled();
+
+    await user.type(screen.getByLabelText("apiKeys.allowedIps"), "10.0.0.5");
+    expect(screen.getByRole("button", { name: "apiKeys.add" })).toBeDisabled();
+    await user.type(screen.getByLabelText("apiKeys.frontendAccountUrl"), "https://shop.example/account");
+    await user.click(screen.getByRole("button", { name: "apiKeys.add" }));
+
+    await waitFor(() => expect(screen.getByText("jfk_secret_shown_once")).toBeInTheDocument());
+    const post = calls.find((c) => c.url.endsWith("/api/api-keys") && c.method === "POST");
+    expect(post?.body).toMatchObject({
+      name: "Storefront",
+      capabilities: ["content:read"],
+      allowedIps: ["10.0.0.5"],
+      frontendShoppers: true,
+      frontendAccountUrl: "https://shop.example/account",
+    });
+  });
+
+  it("does not submit a frontend client key with more than content:read", async () => {
+    const user = userEvent.setup();
+    render(<ApiKeysPage />);
+    await screen.findByRole("heading", { name: "apiKeys.title" });
+    await user.type(screen.getByLabelText("apiKeys.name"), "Storefront");
+    await user.click(screen.getByRole("checkbox", { name: "apiKeys.frontendShoppers" }));
+    await user.type(screen.getByLabelText("apiKeys.allowedIps"), "10.0.0.5");
+    await user.type(screen.getByLabelText("apiKeys.frontendAccountUrl"), "https://shop.example/account");
+    await user.click(screen.getByText("apiKeys.selectedCapabilities"));
+    await user.click(screen.getByRole("checkbox", { name: "media:read" }));
+    expect(screen.getByRole("button", { name: "apiKeys.add" })).toBeDisabled();
+  });
+
   it("does not submit without a capability selected", async () => {
     const user = userEvent.setup();
     render(<ApiKeysPage />);

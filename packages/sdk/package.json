@@ -1,6 +1,6 @@
 {
   "name": "@justflows/sdk",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": false,
   "description": "Justflows SDK — stable public API for plugin and theme developers",
   "repository": {

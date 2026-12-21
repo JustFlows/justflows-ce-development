@@ -515,9 +515,13 @@ export async function ensurePluginRuntime(): Promise<void> {
         outboundFactory: (pluginId) => createPluginOutboundApi(pluginId),
         holdsFactory: (pluginId, permissions) => createPluginHoldsApi(pluginId, permissions),
         auditFactory: (pluginId) => createPluginAuditApi(pluginId),
-        runForSite: async (siteId, fn) => {
+        runForSite: async (siteId, fn, call) => {
           const { runPluginCallForSite } = await import("./plugin-call-site.js");
-          return runPluginCallForSite(siteId, fn);
+          return runPluginCallForSite(siteId, fn, call);
+        },
+        runOnMainSite: async (fn, call) => {
+          const { runPluginCallOnMainSite } = await import("./plugin-call-site.js");
+          return runPluginCallOnMainSite(fn, call);
         },
         quotasFactory: (pluginId, permissions, siteId) => createPluginQuotasApi(pluginId, permissions, siteId),
         quotasCleanup: unregisterPluginMeters,

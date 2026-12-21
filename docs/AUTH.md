@@ -328,6 +328,115 @@ to the member page `/login`. Staff whose site uses a custom admin path should
 sign in at their admin address first and then reopen the consent link; the
 screen says so.
 
+## Headless frontends (frontend clients)
+
+A separate frontend that calls Justflows only from its own server, such as a
+storefront, cannot use the session cookie: the cookie and the CSRF token belong
+to the Justflows host. A **frontend client** lets that server sign shoppers in
+and act for them instead.
+
+**Set it up.** Create a key under **Admin → Settings → API → Create key** and
+tick **Frontend client**. Such a key:
+
+- may hold `content:read` only, so it also works as the [read token](PUBLIC-API.md#restricted-mode);
+- must list at least one allowed IP: the frontend server's outgoing addresses;
+- must name its **account page address**, the frontend page that links in
+  emails open (see [Emails](#emails-for-a-frontend) below): `https`, or `http`
+  only for `localhost`;
+- is refused when a browser sends it (any `Origin` header), so keep it on the server;
+- is never a management key: the management API, MCP and plugin staff routes refuse it.
+
+**Sign a shopper in.** The frontend's server posts the shopper's details to the
+normal sign-in route, with the key instead of a cookie:
+
+```http
+POST /api/auth/login HTTP/1.1
+Authorization: Bearer jfk_…
+X-Justflows-Shopper-IP: 203.0.113.9
+X-Justflows-Shopper-Agent: Mozilla/5.0 …
+Content-Type: application/json
+
+{ "email": "shopper@example.com", "password": "…" }
+```
+
+The answer is `{ ok, role, shopperToken, expiresAt }` and sets no cookie. The
+same checks as the member page apply: rate limits, closed sites, and the second
+factor (send `totp` with an authenticator or recovery code; the passkey
+ceremony is bound to the site's own pages, so it is not offered here). A staff
+account gets exactly the wrong-password answer, as on the member page.
+
+**Act for the shopper.** On later calls the server sends the key plus
+`X-Justflows-Shopper: jfs_…`. The request then runs as that shopper wherever a
+session cookie works: `/api/auth/me`, the shopper's own sessions, and plugin
+routes such as Shop's basket, checkout, orders, returns and account. No CSRF
+token is needed, because no cookie is sent. Without `X-Justflows-Shopper` the
+request runs as a guest. `POST /api/auth/logout` with the token ends that
+device session.
+
+The shopper token:
+
+- is a normal device session, 14 days like a browser sign-in, which the shopper
+  sees and can sign out in their own session list (named after the forwarded
+  browser, or the key);
+- works only with the key that signed the shopper in, and never as a cookie;
+- stops working when the session is signed out or revoked, the password
+  changes, the key is revoked, or the account becomes staff. A token that is
+  expired or made with another key gets `401` with
+  `code: "shopper_token_invalid"`: forget it and treat the shopper as signed
+  out.
+
+**Register a shopper.** Get a form token (and the CAPTCHA settings, if any)
+from `GET /api/auth/registration` on the server, show the form, then post it
+to `POST /api/auth/register` with the key. The same checks apply as on the
+member page: registration must be open, the form token is single-use, the
+CAPTCHA token from the browser is checked against the shopper's address, and
+the same limits. The answer is `201 { ok, role, shopperToken, expiresAt }`,
+the shopper signed in. When new accounts would get a staff role, registration
+through a frontend client is closed (`403`). An email that belongs to a guest
+account answers `202 { ok, emailed: true }` and mails the claim link, as on the
+member page.
+
+**Forgot and reset a password.** `POST /api/auth/password/forgot`,
+`POST /api/auth/password/reset/verify` and `POST /api/auth/password/reset`
+work with the key exactly as on the member page, with the token from the
+link. They only ever serve members: an `adminPath` sent along is ignored, so a
+staff account gets nothing. A reset never signs the shopper in; sign in after.
+
+**Type your client.** `GET /api/auth/openapi.json` describes these routes as
+OpenAPI 3.1: request bodies, answers, the shopper headers and the frontend
+client key. It needs no key, because it describes routes, not data.
+
+### Emails for a frontend
+
+Every email sent while a frontend client's request is handled links to the
+key's account page instead of a page on this site, including emails a plugin
+sends during that request (such as Shop making an account at checkout). The
+link carries `action` and, for a password link, `token`; any query the address
+already has is kept:
+
+| Email | Link |
+| --- | --- |
+| Password reset | `<account page>?action=reset-password&token=…` |
+| Set a first password (claiming a guest account) | `<account page>?action=set-password&token=…` |
+| Account created | `<account page>?action=sign-in` |
+
+The page shows the matching form and posts the token back through the server
+(`/api/auth/password/reset`). Staff emails keep linking to the admin's own
+pages.
+
+**Addresses.** `X-Justflows-Shopper-IP`, when it is a valid IP address, stands
+in for the frontend server's address for the rest of the request, so the
+per-address limits and the audit log see each shopper. The key's own allowed
+IPs still check the server's address, and the key's rate limit (its own, else
+the management API default) caps the frontend as a whole.
+
+Refused keys are audited as `apikey.auth_failed`; sign-ins as `auth.login` with
+the detail `password via frontend client <key name>`. An address that collects
+60 refused requests in a minute (keys refused, or shopper tokens that no longer
+work) gets `429` for the rest of that minute, before its key is even looked up.
+Accepted requests are never counted, so a busy frontend server is held only by
+its key's own limit.
+
 ## Guest accounts
 
 People who book, buy, or ask for help without signing up still get an account

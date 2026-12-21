@@ -24,6 +24,38 @@ export interface SessionPayload {
    * Optional so that tokens issued before this field existed still verify.
    */
   tv?: number;
+  /**
+   * The frontend client (API key id) a shopper token was issued to
+   * (frontend-shoppers.ts). Set only on shopper tokens: a cookie carrying it
+   * is refused, and the token works only together with that key.
+   */
+  fc?: string;
+}
+
+/** A verified frontend client on this request, set by the frontend client middleware. */
+export interface FrontendClientContext {
+  keyId: string;
+  name: string;
+  siteId: string;
+  /** The frontend's account page, where emails sent for this request link. */
+  accountUrl: string | null;
+  /** The key's own requests-per-minute ceiling; null uses the site default. */
+  rateLimitPerMin: number | null;
+  /** The frontend server's own address, which the key's IP allowlist checks. */
+  connectionIp: string;
+  /** The shopper's browser, when the frontend forwarded it. */
+  shopperAgent: string | null;
+  /** The signed-in shopper's token payload; null for a guest. */
+  shopper: SessionPayload | null;
+}
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      frontendClient?: FrontendClientContext;
+    }
+  }
 }
 
 const EXAMPLE_SECRETS = new Set([
@@ -80,10 +112,17 @@ export function verifySessionToken(token: string): SessionPayload | null {
   return verify(token);
 }
 
+/**
+ * The session a request carries. A frontend client request runs as its
+ * shopper (or as a guest) and ignores any cookie; a cookie never carries a
+ * shopper token's payload.
+ */
 export function getSession(req: Request): SessionPayload | null {
+  if (req.frontendClient) return req.frontendClient.shopper;
   const token = req.cookies?.[COOKIE_NAME];
   if (!token || typeof token !== "string") return null;
-  return verify(token);
+  const payload = verify(token);
+  return payload && !payload.fc ? payload : null;
 }
 
 export function setSessionCookie(res: Response, payload: Omit<SessionPayload, "iat">): void {

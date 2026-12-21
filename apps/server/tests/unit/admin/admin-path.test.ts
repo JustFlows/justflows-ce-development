@@ -16,6 +16,8 @@ describe("admin path", () => {
     "/control/../room",
     "/control%2froom",
     "control-room",
+    "/sitemap.xsl",
+    "/sitemap.js",
   ])("rejects reserved or ambiguous path %s", (value) => {
     expect(() => validateAdminPath(value)).toThrow();
   });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import { activatePlugin, deactivatePlugin, getPlugin, markPluginError, pluginToDto } from "./plugins-db.js";
+import { activatePlugin, deactivatePlugin, getPlugin, markPluginError, pluginToDto, syncBundledPlugins } from "./plugins-db.js";
 import { auditLog } from "../security/audit-log.js";
 
 /**
@@ -43,8 +43,18 @@ export async function activatePluginAdmin(
   const { pluginHoldForSite, heldResponseBody } = await import("../tenancy/plugin-holds.js");
   const hold = await pluginHoldForSite(actor.siteId, pluginId);
   if (hold) return { status: 403, body: heldResponseBody(hold) };
-  const existing = await getPlugin(actor.siteId, pluginId);
-  if (existing?.status !== "active") {
+  /**
+   * A new site gets its bundled plugin rows when its plugin list is first read. An API or MCP
+   * call can come before that: activating then updated no row and still answered ok, leaving
+   * the plugin off. Bring the rows in first, and refuse a plugin this site does not have.
+   */
+  let existing = await getPlugin(actor.siteId, pluginId);
+  if (!existing) {
+    await syncBundledPlugins(actor.siteId);
+    existing = await getPlugin(actor.siteId, pluginId);
+    if (!existing) return { status: 404, body: { error: "Plugin not found" } };
+  }
+  if (existing.status !== "active") {
     const quota = await enforceQuota("plugins", actor.siteId, 1);
     if (quota) return { status: quota.status, body: { error: quota.error, code: quota.code, meter: quota.meter } };
   }
@@ -146,6 +156,10 @@ export async function deactivatePluginAdmin(
   pluginId: string,
   actor: PluginAdminActor,
 ): Promise<PluginAdminResult> {
+  /** An active plugin on this site that `requires` this one would keep running without it. */
+  const { pluginDependentsError } = await import("./plugin-requirements.js");
+  const dependents = await pluginDependentsError(actor.siteId, pluginId, "deactivate");
+  if (dependents) return { status: 409, body: { error: dependents } };
   const { runtimeDeactivatePlugin } = await import("./plugin-runtime.js");
   const { isInstallationRootSite } = await import("../tenancy/registry.js");
   const { otherSitesHaveActivePlugin } = await import("./plugin-multisite.js");

@@ -144,6 +144,12 @@
     "locales": "Idiomas (separados por comas, opcional)",
     "allowedIps": "IPs permitidas (separadas por comas, opcional)",
     "allowedOrigins": "Orígenes permitidos (separados por comas, opcional)",
+    "frontendShoppers": "Cliente frontend: el servidor de un frontend headless inicia la sesión de los clientes con esta clave",
+    "frontendShoppersHint": "La clave puede iniciar la sesión de clientes y actuar en su nombre (cesta, pago, pedidos, cuenta) con el token de cliente que recibe. Nunca sirve para cuentas del personal, nunca como clave de gestión y solo desde las direcciones IP permitidas. También puede leer la API pública.",
+    "frontendAccountUrl": "Dirección de la página de cuenta",
+    "frontendAccountUrlHint": "La página del frontend que abren los enlaces de los correos, por ejemplo https://shop.example.com/account. Recibe action (reset-password, set-password o sign-in) y, en un enlace de contraseña, token. Los correos enviados para este frontend nunca enlazan a este sitio.",
+    "frontendShoppersNeeds": "Un cliente frontend necesita la dirección de su página de cuenta, al menos una dirección IP permitida y solo la capacidad content:read.",
+    "frontendClientBadge": "Cliente frontend",
     "rateLimit": "Límite de solicitudes por minuto (opcional)",
     "expiresAt": "Caduca el (opcional)",
     "list": "Claves",
@@ -2565,7 +2571,10 @@
       "home": "Ir a Inicio",
       "details": "Detalles del error"
     },
-    "busy": "Procesando…"
+    "busy": "Procesando…",
+    "workspaceRestrictedTitle": "Aún no está en línea",
+    "workspaceRestricted": "Ya puedes crear y completar todo. Publicar, el sitio público y los pagos se activan en cuanto este espacio de trabajo complete un paso obligatorio.",
+    "workspaceRestrictedAction": "Ir a ese paso"
   },
   "mediaField": {
     "noImageSelected": "No hay ninguna imagen seleccionada",

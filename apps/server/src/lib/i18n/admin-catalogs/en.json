@@ -144,6 +144,12 @@
     "locales": "Locales (comma-separated, optional)",
     "allowedIps": "Allowed IPs (comma-separated, optional)",
     "allowedOrigins": "Allowed origins (comma-separated, optional)",
+    "frontendShoppers": "Frontend client: a headless frontend's server signs shoppers in with this key",
+    "frontendShoppersHint": "The key can sign shoppers in and act for them (basket, checkout, orders, account) with the shopper token it gets back. It never works for staff accounts, never as a management key, and only from the allowed IPs. It can also read the public API.",
+    "frontendAccountUrl": "Account page address",
+    "frontendAccountUrlHint": "The frontend page that links in emails open, such as https://shop.example.com/account. It gets action (reset-password, set-password or sign-in) and, for a password link, token. Emails sent for this frontend never link to this site.",
+    "frontendShoppersNeeds": "A frontend client needs its account page address, at least one allowed IP and only the content:read capability.",
+    "frontendClientBadge": "Frontend client",
     "rateLimit": "Rate limit per minute (optional)",
     "expiresAt": "Expires at (optional)",
     "list": "Keys",
@@ -3251,7 +3257,10 @@
       "home": "Go to Home",
       "details": "Error details"
     },
-    "busy": "Working…"
+    "busy": "Working…",
+    "workspaceRestrictedTitle": "Not live yet",
+    "workspaceRestricted": "You can build and fill everything now. Publishing, the public site and payments open once this workspace finishes a required step.",
+    "workspaceRestrictedAction": "Open that step"
   },
   "mediaField": {
     "noImageSelected": "No image selected",

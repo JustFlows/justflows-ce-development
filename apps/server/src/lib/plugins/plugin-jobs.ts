@@ -46,7 +46,7 @@ export function getPluginJobScheduler(): JobScheduler {
  * plugin is not active there. Runs inside `eachActiveSite`, so `getDb()` is
  * already that site's database.
  */
-async function pluginSiteContext(pluginId: string, siteId: string): Promise<TenantRequestContext | null> {
+export async function pluginSiteContext(pluginId: string, siteId: string): Promise<TenantRequestContext | null> {
   const db = await getDb();
   const active = await db
     .query<{ plugin_id: string }>("SELECT plugin_id FROM plugins WHERE site_id = ? AND status = 'active'", [siteId])

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 export { PluginLoader, PluginActivateTimeoutError, DEFAULT_ACTIVATE_TIMEOUT_MS, activatingPluginId } from "./loader.js";
+export type { PluginCallingSite, PluginSiteCall } from "./loader.js";
 export type {
   LoadedPlugin,
   PluginBlockRegistry,

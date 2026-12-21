@@ -33,14 +33,23 @@ export async function finishSignIn(
     ip: clientIp(req),
   });
   if (!sid) return false;
-  setSessionCookie(res, {
+  setSessionCookie(res, sessionPayloadFor(account, sid));
+  recordSignIn(req, account, method);
+  return true;
+}
+
+function sessionPayloadFor(account: SignInAccount, sid: string) {
+  return {
     sid,
     userId: account.id,
     siteId: account.site_id,
     role: account.role,
     email: account.email,
     tv: Number(account.token_version ?? 0),
-  });
+  };
+}
+
+function recordSignIn(req: Request, account: SignInAccount, detail: string): void {
   void auditLog({
     siteId: account.site_id,
     action: "auth.login",
@@ -48,10 +57,36 @@ export async function finishSignIn(
     actorEmail: account.email,
     actorRole: account.role,
     ...auditContext(req),
-    ...(method !== "password" ? { detail: method } : {}),
+    ...(detail !== "password" ? { detail: detail.slice(0, 200) } : {}),
   });
   void emitAuthEvent("auth.login", { userId: account.id, email: account.email, siteId: account.site_id });
-  return true;
+}
+
+/**
+ * Sign a shopper in for a frontend client (frontend-shoppers.ts): the same
+ * device session a browser sign-in opens, delivered as a shopper token
+ * instead of a cookie. The device carries the shopper's forwarded browser and
+ * address, so the shopper recognises it in their own session list. Returns
+ * null when the session could not be stored.
+ */
+export async function finishFrontendSignIn(
+  req: Request,
+  account: SignInAccount,
+  method: "password" | "registration" = "password",
+): Promise<{ shopperToken: string; expiresAt: string } | null> {
+  const client = req.frontendClient;
+  if (!client) return null;
+  const sid = await createDeviceSession({
+    userId: account.id,
+    siteId: account.site_id,
+    userAgent: client.shopperAgent ?? client.name,
+    ip: clientIp(req),
+  });
+  if (!sid) return null;
+  const { createShopperToken, shopperTokenExpiry } = await import("./frontend-shoppers.js");
+  const shopperToken = createShopperToken(sessionPayloadFor(account, sid), client.keyId);
+  recordSignIn(req, account, `${method} via frontend client ${client.name}`);
+  return { shopperToken, expiresAt: shopperTokenExpiry() };
 }
 
 /**

@@ -34,6 +34,6 @@ describe("type-based account export exclusions", () => {
       "/sitemap-nl.xml": "<urlset>\n  <url>\n    <loc>https://example.test/nl/over</loc>\n    <lastmod>2026-12-01</lastmod>\n  </url>\n</urlset>\n",
     };
     const result = await discoverRoutes(async (path) => (files[path] ? { ok: true, body: files[path]! } : { ok: false, body: "" }));
-    expect(result.paths).toEqual(expect.arrayContaining(["/sitemap.xsl", "/sitemap-nl.xml", "/nl/over"]));
+    expect(result.paths).toEqual(expect.arrayContaining(["/sitemap.xsl", "/sitemap.js", "/sitemap-nl.xml", "/nl/over"]));
   });
 });

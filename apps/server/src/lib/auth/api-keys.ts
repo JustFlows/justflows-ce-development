@@ -5,6 +5,7 @@ import { scopeAllows, type AccessResource, type AccessScope, type UserCapability
 import { getDb } from "../database/db.js";
 import { getEffectiveAccess } from "./access-policy.js";
 import { sqlTimestamp as sqlTime } from "../database/sql-time.js";
+import { normalizeFrontendAccountUrl } from "./frontend-shoppers.js";
 
 /**
  * Revocable API keys for the headless federated management API (#135).
@@ -35,6 +36,14 @@ export interface ApiKeyRecord {
   rateLimitPerMin: number | null;
   /** Whether MCP may list the tools that change users & roles for this key (off by default). */
   mcpUserTools: boolean;
+  /**
+   * A frontend client: a server-side headless frontend that signs shoppers in
+   * and acts for them (see frontend-shoppers.ts). Such a key is never a
+   * management identity, and it may carry `content:read` only.
+   */
+  frontendShoppers: boolean;
+  /** A frontend client's account page: where emails sent for its requests link. */
+  frontendAccountUrl: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -57,6 +66,14 @@ export interface VerifiedApiKey {
   owner: ApiKeyOwner;
   /** null when the key is currently usable; otherwise why it is not. */
   rejection: ApiKeyRejection | null;
+}
+
+/** A stored account page address: normalized, or null when cleared. Throws on an invalid one. */
+function accountUrlInput(value: string | null | undefined): string | null {
+  if (value === null || value === undefined || value.trim() === "") return null;
+  const url = normalizeFrontendAccountUrl(value);
+  if (!url) throw new ApiKeyError("The account page address must be an https URL (http only for localhost) without a user name, password or #fragment.");
+  return url;
 }
 
 /** Thrown for caller mistakes (bad capability set, unknown key). Mapped to 400. */
@@ -123,6 +140,8 @@ function rowToRecord(row: Record<string, unknown>): ApiKeyRecord {
     allowedOrigins: parseJsonArray(row.allowed_origins_json),
     rateLimitPerMin: row.rate_limit_per_min == null ? null : Number(row.rate_limit_per_min),
     mcpUserTools: row.mcp_user_tools === true || Number(row.mcp_user_tools) === 1,
+    frontendShoppers: row.frontend_shoppers === true || Number(row.frontend_shoppers) === 1,
+    frontendAccountUrl: row.frontend_account_url == null || row.frontend_account_url === "" ? null : String(row.frontend_account_url),
     expiresAt: toIso(row.expires_at),
     revokedAt: toIso(row.revoked_at),
     lastUsedAt: toIso(row.last_used_at),
@@ -134,7 +153,7 @@ function rowToRecord(row: Record<string, unknown>): ApiKeyRecord {
 }
 
 const SELECT_COLUMNS =
-  "id, site_id, name, key_prefix, owner_user_id, created_by, capabilities_json, scopes_json, allowed_ips_json, allowed_origins_json, rate_limit_per_min, mcp_user_tools, expires_at, revoked_at, last_used_at, last_used_ip, request_count, created_at, updated_at";
+  "id, site_id, name, key_prefix, owner_user_id, created_by, capabilities_json, scopes_json, allowed_ips_json, allowed_origins_json, rate_limit_per_min, mcp_user_tools, frontend_shoppers, frontend_account_url, expires_at, revoked_at, last_used_at, last_used_ip, request_count, created_at, updated_at";
 
 export async function listApiKeys(siteId: string): Promise<ApiKeyRecord[]> {
   const rows = await (
@@ -253,7 +272,36 @@ export interface CreateApiKeyInput {
   allowedOrigins?: string[];
   rateLimitPerMin?: number | null;
   mcpUserTools?: boolean;
+  frontendShoppers?: boolean;
+  frontendAccountUrl?: string | null;
   expiresAt?: string | null;
+}
+
+/** The only capability a frontend client key may carry, for the restricted public API. */
+export const FRONTEND_CLIENT_CAPABILITIES: readonly UserCapability[] = ["content:read" as UserCapability];
+
+/**
+ * A frontend client signs shoppers in from a known server. It may only read
+ * public content besides that, it must name the addresses it calls from, so a
+ * leaked key cannot be used from anywhere else, and it must name its account
+ * page, so no email sent for it links to this site's own pages.
+ */
+function assertFrontendClientShape(
+  frontendShoppers: boolean,
+  capabilities: readonly UserCapability[],
+  allowedIps: readonly string[],
+  accountUrl: string | null,
+): void {
+  if (!frontendShoppers) return;
+  if (!accountUrl) {
+    throw new ApiKeyError("A frontend client key needs its account page address: an https URL on the frontend, where links in emails go.");
+  }
+  if (capabilities.some((capability) => !FRONTEND_CLIENT_CAPABILITIES.includes(capability))) {
+    throw new ApiKeyError("A frontend client key can only have the content:read capability.");
+  }
+  if (allowedIps.length === 0) {
+    throw new ApiKeyError("A frontend client key needs at least one allowed IP address: the server the frontend runs on.");
+  }
 }
 
 export async function createApiKey(
@@ -261,6 +309,9 @@ export async function createApiKey(
 ): Promise<{ record: ApiKeyRecord; secret: string }> {
   const capabilities = [...new Set(input.capabilities)];
   const scope = normalizeScope(input.scope);
+  const allowedIps = sanitizeStringList(input.allowedIps, 50);
+  const accountUrl = accountUrlInput(input.frontendAccountUrl);
+  assertFrontendClientShape(input.frontendShoppers === true, capabilities, allowedIps, accountUrl);
   assertKeyWithinActor(capabilities, scope, await getEffectiveAccess(input.owner.userId, input.owner.siteId, input.owner.role));
 
   const { secret, keyPrefix, keyHash } = generateApiKeySecret();
@@ -274,9 +325,9 @@ export async function createApiKey(
     `INSERT INTO api_keys
        (id, site_id, name, key_prefix, key_hash, owner_user_id, created_by,
         capabilities_json, scopes_json, allowed_ips_json, allowed_origins_json,
-        rate_limit_per_min, mcp_user_tools, expires_at, revoked_at, last_used_at, last_used_ip,
+        rate_limit_per_min, mcp_user_tools, frontend_shoppers, frontend_account_url, expires_at, revoked_at, last_used_at, last_used_ip,
         request_count, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 0, ?, ?)`,
     [
       id,
       input.siteId,
@@ -287,10 +338,12 @@ export async function createApiKey(
       input.owner.userId,
       JSON.stringify(capabilities),
       JSON.stringify(scope),
-      JSON.stringify(sanitizeStringList(input.allowedIps, 50)),
+      JSON.stringify(allowedIps),
       JSON.stringify(sanitizeStringList(input.allowedOrigins, 50)),
       input.rateLimitPerMin ?? null,
       input.mcpUserTools === true,
+      input.frontendShoppers === true,
+      accountUrl,
       expiresAt,
       now,
       now,
@@ -310,6 +363,8 @@ export interface UpdateApiKeyInput {
   allowedOrigins?: string[];
   rateLimitPerMin?: number | null;
   mcpUserTools?: boolean;
+  frontendShoppers?: boolean;
+  frontendAccountUrl?: string | null;
   expiresAt?: string | null;
 }
 
@@ -357,6 +412,15 @@ export async function updateApiKey(
     sets.push("mcp_user_tools = ?");
     params.push(patch.mcpUserTools === true);
   }
+  if (patch.frontendShoppers !== undefined) {
+    sets.push("frontend_shoppers = ?");
+    params.push(patch.frontendShoppers === true);
+  }
+  const nextAccountUrl = patch.frontendAccountUrl !== undefined ? accountUrlInput(patch.frontendAccountUrl) : existing.frontendAccountUrl;
+  if (patch.frontendAccountUrl !== undefined) {
+    sets.push("frontend_account_url = ?");
+    params.push(nextAccountUrl);
+  }
   if (patch.expiresAt !== undefined) {
     sets.push("expires_at = ?");
     params.push(patch.expiresAt ? sqlTime(new Date(patch.expiresAt)) : null);
@@ -369,6 +433,12 @@ export async function updateApiKey(
   if (patch.capabilities !== undefined || patch.scope !== undefined) {
     assertKeyWithinActor(nextCapabilities, nextScope, access);
   }
+  assertFrontendClientShape(
+    patch.frontendShoppers ?? existing.frontendShoppers,
+    nextCapabilities,
+    patch.allowedIps !== undefined ? sanitizeStringList(patch.allowedIps, 50) : existing.allowedIps,
+    nextAccountUrl,
+  );
 
   sets.push("updated_at = ?");
   params.push(sqlTime());

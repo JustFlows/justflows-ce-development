@@ -144,6 +144,12 @@
     "locales": "Talen (kommagescheiden, optioneel)",
     "allowedIps": "Toegestane IP's (kommagescheiden, optioneel)",
     "allowedOrigins": "Toegestane origins (kommagescheiden, optioneel)",
+    "frontendShoppers": "Frontendclient: de server van een headless frontend meldt klanten aan met deze sleutel",
+    "frontendShoppersHint": "De sleutel kan klanten aanmelden en namens hen handelen (winkelwagen, afrekenen, bestellingen, account) met het klanttoken dat hij terugkrijgt. Hij werkt nooit voor medewerkersaccounts, nooit als beheersleutel en alleen vanaf de toegestane IP-adressen. Hij kan ook de openbare API lezen.",
+    "frontendAccountUrl": "Adres van de accountpagina",
+    "frontendAccountUrlHint": "De frontendpagina die links in e-mails openen, bijvoorbeeld https://shop.example.com/account. Ze krijgt action (reset-password, set-password of sign-in) en bij een wachtwoordlink token. E-mails voor deze frontend linken nooit naar deze site.",
+    "frontendShoppersNeeds": "Een frontendclient heeft het adres van zijn accountpagina nodig, minstens één toegestaan IP-adres en alleen de bevoegdheid content:read.",
+    "frontendClientBadge": "Frontendclient",
     "rateLimit": "Verzoeklimiet per minuut (optioneel)",
     "expiresAt": "Verloopt op (optioneel)",
     "list": "Sleutels",
@@ -2562,7 +2568,10 @@
       "home": "Naar Start",
       "details": "Foutdetails"
     },
-    "busy": "Bezig…"
+    "busy": "Bezig…",
+    "workspaceRestrictedTitle": "Nog niet live",
+    "workspaceRestricted": "Je kunt nu alles opbouwen en vullen. Publiceren, de openbare site en betalingen gaan open zodra deze werkruimte een verplichte stap heeft afgerond.",
+    "workspaceRestrictedAction": "Naar die stap"
   },
   "mediaField": {
     "noImageSelected": "Geen afbeelding geselecteerd",

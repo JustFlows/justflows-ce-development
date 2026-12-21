@@ -803,13 +803,19 @@ ctx.http.get("owner/menu", async () => ({ body: { visible: await stillToDo() } }
 ```
 
 The row stays out of the sidebar until the route answers `{ visible: true }`;
-any other answer, an error, or a refused request leaves it out. A plugin
-section whose rows are all hidden is left out too. The admin asks with the
+any other answer, an error, or a refused request leaves it out. The same goes
+for the page's tab in the plugin's section, the command palette and the phone
+menu. A plugin section whose rows are all hidden is left out too. The admin asks with the
 signed-in user's session on each page change, with `?locale=` like a badge,
 and on a full page load the server asks it first, like a badge.
 The page itself stays reachable by its address, so it should still say
 something sensible when opened. Older cores ignore `visibility` and always
 list the row.
+
+The same route decides a menu item with `contentType`, a plugin screen shown
+as a tab in that content type's editor: the tab appears only once the route
+answers `{ visible: true }`. A product tab that applies to some sites only
+(a network plugin's, say) answers `{ visible: false }` everywhere else.
 
 ### Search actions
 
@@ -1125,6 +1131,41 @@ ctx.http.get("verify", handler, { network: true });
   platform operators only. It is the menu, not a guard: check
   `req.session?.platformOperator === true` in the route.
 
+### Calling a plugin on another site (SDK 1.12.0)
+
+`ctx.plugins.call(pluginId, { method, path, siteId })` runs another plugin's
+route inside the site `siteId`, for a plugin with `platform:tenancy`. A site
+of the caller's own workspace is always allowed. From the main site, an
+active site of **any** workspace is allowed too, unless an AI agent, API key
+or connected app is behind the work; each such call writes
+`plugin.cross_workspace_call` to the main site's audit log. The called route
+sees the header `x-jf-plugin-caller` (set only on in-process calls; the host
+strips it from HTTP requests) and still decides who may read what. See
+[Multisite](MULTISITE.md) for the full rules.
+
+```ts
+const response = await ctx.plugins?.call("justflows.shop", {
+  method: "GET",
+  path: "feed/products",
+  siteId: merchantSiteId,
+});
+```
+
+**Your own route on the main site.** With `mainSite: true` and the caller's
+own plugin id, the host runs that route as the installation's main site, from
+any site. The handler receives `req.site` (`siteId`, `tenantId`, `rootSite`):
+the calling site as the host knows it, so the main site can act for that
+workspace only. It needs `platform:tenancy`, cannot be combined with
+`siteId`, and is refused when an AI agent, API key or connected app is behind
+the work. Check `x-jf-plugin-caller` in the route, so a browser request to the
+same path is turned away. Without `mainSite`, a plugin calling itself is
+refused.
+
+```ts
+/** On a workspace site: ask the main site, which reads req.site. */
+const status = await ctx.plugins?.call("acme.billing", { method: "GET", path: "workspace/status", mainSite: true });
+```
+
 ### Workspace holds and the audit log (SDK 1.5.0)
 
 `ctx.holds` keeps a plugin off in a workspace until it is lifted. It needs
@@ -1139,7 +1180,7 @@ await ctx.holds?.set({
   tenantId: EVERY_WORKSPACE,
   pluginId: "justflows.store",
   reason: "Verify your account to use Shop.",
-  actionPath: "/admin/plugins/justflows.kyc/verify",
+  actionPath: "/admin/plugins/acme.verify/start",
 });
 await ctx.holds?.set({ tenantId: workspaceId, pluginId: "justflows.store", effect: "release" });
 await ctx.holds?.set({ tenantId: workspaceId, pluginId: "justflows.store", startsAt: inFourteenDays });
@@ -1218,7 +1259,9 @@ of being skipped. Backfills and other data changes are the plugin's own
 ordered migrations. A common approach records each one in a plugin table and
 uses a unique row as its lock.
 
-Set `"requires": ["justflows.acme"]` when this plugin cannot stand alone. Install is refused until each listed plugin is already installed on this site. Activation is refused until each one is active. A plugin cannot list itself.
+Set `"requires": ["justflows.acme"]` when this plugin cannot stand alone. Install is refused until each listed plugin is already installed on this site. Activation is refused until each one is active. The other way round, a required plugin cannot be deactivated while an active plugin on the same site requires it, nor deleted while an active plugin on any site does: the admin and the management API answer 409 and name the plugins to deactivate first. A plugin cannot list itself.
+
+A plugin that only works better with another one does not list it: it calls the other plugin with `ctx.plugins.call`, which answers 404 while that plugin is not active on the site, and treats that as the feature being off. Routes meant only for another plugin check the caller in the `x-jf-plugin-caller` header, which the host sets on plugin calls and strips from browser requests.
 
 Set `"allowMultisite": true` in `justflows.json` when every row is stored with
 `site_id` and another site can run the plugin without touching anyone else's
@@ -1334,6 +1377,37 @@ no rows, and `null` is not allowed (match it in `where`). `count` takes `in`
 too. Older hosts ignore `in` and return every row the rest of the query
 matches, so only rely on it when `ctx.databases.count` exists and fall back to
 one `find` per value otherwise.
+
+## Outbound requests
+
+`ctx.outbound.fetch(url, request?)` (permission `network:outbound`) reaches
+addresses on the public internet over ports 80 and 443. The host checks the
+URL and every redirect hop, pins DNS to the checked address, and refuses
+private, loopback and link-local addresses, so a plugin cannot be used to reach
+the server's own network. Failures come back as values (`blocked`,
+`too_large`, `timeout`, `failed`) instead of thrown errors. A response body is
+read up to `maxBytes`: 1 MB unless the plugin asks for more, at most 40 MB
+(SDK 1.12.0; 10 MB before), and a request times out after `timeoutMs`, at most
+30 seconds.
+
+### Private servers the operator allows
+
+A plugin that talks to a server of its own, such as a search engine on the same
+machine or private network, cannot reach it through that guard. The
+installation's operator can allow one plugin to reach one exact origin with
+`PLUGIN_PRIVATE_ENDPOINTS`:
+
+```sh
+PLUGIN_PRIVATE_ENDPOINTS=acme.catalog=http://127.0.0.1:8108,acme.search=https://10.0.0.5:9200
+```
+
+- Each entry is a plugin id and an origin: scheme, host and port. Only that
+  plugin reaches only that origin, on any path, with any method.
+- The host does not follow redirects from an allowed origin; the plugin gets
+  the 3xx answer as it is.
+- The timeout and size limit still apply.
+- It lives in the environment, so neither a plugin nor a site administrator can
+  change it. Malformed entries are ignored.
 
 ## Background jobs
 
@@ -1548,6 +1622,76 @@ const label = policy
   ? `I agree to the <a href="${escapeHtml(policy.url)}">${escapeHtml(policy.title)}</a>`
   : "I agree to the privacy policy";
 ```
+
+### Pages built from plugin data (SDK 1.12.0)
+
+A product, profile or listing page often has no content row behind it: the
+plugin builds it from its own records. Register a route at a site-root path
+(start it with `/`) and answer with `page`. The host renders the blocks through
+the active theme, inside the site header, footer and widgets, at the URL the
+visitor asked for.
+
+```ts
+ctx.http.get("/p/:slug/:id", async (req) => {
+  const product = await findProduct(req.params.id);
+  if (!product) {
+    return { page: { title: "Product not found", status: 404, blocks: [notFoundBlock()] } };
+  }
+  return {
+    page: {
+      title: product.title,
+      description: product.summary,
+      template: "acme-product",
+      canonicalPath: `/p/${product.slug}/${product.id}`,
+      blocks: [{ id: "body", type: "core.html", version: 1, props: { html: productHtml(product) } }],
+    },
+  };
+});
+```
+
+- **Blocks** are sanitized like stored content, so `core.html` markup loses
+  scripts and unsafe attributes. Any registered block type works, including your
+  own. The host keeps the first 500 top-level blocks.
+- **Template:** the host renders through the theme's `page-<template>` template
+  when it has one (`templates/page-acme-product.json`), else the theme's `page`
+  template. Prefix the name with your plugin's name so it cannot match a real
+  page slug.
+- **Status:** `200` (default), `404` or `410`. A 404 or 410 page, and a page with
+  `noindex: true`, is marked noindex.
+- **Caching:** the response is never stored in the page cache, so it always
+  shows live data.
+- **Sitemap:** the host does not know these URLs. Add them with the
+  `seo.sitemapPaths` filter if they should be indexed.
+- **Languages:** on a site with more than one language, a GET route also
+  answers under each active language's prefix: `/nl-NL/p/...` reaches the route
+  registered at `/p/...`. `req.path` keeps the prefix and `req.locale` is that
+  language, so build your links with the same prefix. Routes under `/api/` and
+  `/ext/` never get a prefix.
+- `redirect` and `renderPage` win when either is set.
+
+### Sending a visitor to another website (SDK 1.12.0)
+
+`redirect` only goes to a path on the same site. A route that sends a visitor
+on to another website, such as a price comparison's "Go to shop" link that is
+counted first, answers with `externalRedirect`:
+
+```ts
+ctx.http.get("/out/:id", async (req) => {
+  const offer = await findOffer(req.params.id);
+  if (!offer) return { status: 404, body: { error: "not_found" } };
+  await countClick(offer);
+  return { externalRedirect: offer.url };
+});
+```
+
+- The host accepts an absolute `https:` URL (`http:` only for `localhost`,
+  `*.localhost` and loopback addresses) without a user name or password, at most
+  2,048 characters. It answers 302, or the `status` you set when that is 301,
+  302, 303, 307 or 308, with `Cache-Control: private, no-store`.
+- Anything else is refused: the visitor gets a 404 and the host logs a warning.
+- Build the URL from your own records. Taking it from the query string would
+  turn the route into an open redirect that anyone can use for phishing links.
+- `redirect`, `renderPage` and `page` win when one of them is set.
 
 ## Two install paths
 
