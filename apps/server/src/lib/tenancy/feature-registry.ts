@@ -5,7 +5,8 @@
  * quota meter (stored 0 is off, absent is on) and names what it covers:
  *
  * - `adminPaths`: admin screens the navigation hides and the admin server
- *   refuses while it is off;
+ *   refuses while it is off, with the screens below them; a path ending in
+ *   `$` is that screen only (`/admin/themes$` leaves `/admin/themes/customize`);
  * - `api`: admin API routes under `/api`, guarded by one middleware;
  * - `manage`: management API routes under `/api/manage/v1`, which MCP tools
  *   are generated from, so those tools are hidden while it is off.
@@ -98,7 +99,86 @@ export const FEATURES: readonly FeatureDefinition[] = [
   /** `/api/domains/tls-allowed` has no site, so the check lets it through. */
   { key: "feature.customDomains", label: "Custom domains", adminPaths: ["/admin/settings/domains"], api: [{ prefix: "/domains" }] },
   { key: "feature.managedDns", label: "DNS hosting", adminPaths: [] },
+  /**
+   * The website builder (#408). Where other parts of the admin read the same
+   * data (the page builder lists menus, headers and patterns; the editor lists
+   * categories), the switch covers changes only and reading stays open.
+   */
+  { key: "feature.pages", label: "Pages", adminPaths: [] },
+  { key: "feature.posts", label: "Posts", adminPaths: [] },
+  {
+    key: "feature.contentTypes",
+    label: "Content type builder",
+    adminPaths: ["/admin/content-types"],
+    api: [{ prefix: "/content-types", methods: WRITES }],
+    manage: [{ prefix: "/content-types", methods: WRITES }],
+  },
+  {
+    key: "feature.taxonomies",
+    label: "Categories and tags",
+    adminPaths: ["/admin/taxonomies"],
+    api: [{ prefix: "/taxonomies", methods: WRITES }],
+    manage: [{ prefix: "/taxonomies", methods: WRITES }],
+  },
+  {
+    key: "feature.themes",
+    label: "Themes",
+    /** The theme list only: the customizer under it has its own switch. */
+    adminPaths: ["/admin/themes$"],
+    api: [{ prefix: "/themes", except: ["/themes/customize", "/themes/patterns", "/themes/style-tokens"] }],
+  },
+  {
+    key: "feature.customizer",
+    label: "Customizer and templates",
+    adminPaths: ["/admin/themes/customize"],
+    api: [
+      { prefix: "/themes/customize" },
+      { prefix: "/templates", methods: WRITES },
+      { prefix: "/template-parts", methods: WRITES },
+      { prefix: "/headers", methods: WRITES },
+      /** Settings reads the error pages too. */
+      { prefix: "/error-pages", methods: WRITES },
+      { prefix: "/document-history", methods: WRITES },
+    ],
+    manage: [
+      { prefix: "/themes/customize" },
+      { prefix: "/templates", methods: WRITES },
+      { prefix: "/template-parts", methods: WRITES },
+      { prefix: "/headers", methods: WRITES },
+      { prefix: "/error-pages", methods: WRITES },
+    ],
+  },
+  {
+    key: "feature.widgets",
+    label: "Widgets",
+    adminPaths: ["/admin/widgets"],
+    api: [{ prefix: "/widgets", methods: WRITES }],
+    manage: [{ prefix: "/widgets", methods: WRITES }],
+  },
+  {
+    key: "feature.menus",
+    label: "Menus",
+    adminPaths: ["/admin/menus"],
+    api: [{ prefix: "/menus", methods: WRITES }],
+    manage: [{ prefix: "/menus", methods: WRITES }],
+  },
+  {
+    key: "feature.patterns",
+    label: "Patterns and reusable blocks",
+    adminPaths: ["/admin/reusable"],
+    api: [{ prefix: "/patterns", methods: WRITES }, { prefix: "/reusable-blocks", methods: WRITES }],
+    manage: [{ prefix: "/patterns", methods: WRITES }, { prefix: "/reusable-blocks", methods: WRITES }],
+  },
+  { key: "feature.cookies", label: "Cookie banner", adminPaths: [], api: [{ prefix: "/cookies" }], manage: [{ prefix: "/cookies" }] },
 ];
+
+/** A switch for one content type's entries: Pages and Posts have their own names. */
+export const CONTENT_TYPE_FEATURE_PREFIX = "feature.contentType.";
+
+/** The switch for a content type's entries, such as `feature.pages` or `feature.contentType.product`. */
+export function contentTypeFeature(slug: string): string {
+  return slug === "page" ? "feature.pages" : slug === "post" ? "feature.posts" : `${CONTENT_TYPE_FEATURE_PREFIX}${slug}`;
+}
 
 /** True when the route covers this request. */
 export function routeCovers(route: FeatureRoute, method: string, path: string): boolean {
@@ -108,12 +188,27 @@ export function routeCovers(route: FeatureRoute, method: string, path: string): 
   return !route.except?.some((open) => path === open || path.startsWith(`${open}/`));
 }
 
-/** The switch an admin API request (path relative to `/api`) needs, if any. */
-export function apiFeature(method: string, path: string): string | null {
-  return FEATURES.find((feature) => feature.api?.some((route) => routeCovers(route, method, path)))?.key ?? null;
+/** Every switch an admin API request (path relative to `/api`) needs; all must be on. */
+export function apiFeatures(method: string, path: string): string[] {
+  return FEATURES.filter((feature) => feature.api?.some((route) => routeCovers(route, method, path))).map((feature) => feature.key);
 }
 
-/** The switch a management API request (path relative to `/api/manage/v1`) needs, if any. */
+/** Every switch a management API request (path relative to `/api/manage/v1`) needs; all must be on. */
+export function manageFeatures(method: string, path: string): string[] {
+  return FEATURES.filter((feature) => feature.manage?.some((route) => routeCovers(route, method, path))).map((feature) => feature.key);
+}
+
+/** The first switch an admin API request needs, if any. */
+export function apiFeature(method: string, path: string): string | null {
+  return apiFeatures(method, path)[0] ?? null;
+}
+
+/** The first switch a management API request needs, if any. */
 export function manageFeature(method: string, path: string): string | null {
-  return FEATURES.find((feature) => feature.manage?.some((route) => routeCovers(route, method, path)))?.key ?? null;
+  return manageFeatures(method, path)[0] ?? null;
+}
+
+/** True when a switched-off admin path covers this screen: a prefix, or `$` for that screen only. */
+export function adminPathDisabled(pathname: string, disabled: readonly string[]): boolean {
+  return disabled.some((path) => (path.endsWith("$") ? pathname === path.slice(0, -1) : pathname === path || pathname.startsWith(`${path}/`)));
 }

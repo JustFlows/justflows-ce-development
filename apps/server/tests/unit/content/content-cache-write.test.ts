@@ -11,6 +11,8 @@ vi.mock("../../../src/lib/navigation/permalinks-db.js", () => ({ uniquePermalink
 vi.mock("../../../src/lib/content/content-public.js", () => ({ invalidateContentCache: mocks.invalidate }));
 vi.mock("../../../src/lib/cdn/cdn-purge.js", () => ({ purgeCdnCache: mocks.purge }));
 vi.mock("../../../src/lib/security/audit-log.js", () => ({ auditLog: async () => undefined }));
+/** Every content type switched on (#408). */
+vi.mock("../../../src/lib/tenancy/quotas.js", () => ({ enforceQuota: async () => null }));
 vi.mock("../../../src/lib/database/db.js", () => ({ getDb: async () => ({ query: mocks.query }) }));
 import { CreateContentSchema, PatchContentSchema, createContentEntry, publishRow, saveWorkingRow } from "../../../src/lib/content/content-write.js";
 const actor = { siteId: "site-a", userId: "owner", role: "administrator" };

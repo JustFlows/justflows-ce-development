@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Router } from "express";
-import { FEATURES, manageFeature } from "../../lib/tenancy/feature-registry.js";
+import { FEATURES, manageFeature, manageFeatures } from "../../lib/tenancy/feature-registry.js";
 import accessRoutes from "./access.js";
 import commentsRoutes from "./comments.js";
 import contentRoutes from "./content.js";
@@ -52,13 +52,19 @@ router.get("/", (_req, res) => {
   });
 });
 
+/** Every switch that covers the operation must be on (#408). */
 router.use((req, res, next) => {
-  const feature = manageApiFeature(req.method, req.path);
-  if (!feature) {
+  const features = manageFeatures(req.method, req.path);
+  if (features.length === 0) {
     next();
     return;
   }
-  void ensureSiteFeature(req, res, feature).then((allowed) => allowed && next(), next);
+  void (async () => {
+    for (const feature of features) {
+      if (!(await ensureSiteFeature(req, res, feature))) return;
+    }
+    next();
+  })().catch(next);
 });
 
 router.use("/openapi.json", openapiRoutes);

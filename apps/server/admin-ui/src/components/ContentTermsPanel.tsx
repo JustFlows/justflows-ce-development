@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { useT } from "../i18n/I18nProvider";
+import { useFeatureEnabled } from "./SessionProvider";
 import { termTree, type Taxonomy, type Term, type TermRef } from "../lib/taxonomies";
 
 export interface ContentTermsPanelHandle {
@@ -35,6 +36,8 @@ const ContentTermsPanel = forwardRef<
   }
 >(function ContentTermsPanel({ contentId, contentType, canCreateTerms, disabled, onDirty, onError }, ref) {
   const { t } = useT();
+  /** Categories and tags switched off for the site (#408): no picker, nothing loaded or saved. */
+  const enabled = useFeatureEnabled("feature.taxonomies");
   const [taxonomies, setTaxonomies] = useState<Taxonomy[]>([]);
   const [terms, setTerms] = useState<Record<string, Term[]>>({});
   const [selection, setSelection] = useState<Selection>({});
@@ -43,6 +46,7 @@ const ContentTermsPanel = forwardRef<
   const [adding, setAdding] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     (async () => {
       const [taxonomyRes, assignedRes] = await Promise.all([
@@ -73,7 +77,7 @@ const ContentTermsPanel = forwardRef<
     return () => {
       cancelled = true;
     };
-  }, [contentId, contentType]);
+  }, [contentId, contentType, enabled]);
 
   const dirty = useMemo(() => !sameSelection(selection, baseline), [selection, baseline]);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
@@ -140,7 +144,7 @@ const ContentTermsPanel = forwardRef<
     }
   }
 
-  if (!taxonomies.length) return null;
+  if (!enabled || !taxonomies.length) return null;
 
   return (
     <>

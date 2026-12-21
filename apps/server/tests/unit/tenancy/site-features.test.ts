@@ -18,11 +18,14 @@ const held = new Map<string, { pluginId: string; reason: null; actionPath: null 
 vi.mock("../../../src/lib/tenancy/plugin-holds.js", () => ({
   heldPluginsForSite: async () => held,
 }));
+vi.mock("../../../src/lib/content/content-types-db.js", () => ({
+  listContentTypes: async () => [{ slug: "page" }, { slug: "post" }, { slug: "product" }, { slug: "event" }],
+}));
 vi.mock("../../../src/lib/domains/domain-settings.js", () => ({
   cachedDomainSettings: async () => ({ enabled: true }),
 }));
 
-import { allowPluginHook, disabledAdminPaths, pluginIdsTurnedOff, pluginsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
+import { allowPluginHook, contentTypesTurnedOff, disabledAdminPaths, disabledFeatureKeys, pluginIdsTurnedOff, pluginsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
 
 describe("Settings → Storage and the own-storage switch", () => {
   beforeEach(() => {
@@ -143,5 +146,28 @@ describe("workspace plugin holds", () => {
     expect([...(await pluginsTurnedOff("customer-site"))]).toEqual([]);
     held.set("justflows.store", { pluginId: "justflows.store", reason: null, actionPath: null });
     expect([...(await pluginsTurnedOff("customer-site"))]).toEqual(["justflows.store"]);
+  });
+});
+
+describe("content type switches (#408)", () => {
+  beforeEach(() => limits.clear());
+
+  it("names the switched-off types, Pages and Posts by their own switch", async () => {
+    limits.set("feature.pages", 0);
+    limits.set("feature.contentType.product", 0);
+    expect([...(await contentTypesTurnedOff("site-a"))].sort()).toEqual(["page", "product"]);
+  });
+
+  it("tells the admin each switched-off key once, so pickers can drop the type", async () => {
+    limits.set("feature.posts", 0);
+    limits.set("feature.contentType.event", 0);
+    expect((await disabledFeatureKeys("site-a")).sort()).toEqual(["feature.contentType.event", "feature.posts"]);
+  });
+
+  it("hides the theme list but keeps the customizer under it", async () => {
+    limits.set("feature.themes", 0);
+    const paths = await disabledAdminPaths("site-a");
+    expect(paths).toContain("/admin/themes$");
+    expect(paths).not.toContain("/admin/themes/customize");
   });
 });

@@ -22,6 +22,7 @@ import { CONTENT_READ_ROLES } from "../../lib/auth/rbac.js";
 import { getRuntimeHooks } from "../../lib/plugins/plugin-runtime.js";
 import { param } from "../../lib/http/params.js";
 import { sendServerError } from "../../lib/http/send-error.js";
+import { contentTypesTurnedOff } from "../../lib/tenancy/site-features.js";
 
 const router = Router();
 
@@ -42,10 +43,12 @@ const PatchSchema = z.object({
   settings: ContentTypeSettingsSchema.optional(),
 });
 
-router.get("/", requireRole(...CONTENT_READ_ROLES), async (_req, res) => {
+router.get("/", requireRole(...CONTENT_READ_ROLES), async (req, res) => {
   try {
     const types = await listContentTypes();
-    res.json({ types });
+    /** A switched-off content type leaves the type pickers (#408). */
+    const off = req.session?.siteId ? await contentTypesTurnedOff(req.session.siteId) : new Set<string>();
+    res.json({ types: types.filter((type) => !off.has(type.slug)) });
   } catch (err) {
     sendServerError(res, "content-types", err);
   }

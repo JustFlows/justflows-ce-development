@@ -315,6 +315,29 @@ the tools of a feature that is off, so an agent never sees them. The menu and
 | `feature.responsiveImages` | Regenerating image sizes (`POST /api/media/regenerate`) | |
 | `feature.ai` | The assistant and AI providers (`/api/ai`); its settings stay open so Settings → API can manage MCP | |
 | `feature.cdn`, `feature.customDomains` | `/api/cdn`, `/api/domains` | |
+| `feature.contentTypes` | Creating, changing and deleting content types (`/api/content-types`); reading them stays open for the editor | The same on `content-types` |
+| `feature.taxonomies` | Creating, changing and deleting categories, tags and their terms (`/api/taxonomies`); the editor's category and tag picker is hidden | The same on `taxonomies` |
+| `feature.themes` | The theme list, uploads and activation (`/api/themes`), but not the customizer, patterns or style tokens under it | |
+| `feature.customizer` | The customizer (`/api/themes/customize`) and changes to templates, template parts, headers, error pages and saved versions (`/api/document-history`). Settings still reads the error pages | The same on `themes/customize`, `templates`, `template-parts`, `headers`, `error-pages` |
+| `feature.widgets` | Changing widgets (`/api/widgets`) | Changing `widgets` |
+| `feature.menus` | Changing menus (`/api/menus`), together with `feature.design` | Changing `menus` |
+| `feature.patterns` | Changing patterns and reusable blocks (`/api/patterns`, `/api/reusable-blocks`), and the reusable block builder | Changing `patterns` and `reusable-blocks` |
+| `feature.cookies` | The cookie banner (`/api/cookies`) | `cookies` |
+
+When a request falls under more than one switch, every one of them must be on:
+changing a menu needs both `feature.design` and `feature.menus`. An admin screen
+in the registry ending in `$` is that screen only, so turning off
+`feature.themes` (`/admin/themes$`) hides the theme list and keeps the
+customizer at `/admin/themes/customize`, which `feature.customizer` covers.
+
+Each content type has a switch for its entries: `feature.pages`, `feature.posts`,
+and `feature.contentType.<slug>` for every other type, such as
+`feature.contentType.product`. Features lists them for each website and
+Defaults for every type a website has. With a type switched off its entries
+leave the content list and its type leaves the type pickers (`/api/content-types`),
+and creating, changing, saving and publishing an entry of that type answers `403`
+`feature_disabled`, from the admin, the management API, MCP and the WordPress
+importer alike. `/api/auth/me` lists the type's switch in `disabledFeatures`.
 
 Plugins register their own meters with `ctx.quotas.register` and call `ctx.quotas.check` before they insert a row. The host does not count plugin tables, so the plugin passes `used`. `ctx.quotas.set` writes the same limits the operator edits and requires `platform:tenancy`. A subscription plugin uses that to apply a plan. Without a target it writes the plugin's own workspace or site; `ctx.quotas.set(key, limit, { siteId })` or `{ tenantId }` (and `ctx.quotas.get(key, target)`) reach another one, but only from the installation's root site, so a plugin on a hosted site cannot raise its own workspace's limits. `{ tenantId }` works for workspace meters; `{ siteId }` reaches a site meter on that site and a workspace meter through the site's workspace. `ctx.quotas.meters()` lists every meter with its owner. A subscription plugin can use these to give a workspace its limits while the subscription runs. The filter `quota.effectiveLimit` may lower a stored limit. It cannot raise one. The action `quota.updated` runs after a save. Both require `platform:tenancy` to listen. The same reads and writes are on `/api/manage/v1/tenants/:id/quotas` and `/api/manage/v1/sites/:id/quotas`.
 

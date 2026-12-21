@@ -7,7 +7,7 @@ import { runAsDelegate } from "../../security/delegated-call.js";
 import { logSafe } from "../../security/log-safe.js";
 import { runWithAgentOrigin } from "../agent-origin.js";
 import { safeAgentData, safeAgentText } from "../agent-data.js";
-import { manageFeature } from "../../tenancy/feature-registry.js";
+import { manageFeatures } from "../../tenancy/feature-registry.js";
 import { featuresTurnedOff } from "../../tenancy/site-features.js";
 import { CORE_TOOLS } from "./catalog.js";
 import {
@@ -77,8 +77,8 @@ export async function toolsForPrincipal(principal: AgentPrincipal): Promise<Agen
   return tools.filter((tool) => {
     if (tool.installationRoot && !isInstallationRootRequest()) return false;
     /** A tool of a switched-off feature is not listed, so it cannot be called either (#408). */
-    const feature = tool.operation ? manageFeature(tool.operation.method, tool.operation.path) : null;
-    if (feature && off.has(feature)) return false;
+    const features = tool.operation ? manageFeatures(tool.operation.method, tool.operation.path) : [];
+    if (features.some((feature) => off.has(feature))) return false;
     if (tool.group === "users" && !principal.userTools) {
       if (principal.kind === "assistant" || !tool.annotations.readOnlyHint) return false;
     }

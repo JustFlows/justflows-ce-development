@@ -100,9 +100,12 @@ export function useSessionRole(): string | null {
   return useSession().session?.role ?? null;
 }
 
-/** True unless this website stored the feature as off. Missing session data stays allowed. */
+/**
+ * True unless this website stored the feature as off. Missing session data
+ * stays allowed, also outside a SessionProvider (an editor panel on its own).
+ */
 export function useFeatureEnabled(key: string): boolean {
-  const features = useSession().session?.disabledFeatures;
+  const features = useContext(SessionContext)?.session?.disabledFeatures;
   if (!features) return true;
   return !features.includes(key);
 }

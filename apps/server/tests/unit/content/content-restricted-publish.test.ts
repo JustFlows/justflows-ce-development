@@ -35,6 +35,8 @@ vi.mock("../../../src/lib/content/content-public.js", () => ({ invalidateContent
 vi.mock("../../../src/lib/cdn/cdn-purge.js", () => ({ purgeCdnCache: async () => undefined }));
 vi.mock("../../../src/lib/security/audit-log.js", () => ({ auditLog: async () => undefined }));
 vi.mock("../../../src/lib/http/webhooks.js", () => ({ enqueueWebhookEvent: async () => undefined }));
+/** Every content type switched on (#408). */
+vi.mock("../../../src/lib/tenancy/quotas.js", () => ({ enforceQuota: async () => null }));
 vi.mock("../../../src/lib/database/db.js", () => {
   const client = {
     query: async () => mocks.rows,

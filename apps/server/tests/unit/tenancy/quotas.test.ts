@@ -305,4 +305,14 @@ describe("flagsTurnedOff (#408)", () => {
       effective.filter = null;
     }
   });
+
+  it("knows a custom content type's switch without a registration (#408)", async () => {
+    control.query.mockReset();
+    control.query.mockImplementation(async (sql: string) => (
+      sql.includes("quota_limits") ? [{ meter_key: "feature.contentType.product", limit_value: 0 }, { meter_key: "feature.contentType.event", limit_value: 1 }] : []
+    ));
+    const { flagsTurnedOff } = await import("../../../src/lib/tenancy/quotas.js");
+    const off = await flagsTurnedOff(SITE, ["feature.contentType.product", "feature.contentType.event", "feature.contentType.Bad"]);
+    expect([...off]).toEqual(["feature.contentType.product"]);
+  });
 });

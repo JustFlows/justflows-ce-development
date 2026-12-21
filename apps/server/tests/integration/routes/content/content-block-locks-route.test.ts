@@ -48,6 +48,9 @@ const fakeDb = {
   async close() {},
 };
 
+/** Every content type switched on (#408). */
+vi.mock("../../../../src/lib/tenancy/quotas.js", async (original) => ({ ...(await original<object>()), enforceQuota: async () => null }));
+vi.mock("../../../../src/lib/tenancy/site-features.js", async (original) => ({ ...(await original<object>()), contentTypesTurnedOff: async () => new Set<string>() }));
 vi.mock("../../../../src/lib/database/db.js", () => ({ getDb: async () => fakeDb, resetDb: () => {} }));
 vi.mock("../../../../src/middleware/auth.js", () => ({
   requireCapability: () => (_req: express.Request, _res: express.Response, next: express.NextFunction) => next(),

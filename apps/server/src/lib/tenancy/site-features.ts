@@ -3,7 +3,7 @@
 import { PLUGIN_ID_RE, pluginAdminBasePath } from "@justflows/sdk";
 import type { RequestHandler } from "express";
 import { getTenantContext, type TenantRequestContext } from "./context.js";
-import { apiFeature, FEATURES } from "./feature-registry.js";
+import { apiFeatures, contentTypeFeature, FEATURES } from "./feature-registry.js";
 import { enforceQuota, flagsTurnedOff, listMeterDefinitions, quotaLimitMap, type QuotaMeterDefinition } from "./quotas.js";
 
 /** A site feature. Off (stored 0) hides the admin paths and blocks the feature. Absent stays on. */
@@ -34,6 +34,17 @@ export async function featuresTurnedOff(siteId: string): Promise<Set<string>> {
   return flagsTurnedOff(siteId, FEATURES.map((feature) => feature.key));
 }
 
+/**
+ * Content types whose switch is off for the site (#408): their entries leave
+ * the content list and the type pickers, and writes to them are refused.
+ */
+export async function contentTypesTurnedOff(siteId: string): Promise<Set<string>> {
+  const { listContentTypes } = await import("../content/content-types-db.js");
+  const slugs = (await listContentTypes(siteId)).map((type) => type.slug);
+  const off = await flagsTurnedOff(siteId, slugs.map(contentTypeFeature));
+  return new Set(slugs.filter((slug) => off.has(contentTypeFeature(slug))));
+}
+
 /** Admin paths hidden because this website turned the feature off. */
 export async function disabledAdminPaths(siteId: string): Promise<string[]> {
   const limits = await quotaLimitMap("site", siteId);
@@ -49,8 +60,11 @@ export async function disabledAdminPaths(siteId: string): Promise<string[]> {
 
 /** Feature keys that are off, so in-page controls can be removed. */
 export async function disabledFeatureKeys(siteId: string): Promise<string[]> {
-  const off = await featuresTurnedOff(siteId);
-  return SITE_FEATURES.filter((feature) => off.has(feature.key)).map((feature) => feature.key);
+  const [off, types] = await Promise.all([featuresTurnedOff(siteId), contentTypesTurnedOff(siteId)]);
+  const keys = SITE_FEATURES.filter((feature) => off.has(feature.key)).map((feature) => feature.key);
+  /** Pages and Posts are already among the fixed switches. */
+  for (const slug of types) if (!keys.includes(contentTypeFeature(slug))) keys.push(contentTypeFeature(slug));
+  return keys;
 }
 
 /** Suffix of a plugin's own site switch, such as `justflows.example.enabled`. */
@@ -150,13 +164,17 @@ export function requireSiteFeature(key: string): RequestHandler {
 /**
  * One guard for the whole admin API (#408): a request a switched-off feature
  * covers (`api` in the feature registry) gets `403` `feature_disabled`.
- * Mounted on `/api`, so `req.path` is relative to it.
+ * Every switch that covers the request must be on: changing a menu needs
+ * both Design and Menus. Mounted on `/api`, so `req.path` is relative to it.
  */
 export const apiFeatureGate: RequestHandler = (req, res, next) => {
-  const key = apiFeature(req.method, req.path);
-  if (!key) {
-    next();
-    return;
-  }
-  requireSiteFeature(key)(req, res, next);
+  const keys = apiFeatures(req.method, req.path);
+  const step = (index: number): void => {
+    if (index >= keys.length) {
+      next();
+      return;
+    }
+    requireSiteFeature(keys[index]!)(req, res, (error?: unknown) => (error ? next(error) : step(index + 1)));
+  };
+  step(0);
 };

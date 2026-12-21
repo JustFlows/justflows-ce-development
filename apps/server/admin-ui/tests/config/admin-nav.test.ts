@@ -101,6 +101,10 @@ describe("canAccessPath", () => {
     expect(canAccessPath("administrator", "/admin/comments", { disabledPaths: ["/admin/comments"] })).toBe(false);
     expect(canAccessPath("administrator", "/admin/settings/account", { disabledPaths: ["/admin/settings/security/headers"] })).toBe(true);
     expect(canAccessPath("administrator", "/admin/settings/security/headers", { disabledPaths: ["/admin/settings/security/headers"] })).toBe(false);
+    /** `$` switches off that screen only: the theme list goes, the customizer under it stays (#408). */
+    expect(canAccessPath("administrator", "/admin/themes", { disabledPaths: ["/admin/themes$"] })).toBe(false);
+    expect(canAccessPath("administrator", "/admin/themes/customize", { disabledPaths: ["/admin/themes$"] })).toBe(true);
+    expect(canAccessPath("administrator", "/admin/themes/customize", { disabledPaths: ["/admin/themes/customize"] })).toBe(false);
   });
 
   it("leaves Users > Your account open to every admin-eligible role, and the old address too", () => {

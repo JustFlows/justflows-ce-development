@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { QuotaDecision, QuotaMeterRegistration, QuotaMeterView, QuotaScope, QuotaUnit, Unsubscribe } from "@justflows/sdk";
 import { getControlDb, getDb, runWithDatabase, type DbClient } from "../database/db.js";
 import { effectiveDatabaseMode } from "./choice.js";
-import { FEATURES } from "./feature-registry.js";
+import { CONTENT_TYPE_FEATURE_PREFIX, contentTypeFeature, FEATURES } from "./feature-registry.js";
 import { borrowSeparateDatabase, separateDatabaseForSite } from "./connections.js";
 import { getTenantContext, type DatabaseChoice, type DatabaseMode } from "./context.js";
 
@@ -338,10 +338,15 @@ function isBuiltinFlag(value: boolean | number | string): boolean {
 }
 
 const CONTENT_TYPE_METER = /^content\.[a-z][a-z0-9-]{0,59}$/;
+/** The switch for one custom content type's entries (#408); Pages and Posts have fixed keys. */
+const CONTENT_TYPE_FLAG = /^feature\.contentType\.[a-z][a-z0-9-]{0,59}$/;
 
 function meterByKey(key: string): QuotaMeterDefinition | undefined {
   const existing = meters.get(key);
   if (existing) return existing;
+  if (CONTENT_TYPE_FLAG.test(key)) {
+    return { key, scope: "site", label: key.slice(CONTENT_TYPE_FEATURE_PREFIX.length), unit: "flag", owner: "core" };
+  }
   if (!CONTENT_TYPE_METER.test(key) || key === "content.types") return undefined;
   return { key, scope: "site", label: key.slice("content.".length), unit: "count", owner: "core" };
 }
@@ -472,7 +477,7 @@ export async function listQuotaMeters(scope: QuotaScope, scopeId: string): Promi
   if (scope === "site") {
     const extra = await siteContentTypeMeters(scopeId, new Set(views.map((view) => view.key)));
     for (const meter of extra) {
-      const used = await usageFor(meter, scopeId);
+      const used = meter.unit === "flag" ? null : await usageFor(meter, scopeId);
       views.push(meterView(meter, stored.get(meter.key) ?? null, used));
     }
   }
@@ -501,14 +506,12 @@ async function siteContentTypeMeters(siteId: string, seen: Set<string>): Promise
   for (const row of rows ?? []) {
     const slug = String(row.slug ?? "");
     const key = `content.${slug}`;
-    if (!CONTENT_TYPE_METER.test(key) || seen.has(key)) continue;
-    metersForSite.push({
-      key,
-      scope: "site",
-      label: String(row.label || slug),
-      unit: "count",
-      owner: "core",
-    });
+    if (!CONTENT_TYPE_METER.test(key)) continue;
+    const label = String(row.label || slug);
+    if (!seen.has(key)) metersForSite.push({ key, scope: "site", label, unit: "count", owner: "core" });
+    /** Its on/off switch (#408). Pages and Posts are fixed meters, already listed. */
+    const flag = contentTypeFeature(slug);
+    if (CONTENT_TYPE_FLAG.test(flag) && !seen.has(flag)) metersForSite.push({ key: flag, scope: "site", label, unit: "flag", owner: "core" });
   }
   return metersForSite;
 }
@@ -766,7 +769,7 @@ async function installContentTypeMeters(seen: Set<string>, saved: Record<string,
     console.error("[justflows] quota default content types could not be listed:", JSON.stringify(message.replace(/[\r\n]/g, " ")));
   }
   for (const key of Object.keys(saved)) {
-    if (skip.has(key) || !CONTENT_TYPE_METER.test(key) || key === "content.types") continue;
+    if (skip.has(key) || ((!CONTENT_TYPE_METER.test(key) || key === "content.types") && !CONTENT_TYPE_FLAG.test(key))) continue;
     const meter = meterByKey(key);
     if (meter) found.set(key, meter);
   }

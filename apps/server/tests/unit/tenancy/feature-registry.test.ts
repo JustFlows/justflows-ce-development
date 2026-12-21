@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from "vitest";
-import { apiFeature, FEATURES, manageFeature, routeCovers } from "../../../src/lib/tenancy/feature-registry.js";
+import { adminPathDisabled, apiFeature, apiFeatures, contentTypeFeature, FEATURES, manageFeature, manageFeatures, routeCovers } from "../../../src/lib/tenancy/feature-registry.js";
 import { listMeterDefinitions } from "../../../src/lib/tenancy/quotas.js";
 import { MANAGE_API_FEATURES } from "../../../src/routes/manage-api/index.js";
 import { SITE_FEATURES } from "../../../src/lib/tenancy/site-features.js";
@@ -13,7 +13,7 @@ describe("the feature registry (#408)", () => {
     for (const feature of FEATURES) {
       expect(feature.key).toMatch(/^feature\.[a-zA-Z.-]+$/);
       expect(meters.get(feature.key), feature.key).toMatchObject({ unit: "flag", scope: "site", label: feature.label, owner: "core" });
-      for (const path of feature.adminPaths) expect(path).toMatch(/^\/admin\//);
+      for (const path of feature.adminPaths) expect(path).toMatch(/^\/admin\/[a-z/-]+\$?$/);
       for (const route of [...(feature.api ?? []), ...(feature.manage ?? [])]) expect(route.prefix).toMatch(/^\/[a-z]/);
     }
   });
@@ -77,5 +77,58 @@ describe("the feature registry (#408)", () => {
     expect(manageFeature("POST", "/roles")).toBe("feature.roles");
     expect(manageFeature("GET", "/email-templates")).toBe("feature.emails");
     expect(manageFeature("GET", "/content")).toBeNull();
+  });
+
+  it("lists every switch a request needs, so a menu change needs Design and Menus", () => {
+    expect(apiFeatures("PUT", "/menus/main")).toEqual(["feature.design", "feature.menus"]);
+    expect(apiFeatures("GET", "/menus")).toEqual([]);
+    expect(manageFeatures("DELETE", "/menus/footer")).toEqual(["feature.design", "feature.menus"]);
+    expect(apiFeatures("GET", "/content")).toEqual([]);
+  });
+
+  it("covers the website builder: changes where other screens read the data, everything where only its own screen does", () => {
+    const cases: Array<[string, string, string[]]> = [
+      ["POST", "/content-types", ["feature.contentTypes"]],
+      ["GET", "/content-types", []],
+      ["PUT", "/taxonomies/category", ["feature.taxonomies"]],
+      ["GET", "/taxonomies/category/terms", []],
+      ["GET", "/themes", ["feature.themes"]],
+      ["POST", "/themes/zine/activate", ["feature.themes"]],
+      ["GET", "/themes/patterns", []],
+      ["GET", "/themes/style-tokens", []],
+      ["GET", "/themes/customize", ["feature.customizer"]],
+      ["PATCH", "/themes/customize", ["feature.customizer"]],
+      ["GET", "/templates", []],
+      ["PUT", "/templates/single", ["feature.customizer"]],
+      ["PUT", "/template-parts/footer", ["feature.customizer"]],
+      ["PUT", "/headers", ["feature.customizer"]],
+      ["GET", "/error-pages", []],
+      ["PUT", "/error-pages", ["feature.customizer"]],
+      ["POST", "/document-history/abc/restore", ["feature.customizer"]],
+      ["PUT", "/widgets/sidebar", ["feature.widgets"]],
+      ["GET", "/widgets", []],
+      ["POST", "/patterns", ["feature.patterns"]],
+      ["DELETE", "/reusable-blocks/1", ["feature.patterns"]],
+      ["GET", "/reusable-blocks", []],
+      ["GET", "/cookies", ["feature.cookies"]],
+      ["PUT", "/cookies/overrides", ["feature.cookies"]],
+    ];
+    for (const [method, path, features] of cases) expect(apiFeatures(method, path), `${method} ${path}`).toEqual(features);
+    expect(manageFeatures("PATCH", "/themes/customize")).toEqual(["feature.customizer"]);
+    expect(manageFeatures("PUT", "/cookies")).toEqual(["feature.cookies"]);
+    expect(manageFeatures("GET", "/themes")).toEqual([]);
+  });
+
+  it("names the switch of each content type's entries", () => {
+    expect(contentTypeFeature("page")).toBe("feature.pages");
+    expect(contentTypeFeature("post")).toBe("feature.posts");
+    expect(contentTypeFeature("product")).toBe("feature.contentType.product");
+  });
+
+  it("hides a screen with those below it, or with `$` that screen only", () => {
+    expect(adminPathDisabled("/admin/themes", ["/admin/themes$"])).toBe(true);
+    expect(adminPathDisabled("/admin/themes/customize", ["/admin/themes$"])).toBe(false);
+    expect(adminPathDisabled("/admin/themes/customize", ["/admin/themes"])).toBe(true);
+    expect(adminPathDisabled("/admin/themesx", ["/admin/themes"])).toBe(false);
   });
 });
