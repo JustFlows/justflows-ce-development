@@ -17,9 +17,11 @@ vi.mock("../../../src/lib/database/db.js", () => ({
   runWithDatabase: async (_client: unknown, fn: () => Promise<unknown>) => fn(),
 }));
 
+/** A `quota.effectiveLimit` filter a test sets; none passes the stored value on. */
+const effective = vi.hoisted(() => ({ filter: null as ((value: unknown, event: { key: string }) => unknown) | null }));
 vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({
   getRuntimeHooks: () => ({
-    applyFilter: async (_name: string, value: unknown) => value,
+    applyFilter: async (_name: string, value: unknown, event: { key: string }) => (effective.filter ? effective.filter(value, event) : value),
     dispatchAction: async () => undefined,
   }),
 }));
@@ -278,5 +280,29 @@ describe("quota defaults", () => {
       sql.includes("quota_limits") ? [{ meter_key: "feature.comments", limit_value: 0 }] : []
     ));
     expect(await enforceQuota("feature.comments", SITE, 0)).toMatchObject({ status: 403, code: "feature_disabled" });
+  });
+});
+
+describe("flagsTurnedOff (#408)", () => {
+  it("reads stored switches once and answers as checkQuota does, unknown and non-flag keys left out", async () => {
+    control.query.mockReset();
+    control.query.mockImplementation(async (sql: string) => (
+      sql.includes("quota_limits") ? [{ meter_key: "feature.comments", limit_value: 0 }, { meter_key: "feature.trash", limit_value: 1 }, { meter_key: "users", limit_value: 0 }] : []
+    ));
+    const { flagsTurnedOff } = await import("../../../src/lib/tenancy/quotas.js");
+    const off = await flagsTurnedOff(SITE, ["feature.comments", "feature.trash", "feature.design", "users", "feature.nope"]);
+    expect([...off]).toEqual(["feature.comments"]);
+    expect(control.query.mock.calls.filter(([sql]) => String(sql).includes("quota_limits"))).toHaveLength(1);
+  });
+
+  it("follows the quota.effectiveLimit filter, which may turn a switch off but never on", async () => {
+    effective.filter = (value, event) => (event.key === "feature.design" ? 0 : event.key === "feature.comments" ? 5 : value);
+    try {
+      control.query.mockImplementation(async (sql: string) => (sql.includes("quota_limits") ? [{ meter_key: "feature.comments", limit_value: 0 }] : []));
+      const { flagsTurnedOff } = await import("../../../src/lib/tenancy/quotas.js");
+      expect([...(await flagsTurnedOff(SITE, ["feature.comments", "feature.design"]))].sort()).toEqual(["feature.comments", "feature.design"]);
+    } finally {
+      effective.filter = null;
+    }
   });
 });

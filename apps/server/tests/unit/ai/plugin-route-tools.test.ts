@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it, vi, beforeEach } from "vitest";
+/** Feature switches (#408): none off unless a test turns one off. */
+const switches = vi.hoisted(() => ({ off: new Set<string>() as Set<string> }));
+vi.mock("../../../src/lib/tenancy/site-features.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/tenancy/site-features.js")>()),
+  featuresTurnedOff: async () => switches.off,
+}));
 import { PluginHttpRouter } from "@justflows/plugin-api";
 import type { PluginHttpRequest } from "@justflows/sdk";
 

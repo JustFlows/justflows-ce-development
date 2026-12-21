@@ -288,7 +288,13 @@ A platform operator sets ceilings on the workspace page and on each website page
 Features also guard the matching API routes, so a key, an OAuth client or an
 MCP tool gets the same `403` (`code: "feature_disabled"`, `meter` names the
 feature) as the admin. The management API (`/api/manage/v1`) follows the same
-switches as the admin API:
+switches as the admin API. Each switch is declared once, in the feature registry
+(`apps/server/src/lib/tenancy/feature-registry.ts`), with its admin screens and
+its admin and management API routes; the menu, one guard for the whole admin
+API, the management API and MCP all read it. MCP and the assistant do not list
+the tools of a feature that is off, so an agent never sees them. The menu and
+`/api/auth/me` (`disabledPaths`, `disabledFeatures`) use the limit after the
+`quota.effectiveLimit` filter, the same one the checks use:
 
 | Feature | Admin API | Management API and MCP tools |
 | --- | --- | --- |
@@ -304,6 +310,11 @@ switches as the admin API:
 | `feature.tools` | The WordPress importer (`/api/import`) and static export (`/api/static-export`) | `static-export` |
 | `feature.design` | Creating, changing and deleting menus (`/api/menus`); the WordPress importer counts menus but does not create them | Creating, changing and deleting `menus`. Reading menus stays open for the page builder |
 | `feature.roles` | Creating roles | Creating `roles` |
+| `feature.comments`, `feature.permalinks`, `feature.placeholders`, `feature.pwa` | Their settings (`/api/settings/comments`, `/permalinks`, `/placeholders`, `/pwa`) | |
+| `feature.securityHeaders`, `feature.securityAdminPath`, `feature.customCode` | `/api/security/headers`, `/api/security/admin-path`, `/api/custom-code` | |
+| `feature.responsiveImages` | Regenerating image sizes (`POST /api/media/regenerate`) | |
+| `feature.ai` | The assistant and AI providers (`/api/ai`); its settings stay open so Settings → API can manage MCP | |
+| `feature.cdn`, `feature.customDomains` | `/api/cdn`, `/api/domains` | |
 
 Plugins register their own meters with `ctx.quotas.register` and call `ctx.quotas.check` before they insert a row. The host does not count plugin tables, so the plugin passes `used`. `ctx.quotas.set` writes the same limits the operator edits and requires `platform:tenancy`. A subscription plugin uses that to apply a plan. Without a target it writes the plugin's own workspace or site; `ctx.quotas.set(key, limit, { siteId })` or `{ tenantId }` (and `ctx.quotas.get(key, target)`) reach another one, but only from the installation's root site, so a plugin on a hosted site cannot raise its own workspace's limits. `{ tenantId }` works for workspace meters; `{ siteId }` reaches a site meter on that site and a workspace meter through the site's workspace. `ctx.quotas.meters()` lists every meter with its owner. A subscription plugin can use these to give a workspace its limits while the subscription runs. The filter `quota.effectiveLimit` may lower a stored limit. It cannot raise one. The action `quota.updated` runs after a save. Both require `platform:tenancy` to listen. The same reads and writes are on `/api/manage/v1/tenants/:id/quotas` and `/api/manage/v1/sites/:id/quotas`.
 

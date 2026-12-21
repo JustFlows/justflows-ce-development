@@ -29,13 +29,11 @@ import {
 import type { BlockNode } from "../../lib/runtime/types.js";
 import { listMenuDesignPresets } from "../../lib/navigation/menu-design-presets.js";
 import { requireCapability } from "../../middleware/auth.js";
-import { requireSiteFeature } from "../../lib/tenancy/site-features.js";
 
 /**
  * Menus are part of Design: a plan without it cannot change them. Reading
  * stays open, because the page builder's navigation block lists menus.
  */
-const designFeature = requireSiteFeature("feature.design");
 import { STORED_ROLE_ID } from "../../lib/auth/rbac.js";
 import { param } from "../../lib/http/params.js";
 import { assertAllowedNavUrl } from "../../lib/navigation/nav-url.js";
@@ -245,7 +243,7 @@ router.get("/:slug", requireCapability("design:read"), async (req, res) => {
   }
 });
 
-router.put("/:slug", requireCapability("design:manage"), designFeature, async (req, res) => {
+router.put("/:slug", requireCapability("design:manage"), async (req, res) => {
   try {
     const body = UpdateMenuSchema.parse(req.body);
     if (body.items) validateMenuItems(body.items);
@@ -289,7 +287,7 @@ router.put("/:slug", requireCapability("design:manage"), designFeature, async (r
   }
 });
 
-router.post("/", requireCapability("design:manage"), designFeature, async (req, res) => {
+router.post("/", requireCapability("design:manage"), async (req, res) => {
   try {
     const body = CreateMenuSchema.parse(req.body);
     const siteId = req.session!.siteId;
@@ -309,7 +307,7 @@ router.post("/", requireCapability("design:manage"), designFeature, async (req, 
   }
 });
 
-router.delete("/:slug", requireCapability("design:manage"), designFeature, async (req, res) => {
+router.delete("/:slug", requireCapability("design:manage"), async (req, res) => {
   try {
     const slug = param(req.params.slug);
     if (slug === PRIMARY_MENU_SLUG) {

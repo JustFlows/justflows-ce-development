@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { QuotaDecision, QuotaMeterRegistration, QuotaMeterView, QuotaScope, QuotaUnit, Unsubscribe } from "@justflows/sdk";
 import { getControlDb, getDb, runWithDatabase, type DbClient } from "../database/db.js";
 import { effectiveDatabaseMode } from "./choice.js";
+import { FEATURES } from "./feature-registry.js";
 import { borrowSeparateDatabase, separateDatabaseForSite } from "./connections.js";
 import { getTenantContext, type DatabaseChoice, type DatabaseMode } from "./context.js";
 
@@ -46,32 +47,8 @@ defineCore("files.count", "site", "Private files", "count");
 defineCore("files.bytes", "site", "Private file storage", "bytes");
 defineCore("plugins", "site", "Active plugins", "count");
 defineCore("roles", "site", "Custom user roles", "count");
-defineCore("feature.comments", "site", "Comments", "flag");
-defineCore("feature.themeUpload", "site", "Theme upload", "flag");
-defineCore("feature.design", "site", "Design", "flag");
-defineCore("feature.roles", "site", "Create user roles", "flag");
-defineCore("feature.responsiveImages", "site", "Responsive images", "flag");
-defineCore("feature.securityAdvanced", "site", "Advanced security", "flag");
-defineCore("feature.securityHeaders", "site", "Security headers", "flag");
-defineCore("feature.securityAdminPath", "site", "Admin address", "flag");
-defineCore("feature.securityAudit", "site", "Audit log", "flag");
-defineCore("feature.customCode", "site", "Custom code", "flag");
-defineCore("feature.pwa", "site", "PWA", "flag");
-defineCore("feature.redirects", "site", "Redirects", "flag");
-defineCore("feature.permalinks", "site", "Permalinks", "flag");
-defineCore("feature.placeholders", "site", "Placeholders", "flag");
-defineCore("feature.emails", "site", "Emails", "flag");
-defineCore("feature.languages", "site", "Languages", "flag");
-defineCore("feature.webhooks", "site", "Webhooks", "flag");
-defineCore("feature.api", "site", "API keys", "flag");
-defineCore("feature.ai", "site", "AI agent", "flag");
-defineCore("feature.mcp", "site", "MCP", "flag");
-defineCore("feature.cdn", "site", "CDN", "flag");
-defineCore("feature.trash", "site", "Trash", "flag");
-defineCore("feature.tools", "site", "Tools", "flag");
-defineCore("feature.plugins", "site", "Plugins", "flag");
-defineCore("feature.customDomains", "site", "Custom domains", "flag");
-defineCore("feature.managedDns", "site", "DNS hosting", "flag");
+/** Site feature switches, as the registry lists them (#408). */
+for (const feature of FEATURES) defineCore(feature.key, "site", feature.label, "flag");
 defineCore("domains.custom", "site", "Connected domains", "count");
 defineCore("feature.ownStorage", "site", "Own file storage", "flag");
 defineCore("feature.ownMail", "site", "Own email settings", "flag");
@@ -534,6 +511,24 @@ async function siteContentTypeMeters(siteId: string, seen: Set<string>): Promise
     });
   }
   return metersForSite;
+}
+
+/**
+ * The flags among `keys` that are off for a site after the `quota.effectiveLimit`
+ * filter, read with one query: the same answer `checkQuota` gives each of them,
+ * so navigation and enforcement agree (#408). Unknown keys are left out.
+ */
+export async function flagsTurnedOff(siteId: string, keys: readonly string[]): Promise<Set<string>> {
+  const stored = await storedLimits("site", siteId);
+  const off = new Set<string>();
+  for (const key of keys) {
+    const meter = meterByKey(key);
+    if (meter?.unit !== "flag" || meter.scope !== "site") continue;
+    const limit = await effectiveLimit(meter, siteId, stored.get(key) ?? null);
+    const disabled = meter.whenUnset === "off" ? !(typeof limit === "number" && limit > 0) : limit === 0;
+    if (disabled) off.add(key);
+  }
+  return off;
 }
 
 export async function quotaLimitMap(scope: QuotaScope, scopeId: string): Promise<Map<string, number>> {

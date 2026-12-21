@@ -49,6 +49,7 @@ vi.mock("../../../src/lib/security/audit-log.js", async (importOriginal) => ({
 }));
 
 const { default: menusRoutes } = await import("../../../src/routes/design/menus.js");
+const { apiFeatureGate } = await import("../../../src/lib/tenancy/site-features.js");
 const { default: manageApiRoutes, manageApiFeature } = await import("../../../src/routes/manage-api/index.js");
 
 let server: Server;
@@ -63,6 +64,7 @@ beforeAll(async () => {
     (req as unknown as { apiKeyOwner: unknown }).apiKeyOwner = { siteId: "site-1", userId: "user-1", role: "administrator" };
     next();
   });
+  app.use("/api", apiFeatureGate);
   app.use("/api/menus", menusRoutes);
   app.use("/api/manage/v1", manageApiRoutes);
   server = app.listen(0);
@@ -160,8 +162,12 @@ describe("static export follows the Tools plan feature", () => {
     }
   });
 
-  it("mounts the admin static export API behind the Tools feature", () => {
+  it("puts the admin static export API behind the Tools feature, through the one admin API gate", async () => {
     const source = readFileSync(new URL("../../../src/register-routes.ts", import.meta.url), "utf8");
-    expect(source).toMatch(/app\.use\("\/api\/static-export", requireInstalled, requireSiteFeature\("feature\.tools"\), staticExportRoutes\)/);
+    expect(source).toMatch(/app\.use\("\/api", apiFeatureGate\)/);
+    plan.off.add("feature.tools");
+    const res = await send("POST", "/api/static-export/run", {});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "feature_disabled", meter: "feature.tools" });
   });
 });

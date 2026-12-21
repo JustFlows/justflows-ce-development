@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it, vi, beforeEach } from "vitest";
+/** Feature switches (#408): none off unless a test turns one off. */
+const switches = vi.hoisted(() => ({ off: new Set<string>() as Set<string> }));
+vi.mock("../../../src/lib/tenancy/site-features.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/tenancy/site-features.js")>()),
+  featuresTurnedOff: async () => switches.off,
+}));
 
 const access = vi.hoisted(() => ({ capabilities: [] as string[] }));
 vi.mock("../../../src/lib/auth/access-policy.js", () => ({
@@ -51,6 +57,7 @@ function principal(keyCapabilities: string[], userTools = false): AgentPrincipal
 }
 
 beforeEach(() => {
+  switches.off = new Set();
   access.capabilities = [];
   hooks.tools = [];
   dispatch.mockClear();
@@ -183,6 +190,26 @@ describe("tool generation from the management API", () => {
     ]) {
       expect(names.has(name), name).toBe(true);
     }
+  });
+});
+
+describe("feature switches (#408)", () => {
+  it("hides the tools a switched-off feature covers, and refuses calling them", async () => {
+    access.capabilities = ["content:read", "comments:moderate", "design:read", "design:manage", "settings:manage"];
+    const key = principal(["content:read", "comments:moderate", "design:read", "design:manage", "settings:manage"]);
+    const before = (await toolsForPrincipal(key)).map((tool) => tool.name);
+    expect(before.some((name) => name.startsWith("comments_"))).toBe(true);
+    expect(before).toContain("menus_upsert");
+    switches.off = new Set(["feature.comments", "feature.design"]);
+    const after = (await toolsForPrincipal(key)).map((tool) => tool.name);
+    expect(after.filter((name) => name.startsWith("comments_"))).toEqual([]);
+    /** Design covers menu writes only: reading menus stays. */
+    expect(after).not.toContain("menus_upsert");
+    expect(after).toContain("menus_list");
+    expect(after).toContain("content_list");
+    const refused = await callTool(key, before.find((name) => name.startsWith("comments_"))!, {});
+    expect(refused.outcome).toMatchObject({ ok: false, status: 403 });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
 

@@ -23,7 +23,6 @@ import {
 } from "../../lib/security/security-headers.js";
 import { sendServerError } from "../../lib/http/send-error.js";
 import { getAdminPathConfig, saveAdminPathConfig, validateAdminPath } from "../../lib/admin/admin-path.js";
-import { requireSiteFeature } from "../../lib/tenancy/site-features.js";
 import { getSiteId } from "../../lib/settings/site-settings.js";
 import {
   PasskeyPolicySchema,
@@ -47,18 +46,6 @@ const integrityRateLimit = rateLimit({
   identifier: "integrity",
 });
 
-router.use((req, res, next) => {
-  const feature = req.path === "/headers" || req.path.startsWith("/headers/")
-    ? "feature.securityHeaders"
-    : req.path === "/admin-path" || req.path.startsWith("/admin-path/")
-      ? "feature.securityAdminPath"
-      : null;
-  if (!feature) {
-    next();
-    return;
-  }
-  requireSiteFeature(feature)(req, res, next);
-});
 
 router.get("/center", adminOnly, async (_req, res) => {
   try {

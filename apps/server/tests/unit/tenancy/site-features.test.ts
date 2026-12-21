@@ -7,6 +7,7 @@ let rootId: string | null = "root-site";
 
 vi.mock("../../../src/lib/tenancy/quotas.js", () => ({
   quotaLimitMap: async () => limits,
+  flagsTurnedOff: async (_siteId: string, keys: readonly string[]) => new Set(keys.filter((key) => limits.get(key) === 0)),
   enforceQuota: async () => null,
   listMeterDefinitions: () => [],
 }));

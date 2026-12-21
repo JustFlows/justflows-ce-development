@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MIT
+
+/**
+ * Every site feature switch in one place (#408). Each switch is a `flag`
+ * quota meter (stored 0 is off, absent is on) and names what it covers:
+ *
+ * - `adminPaths`: admin screens the navigation hides and the admin server
+ *   refuses while it is off;
+ * - `api`: admin API routes under `/api`, guarded by one middleware;
+ * - `manage`: management API routes under `/api/manage/v1`, which MCP tools
+ *   are generated from, so those tools are hidden while it is off.
+ *
+ * The meter, the navigation, the admin API, the management API and MCP all
+ * read this list, so a switch cannot cover one of them and miss another.
+ * Data only: this module imports nothing, so every layer can load it.
+ */
+
+/** A route prefix a switch covers, optionally only for some methods. */
+export interface FeatureRoute {
+  /** A path prefix relative to the API's mount, such as `/comments`. */
+  prefix: string;
+  /** Only these methods; every method when absent. */
+  methods?: readonly string[];
+  /** Only the prefix itself, not the paths below it. */
+  exact?: boolean;
+  /** Paths below the prefix the switch leaves open. */
+  except?: readonly string[];
+}
+
+export interface FeatureDefinition {
+  key: string;
+  label: string;
+  adminPaths: readonly string[];
+  api?: readonly FeatureRoute[];
+  manage?: readonly FeatureRoute[];
+}
+
+const WRITES = ["POST", "PUT", "PATCH", "DELETE"] as const;
+
+export const FEATURES: readonly FeatureDefinition[] = [
+  {
+    key: "feature.comments",
+    label: "Comments",
+    adminPaths: ["/admin/comments"],
+    api: [{ prefix: "/comments" }, { prefix: "/comment-rules" }, { prefix: "/comment-spam-terms" }, { prefix: "/settings/comments" }],
+    manage: [{ prefix: "/comments" }, { prefix: "/comment-rules" }, { prefix: "/comment-spam-terms" }, { prefix: "/comment-spam-policy" }],
+  },
+  { key: "feature.themeUpload", label: "Theme upload", adminPaths: [] },
+  {
+    key: "feature.design",
+    label: "Design",
+    adminPaths: ["/admin/design"],
+    api: [{ prefix: "/css-providers" }, { prefix: "/menus", methods: WRITES }],
+    /** Reading menus stays open: the page builder's navigation block lists them. */
+    manage: [{ prefix: "/menus", methods: WRITES }],
+  },
+  {
+    key: "feature.roles",
+    label: "Create user roles",
+    adminPaths: [],
+    /** Like the admin, the switch covers creating roles; existing roles stay editable. */
+    api: [{ prefix: "/roles", methods: ["POST"], exact: true }],
+    manage: [{ prefix: "/roles", methods: ["POST"] }],
+  },
+  { key: "feature.responsiveImages", label: "Responsive images", adminPaths: [], api: [{ prefix: "/media/regenerate", methods: ["POST"] }] },
+  { key: "feature.securityAdvanced", label: "Advanced security", adminPaths: ["/admin/settings/security/advanced"] },
+  {
+    key: "feature.securityHeaders",
+    label: "Security headers",
+    adminPaths: ["/admin/settings/security/headers", "/admin/settings/security/header-grade"],
+    api: [{ prefix: "/security/headers" }],
+  },
+  { key: "feature.securityAdminPath", label: "Admin address", adminPaths: ["/admin/settings/security/admin-path"], api: [{ prefix: "/security/admin-path" }] },
+  { key: "feature.securityAudit", label: "Audit log", adminPaths: ["/admin/settings/security/audit"] },
+  { key: "feature.customCode", label: "Custom code", adminPaths: ["/admin/settings/security/custom-code"], api: [{ prefix: "/custom-code" }] },
+  { key: "feature.pwa", label: "PWA", adminPaths: ["/admin/settings/pwa"], api: [{ prefix: "/settings/pwa" }] },
+  { key: "feature.redirects", label: "Redirects", adminPaths: ["/admin/settings/redirects"], api: [{ prefix: "/redirects" }], manage: [{ prefix: "/redirects" }] },
+  { key: "feature.permalinks", label: "Permalinks", adminPaths: ["/admin/settings/permalinks"], api: [{ prefix: "/settings/permalinks" }], manage: [{ prefix: "/permalinks" }] },
+  { key: "feature.placeholders", label: "Placeholders", adminPaths: ["/admin/settings/placeholders"], api: [{ prefix: "/settings/placeholders" }] },
+  { key: "feature.emails", label: "Emails", adminPaths: ["/admin/settings/emails"], api: [{ prefix: "/emails" }], manage: [{ prefix: "/email-templates" }] },
+  { key: "feature.languages", label: "Languages", adminPaths: ["/admin/settings/languages"], api: [{ prefix: "/languages" }], manage: [{ prefix: "/languages" }] },
+  { key: "feature.webhooks", label: "Webhooks", adminPaths: ["/admin/settings/webhooks"], api: [{ prefix: "/webhooks" }], manage: [{ prefix: "/webhooks" }] },
+  { key: "feature.api", label: "API keys", adminPaths: ["/admin/settings/api"], api: [{ prefix: "/api-keys" }] },
+  /** Its settings stay reachable, so Settings → API can manage MCP while the agent is off. */
+  { key: "feature.ai", label: "AI agent", adminPaths: ["/admin/settings/ai"], api: [{ prefix: "/ai", except: ["/ai/settings"] }] },
+  { key: "feature.mcp", label: "MCP", adminPaths: [] },
+  { key: "feature.cdn", label: "CDN", adminPaths: ["/admin/settings/cdn"], api: [{ prefix: "/cdn" }] },
+  { key: "feature.trash", label: "Trash", adminPaths: ["/admin/trash"], api: [{ prefix: "/trash" }], manage: [{ prefix: "/trash" }] },
+  {
+    key: "feature.tools",
+    label: "Tools",
+    adminPaths: ["/admin/settings/tools", "/admin/settings/backups"],
+    /** Importing and static export live on Settings → Tools. */
+    api: [{ prefix: "/import" }, { prefix: "/static-export" }],
+    manage: [{ prefix: "/static-export" }],
+  },
+  { key: "feature.plugins", label: "Plugins", adminPaths: ["/admin/plugins"], api: [{ prefix: "/plugins" }], manage: [{ prefix: "/plugins" }] },
+  /** `/api/domains/tls-allowed` has no site, so the check lets it through. */
+  { key: "feature.customDomains", label: "Custom domains", adminPaths: ["/admin/settings/domains"], api: [{ prefix: "/domains" }] },
+  { key: "feature.managedDns", label: "DNS hosting", adminPaths: [] },
+];
+
+/** True when the route covers this request. */
+export function routeCovers(route: FeatureRoute, method: string, path: string): boolean {
+  if (route.methods && !route.methods.includes(method.toUpperCase())) return false;
+  const under = path === route.prefix || (!route.exact && path.startsWith(`${route.prefix}/`));
+  if (!under) return false;
+  return !route.except?.some((open) => path === open || path.startsWith(`${open}/`));
+}
+
+/** The switch an admin API request (path relative to `/api`) needs, if any. */
+export function apiFeature(method: string, path: string): string | null {
+  return FEATURES.find((feature) => feature.api?.some((route) => routeCovers(route, method, path)))?.key ?? null;
+}
+
+/** The switch a management API request (path relative to `/api/manage/v1`) needs, if any. */
+export function manageFeature(method: string, path: string): string | null {
+  return FEATURES.find((feature) => feature.manage?.some((route) => routeCovers(route, method, path)))?.key ?? null;
+}

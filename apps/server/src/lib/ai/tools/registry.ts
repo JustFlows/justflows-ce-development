@@ -7,6 +7,8 @@ import { runAsDelegate } from "../../security/delegated-call.js";
 import { logSafe } from "../../security/log-safe.js";
 import { runWithAgentOrigin } from "../agent-origin.js";
 import { safeAgentData, safeAgentText } from "../agent-data.js";
+import { manageFeature } from "../../tenancy/feature-registry.js";
+import { featuresTurnedOff } from "../../tenancy/site-features.js";
 import { CORE_TOOLS } from "./catalog.js";
 import {
   READ,
@@ -25,7 +27,8 @@ import { principalCapabilities, type AgentPrincipal } from "./principal.js";
  * A tool is listed only when the principal currently holds every capability it
  * needs. Tools that change users & roles also need the key or grant to have
  * opted in; reading them needs only `users:read`. The assistant is offered
- * neither.
+ * neither. A tool whose management API operation a switched-off site feature
+ * covers is not listed either (#408).
  * Calling a tool that is not listed is refused the same way, so filtering is
  * not merely cosmetic; the handler it reaches checks the capability again.
  */
@@ -66,12 +69,16 @@ function foreignTarget(value: unknown, principal: AgentPrincipal, depth = 0): bo
 /** The tools this principal may see and call right now. */
 export async function toolsForPrincipal(principal: AgentPrincipal): Promise<AgentTool[]> {
   if (!principalMatchesSite(principal)) return [];
-  const [tools, capabilities] = await Promise.all([
+  const [tools, capabilities, off] = await Promise.all([
     allTools(principal.owner.siteId),
     principalCapabilities(principal),
+    featuresTurnedOff(principal.owner.siteId),
   ]);
   return tools.filter((tool) => {
     if (tool.installationRoot && !isInstallationRootRequest()) return false;
+    /** A tool of a switched-off feature is not listed, so it cannot be called either (#408). */
+    const feature = tool.operation ? manageFeature(tool.operation.method, tool.operation.path) : null;
+    if (feature && off.has(feature)) return false;
     if (tool.group === "users" && !principal.userTools) {
       if (principal.kind === "assistant" || !tool.annotations.readOnlyHint) return false;
     }

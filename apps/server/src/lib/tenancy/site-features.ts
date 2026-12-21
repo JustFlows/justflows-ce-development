@@ -3,7 +3,8 @@
 import { PLUGIN_ID_RE, pluginAdminBasePath } from "@justflows/sdk";
 import type { RequestHandler } from "express";
 import { getTenantContext, type TenantRequestContext } from "./context.js";
-import { enforceQuota, listMeterDefinitions, quotaLimitMap, type QuotaMeterDefinition } from "./quotas.js";
+import { apiFeature, FEATURES } from "./feature-registry.js";
+import { enforceQuota, flagsTurnedOff, listMeterDefinitions, quotaLimitMap, type QuotaMeterDefinition } from "./quotas.js";
 
 /** A site feature. Off (stored 0) hides the admin paths and blocks the feature. Absent stays on. */
 export interface SiteFeature {
@@ -11,34 +12,9 @@ export interface SiteFeature {
   paths: readonly string[];
 }
 
-export const SITE_FEATURES: readonly SiteFeature[] = [
-  { key: "feature.comments", paths: ["/admin/comments"] },
-  { key: "feature.themeUpload", paths: [] },
-  { key: "feature.design", paths: ["/admin/design"] },
-  { key: "feature.roles", paths: [] },
-  { key: "feature.responsiveImages", paths: [] },
-  { key: "feature.securityAdvanced", paths: ["/admin/settings/security/advanced"] },
-  { key: "feature.securityHeaders", paths: ["/admin/settings/security/headers", "/admin/settings/security/header-grade"] },
-  { key: "feature.securityAdminPath", paths: ["/admin/settings/security/admin-path"] },
-  { key: "feature.securityAudit", paths: ["/admin/settings/security/audit"] },
-  { key: "feature.customCode", paths: ["/admin/settings/security/custom-code"] },
-  { key: "feature.pwa", paths: ["/admin/settings/pwa"] },
-  { key: "feature.redirects", paths: ["/admin/settings/redirects"] },
-  { key: "feature.permalinks", paths: ["/admin/settings/permalinks"] },
-  { key: "feature.placeholders", paths: ["/admin/settings/placeholders"] },
-  { key: "feature.emails", paths: ["/admin/settings/emails"] },
-  { key: "feature.languages", paths: ["/admin/settings/languages"] },
-  { key: "feature.webhooks", paths: ["/admin/settings/webhooks"] },
-  { key: "feature.api", paths: ["/admin/settings/api"] },
-  { key: "feature.ai", paths: ["/admin/settings/ai"] },
-  { key: "feature.mcp", paths: [] },
-  { key: "feature.cdn", paths: ["/admin/settings/cdn"] },
-  { key: "feature.trash", paths: ["/admin/trash"] },
-  { key: "feature.tools", paths: ["/admin/settings/tools", "/admin/settings/backups"] },
-  { key: "feature.plugins", paths: ["/admin/plugins"] },
-  { key: "feature.customDomains", paths: ["/admin/settings/domains"] },
-  { key: "feature.managedDns", paths: [] },
-];
+/** The switches with their admin screens, from the feature registry (#408). */
+export const SITE_FEATURES: readonly SiteFeature[] = FEATURES.map((feature) => ({ key: feature.key, paths: feature.adminPaths }));
+
 
 /** Plan switch for a website's own private-file storage; off hides Settings → Storage there. */
 export const OWN_STORAGE_FEATURE = "feature.ownStorage";
@@ -50,10 +26,20 @@ async function isRootSite(siteId: string): Promise<boolean> {
   return !rootId || rootId === siteId;
 }
 
+/**
+ * The site's feature switches that are off, by the effective limit (after the
+ * `quota.effectiveLimit` filter), the same answer the API checks give (#408).
+ */
+export async function featuresTurnedOff(siteId: string): Promise<Set<string>> {
+  return flagsTurnedOff(siteId, FEATURES.map((feature) => feature.key));
+}
+
 /** Admin paths hidden because this website turned the feature off. */
 export async function disabledAdminPaths(siteId: string): Promise<string[]> {
   const limits = await quotaLimitMap("site", siteId);
-  const paths = disabledPathsFromLimits(limits);
+  const off = await featuresTurnedOff(siteId);
+  const paths = SITE_FEATURES.filter((feature) => off.has(feature.key)).flatMap((feature) => [...feature.paths]);
+  paths.push(...pluginPathsFromLimits(limits));
   // Storage is the platform's own connection on the root site, so only other sites lose the page.
   if (limits.get(OWN_STORAGE_FEATURE) === 0 && !(await isRootSite(siteId))) paths.push(STORAGE_ADMIN_PATH);
   const { cachedDomainSettings } = await import("../domains/domain-settings.js");
@@ -61,20 +47,17 @@ export async function disabledAdminPaths(siteId: string): Promise<string[]> {
   return paths;
 }
 
-/** Feature keys stored as off, so in-page controls can be removed. */
+/** Feature keys that are off, so in-page controls can be removed. */
 export async function disabledFeatureKeys(siteId: string): Promise<string[]> {
-  const limits = await quotaLimitMap("site", siteId);
-  return SITE_FEATURES.filter((feature) => limits.get(feature.key) === 0).map((feature) => feature.key);
+  const off = await featuresTurnedOff(siteId);
+  return SITE_FEATURES.filter((feature) => off.has(feature.key)).map((feature) => feature.key);
 }
 
 /** Suffix of a plugin's own site switch, such as `justflows.example.enabled`. */
 const PLUGIN_FEATURE_SUFFIX = ".enabled";
 
-function disabledPathsFromLimits(limits: Map<string, number>): string[] {
+function pluginPathsFromLimits(limits: Map<string, number>): string[] {
   const paths: string[] = [];
-  for (const feature of SITE_FEATURES) {
-    if (limits.get(feature.key) === 0) paths.push(...feature.paths);
-  }
   /** A plugin's `<plugin id>.enabled` switch stored as off hides that plugin's admin pages. */
   for (const [key, value] of limits) {
     if (value !== 0 || !key.endsWith(PLUGIN_FEATURE_SUFFIX)) continue;
@@ -163,3 +146,17 @@ export function requireSiteFeature(key: string): RequestHandler {
       .catch(next);
   };
 }
+
+/**
+ * One guard for the whole admin API (#408): a request a switched-off feature
+ * covers (`api` in the feature registry) gets `403` `feature_disabled`.
+ * Mounted on `/api`, so `req.path` is relative to it.
+ */
+export const apiFeatureGate: RequestHandler = (req, res, next) => {
+  const key = apiFeature(req.method, req.path);
+  if (!key) {
+    next();
+    return;
+  }
+  requireSiteFeature(key)(req, res, next);
+};
