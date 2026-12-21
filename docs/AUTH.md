@@ -431,7 +431,11 @@ IPs still check the server's address, and the key's rate limit (its own, else
 the management API default) caps the frontend as a whole.
 
 Refused keys are audited as `apikey.auth_failed`; sign-ins as `auth.login` with
-the detail `password via frontend client <key name>`.
+the detail `password via frontend client <key name>`. An address that collects
+60 refused requests in a minute (keys refused, or shopper tokens that no longer
+work) gets `429` for the rest of that minute, before its key is even looked up.
+Accepted requests are never counted, so a busy frontend server is held only by
+its key's own limit.
 
 ## Guest accounts
 

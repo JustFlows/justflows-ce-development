@@ -155,6 +155,22 @@ const keyState = vi.hoisted(() => ({
   used: [] as string[],
   audits: [] as Array<{ action: string; detail?: string | null }>,
 }));
+/** An account with a passkey, when a test turns it on; every passkey check is recorded. */
+const passkeyState = { enabled: false, checked: 0 };
+vi.mock("../../../../src/lib/auth/webauthn/ceremonies.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/lib/auth/webauthn/ceremonies.js")>();
+  return {
+    ...actual,
+    usablePasskeys: async (...args: Parameters<typeof actual.usablePasskeys>) =>
+      passkeyState.enabled
+        ? { policy: { mode: "allow", userVerification: "preferred" }, mode: "allow", passkeys: [{ id: "passkey-1" }] }
+        : actual.usablePasskeys(...args),
+    verifyPasskeyForAccount: async () => {
+      passkeyState.checked++;
+      return { ok: true };
+    },
+  };
+});
 vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../src/lib/auth/api-keys.js")>();
   const record = (id: string, frontendShoppers: boolean) => ({
@@ -202,7 +218,7 @@ vi.mock("../../../../src/lib/security/audit-log.js", async (importOriginal) => (
 const { default: authRoutes } = await import("../../../../src/routes/auth/auth.js");
 const { csrfProtection } = await import("../../../../src/middleware/csrf.js");
 const { optionalSession, requireSession } = await import("../../../../src/middleware/auth.js");
-const { frontendClientAuth, frontendClientRateLimit } = await import("../../../../src/middleware/frontend-client.js");
+const { frontendClientAuth, frontendClientRateLimit, frontendClientRefusalLimit } = await import("../../../../src/middleware/frontend-client.js");
 const { hashPassword } = await import("../../../../src/lib/auth/password.js");
 const { resetRateLimits } = await import("../../../../src/lib/security/rate-limit.js");
 
@@ -252,7 +268,7 @@ beforeAll(async () => {
     next();
   });
   app.use(express.json());
-  app.use(frontendClientAuth, frontendClientRateLimit);
+  app.use(frontendClientRefusalLimit, frontendClientAuth, frontendClientRateLimit);
   app.use("/api", csrfProtection);
   app.use("/api/auth", authRoutes);
   /** Stand-ins for a shopper route (requireSession) and a guest-friendly one (optionalSession). */
@@ -275,6 +291,9 @@ afterAll(() => {
 
 beforeEach(async () => {
   resetRateLimits();
+  await frontendClientRefusalLimit.resetKey("127.0.0.1");
+  passkeyState.enabled = false;
+  passkeyState.checked = 0;
   adminPath.path = "/admin";
   siteState.closed = false;
   keyState.allowedIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
@@ -423,6 +442,58 @@ describe("guests and the frontend client key", () => {
   it("does not let a forwarded address be anything but an IP address", async () => {
     const res = await call("POST", "/api/probe/basket", frontend(undefined, STOREFRONT, { "x-justflows-shopper-ip": "not-an-ip" }), {});
     expect(res.body.ip).not.toBe("not-an-ip");
+  });
+});
+
+describe("second factors through a frontend client", () => {
+  it("never checks a passkey answer a frontend server sends", async () => {
+    passkeyState.enabled = true;
+    const passkey = {
+      ceremonyId: "a".repeat(64),
+      credential: { id: "passkey-1", rawId: "passkey-1", type: "public-key", response: { clientDataJSON: "e30" } },
+    };
+    const res = await signIn({ passkey });
+    expect(res.status).toBe(401);
+    expect(res.body.totpRequired).toBe(true);
+    expect(res.body.passkeyRequired).toBeUndefined();
+    expect(res.body.shopperToken).toBeUndefined();
+    expect(passkeyState.checked).toBe(0);
+  });
+});
+
+describe("refused frontend client requests", () => {
+  it("stops an address after 60 refusals a minute, before the key is looked up", async () => {
+    keyState.rejection = "revoked";
+    for (let attempt = 0; attempt < 60; attempt++) {
+      expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(401);
+    }
+    keyState.rejection = null;
+    keyState.audits = [];
+    const blocked = await call("POST", "/api/probe/basket", frontend(), {});
+    expect(blocked.status).toBe(429);
+    expect(keyState.audits).toEqual([]);
+  });
+
+  it("counts a refused shopper token, but never an accepted request", async () => {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(200);
+    }
+    for (let attempt = 0; attempt < 60; attempt++) {
+      expect((await call("GET", "/api/probe/me", frontend("jfs_not-a-token"))).status).toBe(401);
+    }
+    expect((await call("POST", "/api/probe/basket", frontend(), {})).status).toBe(429);
+  });
+
+  it("treats an empty shopper header as a guest", async () => {
+    const basket = await call("POST", "/api/probe/basket", frontend(undefined, STOREFRONT, { "x-justflows-shopper": " " }), {});
+    expect(basket.status).toBe(200);
+    expect(basket.body.userId).toBeNull();
+  });
+
+  it("leaves requests without a key alone", async () => {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      expect((await call("GET", "/api/probe/me")).status).toBe(401);
+    }
   });
 });
 

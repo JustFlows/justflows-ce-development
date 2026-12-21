@@ -17,7 +17,7 @@ import { isInstalled } from "./middleware/install-guard.js";
 import { installToken, installTokenRequired } from "./lib/installation/install-token.js";
 import { serveAdminI18n } from "./lib/i18n/admin-catalog.js";
 import { pluginApiCsrf } from "./middleware/plugin-api-csrf.js";
-import { frontendClientAuth, frontendClientRateLimit } from "./middleware/frontend-client.js";
+import { frontendClientAuth, frontendClientRateLimit, frontendClientRefusalLimit } from "./middleware/frontend-client.js";
 import { setCsrfCookie } from "./lib/auth/session.js";
 import { securityHeaders } from "./middleware/security-headers.js";
 import { liteSpeedCacheMiddleware } from "./middleware/litespeed-cache.js";
@@ -156,7 +156,7 @@ export function createApp(): express.Application {
    * A frontend client (a server-side headless frontend) is checked before any
    * route, so every route sees its shopper as the session (docs/AUTH.md).
    */
-  app.use((req, res, next) => { if (!isInstalled()) { next(); return; } frontendClientAuth(req, res, next); }, frontendClientRateLimit);
+  app.use(frontendClientRefusalLimit, (req, res, next) => { if (!isInstalled()) { next(); return; } frontendClientAuth(req, res, next); }, frontendClientRateLimit);
 
   app.use((req, res, next) => { if (!isInstalled()) { next(); return; } accountPagesRouter(req, res, next); });
   app.use((req, res, next) => { if (!isInstalled()) { next(); return; } void contentTypeCacheMiddleware(req, res, next); });

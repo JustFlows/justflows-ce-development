@@ -40,8 +40,12 @@ import { bearerToken, ipAllowed, verifyRequestApiKey } from "./api-key-auth.js";
  * Any other request, including a management key, passes through untouched.
  */
 
+/** Requests this middleware refused, counted by frontendClientRefusalLimit. */
+const refused = new WeakSet<Request>();
+
 /** One answer for every refused key, so nothing tells a caller why. */
-function deny(res: Response): void {
+function deny(req: Request, res: Response): void {
+  refused.add(req);
   res.status(401).json({ error: "Unauthorized" });
 }
 
@@ -72,7 +76,7 @@ export async function resolveFrontendClient(req: Request, res: Response): Promis
     verified = await verifyRequestApiKey(req, token);
   } catch (err) {
     console.error("[justflows] frontend client verification error", JSON.stringify(logSafe(String(err))));
-    deny(res);
+    deny(req, res);
     return false;
   }
   /** Unknown keys and management keys are for the routes' own checks. */
@@ -88,14 +92,16 @@ export async function resolveFrontendClient(req: Request, res: Response): Promis
   else if (await enforceQuota("feature.api", owner.siteId, 0)) reason = "plan without API";
   if (reason) {
     await auditFailure(req, owner.siteId, record.id, reason);
-    deny(res);
+    deny(req, res);
     return false;
   }
 
-  const shopperHeader = req.get(SHOPPER_TOKEN_HEADER);
-  const shopper = shopperHeader ? verifyShopperToken(shopperHeader.trim(), record.id) : null;
-  if (shopperHeader && !shopper) {
+  /** Always verified: an empty or missing header never names a shopper. */
+  const shopperHeader = req.get(SHOPPER_TOKEN_HEADER)?.trim() ?? "";
+  const shopper = verifyShopperToken(shopperHeader, record.id);
+  if (shopperHeader !== "" && !shopper) {
     /** The frontend should forget this token and treat the shopper as signed out. */
+    refused.add(req);
     res.status(401).json({ error: "Shopper session expired", code: "shopper_token_invalid" });
     return false;
   }
@@ -133,6 +139,26 @@ export function frontendClientAuth(req: Request, res: Response, next: NextFuncti
  * The key's own ceiling per minute, or the site's management API default.
  * `express-rate-limit` so CodeQL recognises the limiter.
  */
+/**
+ * Refused frontend client requests per address, counted before the key is
+ * looked up: a caller trying keys or shopper tokens is stopped after 60
+ * refusals a minute. Accepted requests are not counted, so a busy frontend
+ * server is bounded only by its key's own limit (frontendClientRateLimit).
+ */
+export const frontendClientRefusalLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: (req: Request) => !bearerToken(req)?.startsWith(API_KEY_TOKEN_PREFIX),
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (req: Request) => !refused.has(req),
+  handler: (_req: Request, res: Response) => {
+    if (!res.getHeader("Retry-After")) res.setHeader("Retry-After", "60");
+    res.status(429).json({ error: "Too many requests" });
+  },
+});
+
 export const frontendClientRateLimit = rateLimit({
   windowMs: 60_000,
   limit: async (req: Request) => {

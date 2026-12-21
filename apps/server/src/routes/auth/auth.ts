@@ -325,7 +325,8 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
     const totpAccepted = totpState.enabled && !(factors.mode === "require" && passkeyAccepted);
     if (totpState.enabled || passkeyAccepted) {
       const supplied = body.data.totp?.trim() ?? "";
-      const answer = body.data.passkey;
+      /** A frontend client's server cannot answer a passkey, so its answer is ignored. */
+      const answer = frontend ? undefined : body.data.passkey;
       const challengeFactors = async (error: string) => {
         const passkeyOptions = passkeyAccepted && !frontend
           ? await requestOptions(req, factors.policy, {
@@ -352,7 +353,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
 
       let codeOk = false;
       let detail = "wrong second factor";
-      if (answer && passkeyAccepted && !frontend) {
+      if (answer && passkeyAccepted) {
         const check = await verifyPasskeyForAccount(req, {
           requestSiteId: user.site_id,
           homeSiteId: user.home_site_id,
