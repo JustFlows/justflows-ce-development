@@ -10,6 +10,18 @@ describe("system email templates", () => {
     expect(definitions.every((item) => item.variables.length > 0)).toBe(true);
   });
 
+  it("ships a default registration confirm email next to the welcome email (#413)", () => {
+    const definitions = listEmailTemplateDefinitions();
+    const confirm = definitions.find((item) => item.key === "core.registration-confirm")!;
+    expect(confirm.label).toBe("Confirm your registration");
+    expect(confirm.platformOnly).toBeUndefined();
+    expect(definitions.find((item) => item.key === "core.account-created")!.platformOnly).toBeUndefined();
+    const output = renderEmailSource({ key: confirm.key, values: { ...previewValues(confirm), action_url: "https://shop.example/account?action=confirm-email&token=abc", expiration: "3 days" }, source: confirm.defaults, design: DEFAULT_EMAIL_DESIGN });
+    expect(output.errors).toEqual([]);
+    expect(output.html).toContain('href="https://shop.example/account?action=confirm-email&amp;token=abc"');
+    expect(output.text).toContain("This link expires in 3 days.");
+  });
+
   it("escapes text variables and rejects unsafe action URLs", () => {
     const definition = listEmailTemplateDefinitions().find((item) => item.key === "core.password-reset")!;
     const output = renderEmailSource({ key: definition.key, values: { ...previewValues(definition), display_name: '<img src=x onerror="alert(1)">', action_url: "javascript:alert(1)" }, source: definition.defaults, design: DEFAULT_EMAIL_DESIGN });

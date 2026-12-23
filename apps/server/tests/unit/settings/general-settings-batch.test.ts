@@ -30,4 +30,15 @@ describe("general settings", () => {
     expect(settings.getSiteSettings).toHaveBeenCalledTimes(1);
     expect(settings.getSiteSettings.mock.calls[0]).toEqual(["site", expect.arrayContaining(["users_can_register", "start_of_week"])]);
   });
+
+  it("keeps member email confirmation off unless it is turned on (#413)", async () => {
+    await runWithRequestMemo(() => {}, async () => {
+      expect((await getGeneralSettings("site")).membersConfirmEmail).toBe(false);
+    });
+    settings.getSiteSettings.mockResolvedValueOnce({ users_can_register: true, members_confirm_email: true } as never);
+    await runWithRequestMemo(() => {}, async () => {
+      expect((await getGeneralSettings("site")).membersConfirmEmail).toBe(true);
+    });
+    expect((settings.getSiteSettings.mock.calls.at(-1) as unknown[])[1]).toContain("members_confirm_email");
+  });
 });

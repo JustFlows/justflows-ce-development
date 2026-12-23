@@ -65,6 +65,7 @@ type GeneralState = {
   url: string;
   adminEmail: string;
   usersCanRegister: boolean;
+  membersConfirmEmail: boolean;
   defaultRole: string;
   siteLanguage: string;
   timezone: string;
@@ -109,6 +110,7 @@ const EMPTY: GeneralState = {
   url: "",
   adminEmail: "",
   usersCanRegister: false,
+  membersConfirmEmail: false,
   defaultRole: "subscriber",
   siteLanguage: "en-US",
   timezone: "UTC",
@@ -163,6 +165,7 @@ function generalFromPayload(data: SettingsPayload, fallbackName: string): Genera
     url: typeof data.site_url === "string" ? data.site_url : "",
     adminEmail: typeof data.admin_email === "string" ? data.admin_email : "",
     usersCanRegister: data.users_can_register === true,
+    membersConfirmEmail: data.members_confirm_email === true,
     defaultRole: typeof data.default_role === "string" ? data.default_role : "subscriber",
     siteLanguage: typeof data.site_language === "string" ? data.site_language : "en-US",
     timezone: typeof data.timezone === "string" ? data.timezone : "UTC",
@@ -368,6 +371,7 @@ export default function SettingsPage() {
           site_url: general.url,
           admin_email: general.adminEmail,
           users_can_register: general.usersCanRegister,
+          members_confirm_email: general.membersConfirmEmail,
           default_role: general.defaultRole,
           site_language: general.siteLanguage,
           timezone: general.timezone,
@@ -849,6 +853,15 @@ export default function SettingsPage() {
             {t("settings.membership.registrationHintBefore")} <code>/register</code>
             {t("settings.membership.registrationHintAfter")}
           </p>
+          <label className="jf-checkrow">
+            <input
+              type="checkbox"
+              checked={general.membersConfirmEmail}
+              onChange={(e) => patch({ membersConfirmEmail: e.target.checked })}
+            />
+            <span>{t("settings.membership.confirmEmail")}</span>
+          </label>
+          <p className="jf-field__hint">{t("settings.membership.confirmEmailHint")}</p>
           <div className="jf-field" style={{ maxWidth: 280 }}>
             <label className="jf-field__label" htmlFor="jf-default-role">
               {t("settings.membership.defaultRoleLabel")}

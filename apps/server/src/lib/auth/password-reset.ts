@@ -280,6 +280,9 @@ export async function completePasswordReset(
   const user = rows[0];
   const passwordHash = await hashPassword(newPassword);
   await redeemPasswordReset(reset, passwordHash);
+  /** The link reached the mailbox, which proves the address as a confirm link would (#413). */
+  const { clearEmailConfirmation } = await import("./email-confirmation.js");
+  await clearEmailConfirmation(reset.userId);
   /** The link reached the mailbox, so the email is theirs: a guest account becomes a real one. */
   if (user?.role === GUEST_ROLE) {
     const { claimGuest } = await import("./guests.js");

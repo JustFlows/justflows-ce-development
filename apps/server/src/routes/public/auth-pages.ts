@@ -45,8 +45,8 @@ export async function serveAuthPage(slug: AuthPageSlug, req: Request, res: Respo
   // proxy or CDN, and never indexed.
   privateAccountResponse(res);
   res.locals.jfPrivateContent = true;
-  // The reset link carries its token in the query string; keep it out of Referer.
-  if (slug === "reset-password") res.setHeader("Referrer-Policy", "no-referrer");
+  // Reset and confirm links carry their token in the query string; keep it out of Referer.
+  if (slug === "reset-password" || slug === "login") res.setHeader("Referrer-Policy", "no-referrer");
   await new Promise<void>((resolve, reject) => securityHeaders(req, res, (error) => (error ? reject(error) : resolve())));
   const path = `/${slug}`;
   const html = await withoutSharedCache(async () => {

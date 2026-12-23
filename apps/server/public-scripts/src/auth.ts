@@ -101,6 +101,48 @@ import {
     else void post("/api/auth/password/reset/verify", { token }).then(({ data }) => { if (data.valid !== true) invalid(); }).catch(invalid);
   }
 
+  /**
+   * A confirm link from the registration email (#413) opens the sign-in page
+   * with `confirm`. The token is sent from here, never by opening the link, so
+   * a mail scanner confirms nothing, and it is removed from the address bar.
+   */
+  if (kind === "login") {
+    const params = new URLSearchParams(window.location.search);
+    const confirmToken = params.get("confirm");
+    if (confirmToken !== null) {
+      params.delete("confirm");
+      const rest = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+      void post("/api/auth/email/confirm", { token: confirmToken })
+        .then(({ ok, data }) => show(
+          ok ? "Your email address is confirmed. You can sign in now." : typeof data.error === "string" ? data.error : "This confirmation link is invalid or has expired. Sign in to get a new one.",
+          ok ? "success" : "error",
+        ))
+        .catch(() => show("Something went wrong. Please try again."));
+    }
+  }
+
+  /** Offered when sign-in was refused because the email is not confirmed yet. */
+  function offerResend(): void {
+    if (form.querySelector("[data-jf-auth-resend]")) return;
+    const resend = document.createElement("button");
+    resend.type = "button";
+    resend.className = "jf-auth-form__alt";
+    resend.dataset.jfAuthResend = "";
+    resend.textContent = "Send the link again";
+    resend.addEventListener("click", () => {
+      resend.disabled = true;
+      void post("/api/auth/email/confirm/resend", { email: value("email") })
+        .then(({ ok, data }) => show(
+          ok ? "If that account still needs confirming, a new link is on its way. Check your inbox." : typeof data.error === "string" ? data.error : "Something went wrong. Please try again.",
+          ok ? "success" : "error",
+        ))
+        .catch(() => show("Something went wrong. Please try again."))
+        .finally(() => { resend.disabled = false; });
+    });
+    message.after(resend);
+  }
+
   /** An AI connector's consent screen may have sent the visitor here; only that page may be returned to. */
   const signedIn = (data: Record<string, unknown>) => {
     const next = new URLSearchParams(window.location.search).get("next");
@@ -129,6 +171,7 @@ import {
         if (!secondFactor) input("totp")!.focus();
       }
       show(typeof data.error === "string" ? data.error : "Sign-in failed. Please try again.");
+      if (data.code === "email_unconfirmed") offerResend();
       return;
     }
     signedIn(data);
@@ -204,10 +247,14 @@ import {
         captchaToken: await captchaToken(),
       });
       if (!ok) { show(typeof data.error === "string" ? data.error : "Registration failed. Please try again."); return; }
-      /** The email belongs to a guest account (an earlier booking or order): the emailed link finishes it. */
+      /**
+       * The emailed link finishes the account: the address must be confirmed
+       * first (#413), or it belongs to a guest account (an earlier booking or
+       * order). One message for both, as the server gives one answer.
+       */
       if (data.emailed === true) {
         form.reset();
-        show("We sent a link to that email address. Open it to choose your password and finish your account.", "success");
+        show("We sent a link to that email address. Open it to finish your account.", "success");
         return;
       }
       window.location.assign(safePath(data.redirectTo, "/"));

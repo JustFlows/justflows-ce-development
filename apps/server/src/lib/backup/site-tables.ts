@@ -64,6 +64,7 @@ export const SITE_TABLES = [
   "oauth_grants",
   "webauthn_credentials",
   "user_identities",
+  "email_confirmations",
   "audit_log",
   "data_requests",
 ] as const;

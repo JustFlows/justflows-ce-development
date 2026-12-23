@@ -67,6 +67,7 @@ const registerRequestLimit = accountSecurityRateLimit();
 const passwordRequestLimit = accountSecurityRateLimit();
 const passwordForgotRequestLimit = accountSecurityRateLimit();
 const passwordResetRequestLimit = accountSecurityRateLimit();
+const emailConfirmRequestLimit = accountSecurityRateLimit();
 const totpSetupRequestLimit = accountSecurityRateLimit();
 const logoutRequestLimit = accountSecurityRateLimit();
 const totpEnableRequestLimit = accountSecurityRateLimit();
@@ -291,6 +292,32 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
       return;
     }
 
+    /**
+     * A member who registered while confirmation was required and has not
+     * opened the link yet (#413). Only reached with the right password, so
+     * the answer tells nothing to someone without it.
+     */
+    if ((await getGeneralSettings(siteId)).membersConfirmEmail) {
+      const { emailConfirmationPending } = await import("../../lib/auth/email-confirmation.js");
+      if (await emailConfirmationPending(user.id)) {
+        void auditLog({
+          siteId: user.site_id,
+          action: "auth.login_failed",
+          outcome: "failure",
+          actorId: user.id,
+          actorEmail: user.email,
+          target: normalizedEmail,
+          ...auditContext(req),
+          detail: "email not confirmed",
+        });
+        res.status(403).json({
+          error: "Confirm your email address first. Open the link we sent you, or ask for a new one.",
+          code: "email_unconfirmed",
+        });
+        return;
+      }
+    }
+
     // Second factor, if this account has one. Checked after the password so a
     // wrong password and a wrong code are indistinguishable to someone who has
     // neither — this must not become an oracle for "that address exists and has
@@ -510,6 +537,29 @@ router.get("/registration", async (_req, res) => {
   }
 });
 
+/**
+ * Where the welcome email's sign-in link goes. Read while the request is
+ * handled, as a frontend client's account page is only known then.
+ */
+function welcomeLoginUrl(origin = (process.env.APP_URL ?? "").replace(/\/$/, "")): string {
+  return frontendAccountLink("sign-in") ?? (origin ? `${origin}/login` : "/login");
+}
+
+/**
+ * The "Account created" email for someone who registered: at once, or after
+ * they confirmed their email (#413). Its sign-in link goes to the frontend
+ * client's account page when one made the request.
+ */
+function sendWelcomeMail(user: { email: string; displayName: string; username: string }, loginUrl = welcomeLoginUrl()): void {
+  void import("../../lib/email/mail.js")
+    .then((mail) => mail.sendTemplateMail({
+      to: user.email,
+      key: "core.account-created",
+      values: { display_name: user.displayName, action_url: loginUrl, username: user.username },
+    }))
+    .catch((err) => console.error("Registration mail failed:", err));
+}
+
 router.post("/register", registerRequestLimit, closedToMembers, async (req, res) => {
   if (!isInstalled()) {
     res.status(404).json({ error: "Not found" });
@@ -629,6 +679,34 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
       // hooks are optional during early boot
     }
 
+    const origin = (process.env.APP_URL ?? "").replace(/\/$/, "");
+    /** The administrator's notice; the welcome email, when one is sent now, follows it. */
+    const notifyAdmin = () => import("../../lib/email/mail.js")
+      .then((mail) => mail.notifyAdmin(
+        "New user registration",
+        `A new user registered:\n\nName: ${displayName}\nUsername: ${username}\nEmail: ${email}\nRole: ${general.defaultRole}`,
+        email,
+      ))
+      .catch((err) => console.error("Registration mail failed:", err));
+
+    /**
+     * Members confirm their email first (#413): no session or shopper token,
+     * only the emailed link. The answer is the one a guest's address gets
+     * above, so it does not tell the two apart. The welcome email follows
+     * once the address is confirmed.
+     */
+    if (general.membersConfirmEmail) {
+      const { sendEmailConfirmation } = await import("../../lib/auth/email-confirmation.js");
+      const sent = await sendEmailConfirmation({ id, siteId, email, displayName });
+      void notifyAdmin();
+      if (!sent) {
+        res.status(503).json({ error: "Your account was created, but the confirmation email could not be sent. Sign in later to get a new link." });
+        return;
+      }
+      res.status(202).json({ ok: true, emailed: true });
+      return;
+    }
+
     /** A frontend client gets a shopper token for the new account; a browser gets the cookie. */
     let issued: { shopperToken: string; expiresAt: string } | null = null;
     if (frontend) {
@@ -658,22 +736,8 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
       });
     }
 
-    const origin = (process.env.APP_URL ?? "").replace(/\/$/, "");
-    const loginUrl = frontendAccountLink("sign-in") ?? (origin ? `${origin}/login` : "/login");
-    void import("../../lib/email/mail.js")
-      .then(async (mail) => {
-        await mail.notifyAdmin(
-          "New user registration",
-          `A new user registered:\n\nName: ${displayName}\nUsername: ${username}\nEmail: ${email}\nRole: ${general.defaultRole}`,
-          email,
-        );
-        await mail.sendTemplateMail({
-          to: email,
-          key: "core.account-created",
-          values: { display_name: displayName, action_url: loginUrl, username },
-        });
-      })
-      .catch((err) => console.error("Registration mail failed:", err));
+    const welcomeLink = welcomeLoginUrl(origin);
+    void notifyAdmin().then(() => sendWelcomeMail({ email, displayName, username }, welcomeLink));
 
     if (issued) {
       res.status(201).json({ ok: true, role: general.defaultRole, ...issued });
@@ -807,6 +871,105 @@ router.get("/password/forgot", async (_req, res) => {
   } catch {
     res.json({ enabled: false });
   }
+});
+
+const ConfirmEmailSchema = z.object({ token: z.string().min(16).max(512) });
+
+/**
+ * Use the link a member got when they registered while confirmation was
+ * required (#413). It confirms the address and sends the welcome email, but
+ * signs nobody in: the person signs in with their password next, so a link
+ * opened by someone else's mail scanner or browser gains them nothing.
+ */
+router.post("/email/confirm", emailConfirmRequestLimit, closedToMembers, async (req, res) => {
+  const ip = clientIp(req);
+  if (!consumeRateLimit(`email-confirm:ip:${ip}`, 30, 15 * 60 * 1000)) {
+    res.setHeader("Retry-After", String(rateLimitRetryAfter(`email-confirm:ip:${ip}`)));
+    res.status(429).json({ error: "Too many requests. Try again later." });
+    return;
+  }
+  const body = ConfirmEmailSchema.safeParse(req.body);
+  const invalid = () => res.status(400).json({
+    error: "This confirmation link is invalid or has expired. Sign in to get a new one.",
+    code: "confirm_link_invalid",
+  });
+  if (!body.success) {
+    invalid();
+    return;
+  }
+  try {
+    const siteId = await getSiteId();
+    const { redeemEmailConfirmation } = await import("../../lib/auth/email-confirmation.js");
+    const confirmed = siteId ? await redeemEmailConfirmation(body.data.token, siteId) : null;
+    if (!confirmed) {
+      await new Promise((r) => setTimeout(r, 200 + Math.random() * 150));
+      invalid();
+      return;
+    }
+    const db = await getDb();
+    const rows = await db.query<{ email: string; display_name: string | null; username: string }>(
+      "SELECT email, display_name, username FROM users WHERE id = ? AND site_id = ? LIMIT 1",
+      [confirmed.userId, confirmed.siteId],
+    );
+    const user = rows[0];
+    void auditLog({
+      siteId: confirmed.siteId,
+      action: "auth.email_confirmed",
+      actorId: confirmed.userId,
+      actorEmail: user?.email ?? null,
+      target: confirmed.userId,
+      ...auditContext(req),
+      detail: "confirmed via emailed link",
+    });
+    if (user) sendWelcomeMail({ email: String(user.email), displayName: String(user.display_name || user.username), username: String(user.username) });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Email confirm error", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
+const ResendConfirmSchema = z.object({ email: z.string().email() });
+
+/**
+ * Mail a new confirm link. The answer is the same for every address, known,
+ * unknown or already confirmed, and the work is not awaited, so neither the
+ * answer nor its timing tells them apart. Rate limited per IP and per address.
+ */
+router.post("/email/confirm/resend", emailConfirmRequestLimit, closedToMembers, async (req, res) => {
+  const ip = clientIp(req);
+  if (!consumeRateLimit(`email-confirm:resend:ip:${ip}`, 5, 15 * 60 * 1000)) {
+    res.setHeader("Retry-After", String(rateLimitRetryAfter(`email-confirm:resend:ip:${ip}`)));
+    res.status(429).json({ error: "Too many requests. Try again later." });
+    return;
+  }
+  const body = ResendConfirmSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Enter a valid email address" });
+    return;
+  }
+  const email = body.data.email.toLowerCase().trim();
+  if (!consumeRateLimit(`email-confirm:resend:email:${email}`, 3, 15 * 60 * 1000)) {
+    res.setHeader("Retry-After", String(rateLimitRetryAfter(`email-confirm:resend:email:${email}`)));
+    res.status(429).json({ error: "Too many requests. Try again later." });
+    return;
+  }
+  void (async () => {
+    const siteId = await getSiteId();
+    if (!siteId) return;
+    const db = await getDb();
+    const rows = await db.query<{ id: string; email: string; display_name: string | null; username: string }>(
+      `SELECT u.id, u.email, u.display_name, u.username FROM users u
+       JOIN email_confirmations c ON c.user_id = u.id
+       WHERE u.site_id = ? AND u.email = ? LIMIT 1`,
+      [siteId, email],
+    );
+    const user = rows[0];
+    if (!user) return;
+    const { sendEmailConfirmation } = await import("../../lib/auth/email-confirmation.js");
+    await sendEmailConfirmation({ id: String(user.id), siteId, email: String(user.email), displayName: String(user.display_name || user.username) });
+  })().catch((err) => console.error("Confirm link resend failed:", err));
+  res.json({ ok: true });
 });
 
 /** `adminPath` is sent by the admin's own pages only; see lib/auth/auth-surface.ts. */

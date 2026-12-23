@@ -4842,6 +4842,8 @@
       "allowRegistration": "Anyone can register",
       "registrationHintBefore": "When checked, visitors can create an account at",
       "registrationHintAfter": ". New accounts receive the default role below. A CAPTCHA turned on under Discussion is required on this form too.",
+      "confirmEmail": "Members confirm their email before they can sign in",
+      "confirmEmailHint": "New accounts get an email with a link. They can sign in once they open it. Accounts that already exist, and accounts you create yourself, are not affected.",
       "defaultRoleLabel": "New User Default Role",
       "roles": {
         "subscriber": "Subscriber",
