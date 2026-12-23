@@ -280,9 +280,9 @@ export async function memberAccountFor(
   if (!createAccounts) return { refused: "noaccount", reason: "no account and account creation is off" };
   const { getGeneralSettings } = await import("../../lib/settings/general-settings.js");
   const general = await getGeneralSettings(siteId);
-  const { getEffectiveAccess } = await import("../../lib/auth/access-policy.js");
+  const { getEffectiveAccess, holdsStaffCapability } = await import("../../lib/auth/access-policy.js");
   const access = await getEffectiveAccess("", siteId, general.defaultRole);
-  if (access.capabilities.some((capability) => capability !== "content:read")) {
+  if (await holdsStaffCapability(access.capabilities)) {
     return { refused: "noaccount", reason: "new accounts would get a staff role" };
   }
   const { getDb } = await import("../../lib/database/db.js");

@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   factors: { totp: false, passkeys: 0 },
   staffRoles: ["administrator"],
   defaultRoleCaps: ["content:read"],
+  /** Capabilities active plugins register, marked `member` or not (justflows-ce#412). */
+  pluginCaps: [] as Array<{ id: string; pluginId: string; defaultRoles: string[]; member?: boolean }>,
   session: null as { userId: string } | null,
   started: [] as Array<{ redirectUri: string; staff: boolean }>,
 }));
@@ -80,10 +82,19 @@ vi.mock("../../../../src/lib/tenancy/access.js", () => ({
 }));
 vi.mock("../../../../src/lib/auth/mfa-policy.js", () => ({ secondFactorsOf: async () => state.factors }));
 vi.mock("../../../../src/lib/settings/general-settings.js", () => ({ getGeneralSettings: async () => ({ defaultRole: "subscriber" }) }));
-vi.mock("../../../../src/lib/auth/access-policy.js", () => ({ getEffectiveAccess: async () => ({ capabilities: state.defaultRoleCaps }) }));
+vi.mock("../../../../src/lib/auth/access-policy.js", async (importOriginal) => ({
+  getEffectiveAccess: async () => ({ capabilities: state.defaultRoleCaps }),
+  holdsStaffCapability: (await importOriginal<typeof import("../../../../src/lib/auth/access-policy.js")>()).holdsStaffCapability,
+}));
 vi.mock("../../../../src/lib/tenancy/quotas.js", () => ({ enforceQuota: async () => null }));
 vi.mock("../../../../src/lib/auth/password.js", () => ({ hashPassword: async () => "hash" }));
-vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({ getRuntimeHooks: () => ({ dispatchAction: async () => undefined }) }));
+vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
+  getRuntimeHooks: () => ({ dispatchAction: async () => undefined }),
+  getPluginLoader: () =>
+    state.pluginCaps.length
+      ? { roleRegistry: { get: () => undefined, all: () => [] }, capabilityRegistry: { all: () => state.pluginCaps } }
+      : undefined,
+}));
 vi.mock("../../../../src/lib/email/mail.js", () => ({ notifyAdmin: async () => undefined }));
 vi.mock("../../../../src/lib/auth/totp-db.js", () => ({
   getTotpState: async () => ({ enabled: true, secret: "secret" }),
@@ -205,6 +216,7 @@ beforeEach(() => {
   state.identity = { subject: "g-1", email: "ada@example.com", emailVerified: true, name: "Ada" };
   state.factors = { totp: false, passkeys: 0 };
   state.defaultRoleCaps = ["content:read"];
+  state.pluginCaps = [];
   state.session = null;
   state.started = [];
 });
@@ -270,6 +282,17 @@ describe("social sign-in: callback", () => {
     expect(created).toMatchObject({ username: "grace", role: "subscriber", display_name: "Grace Hopper" });
     expect(state.identities).toEqual([expect.objectContaining({ user_id: created.id, provider_id: "social:google", subject: "g-2" })]);
     expect(state.signIns).toEqual([{ userId: created.id, method: "oidc:social:google" }]);
+  });
+
+  /** Calls the account step directly: every full flow counts against the route's 30-per-15-minutes limit. */
+  it("creates a member when the default role holds only a plugin member capability", async () => {
+    const { memberAccountFor } = await import("../../../../src/routes/auth/social.js");
+    state.defaultRoleCaps = ["content:read", "acme.shopper:assistant"];
+    state.pluginCaps = [{ id: "acme.shopper:assistant", pluginId: "acme.shop", defaultRoles: ["subscriber"], member: true }];
+    expect(await memberAccountFor("site-1", true, "lin@example.com", "Lin")).toMatchObject({ guest: false });
+    expect(state.users.find((user) => user.email === "lin@example.com")).toMatchObject({ role: "subscriber" });
+    state.pluginCaps = [{ id: "acme.shopper:assistant", pluginId: "acme.shop", defaultRoles: ["subscriber"] }];
+    expect(await memberAccountFor("site-1", true, "max@example.com", "Max")).toMatchObject({ refused: "noaccount" });
   });
 
   it("claims a guest account with the verified email", async () => {
