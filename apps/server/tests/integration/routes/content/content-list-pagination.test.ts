@@ -20,7 +20,8 @@ const fakeDb = {
   },
   async run() {}, async close() {},
 };
-vi.mock("../../../../src/lib/auth/access-policy.js", () => ({
+vi.mock("../../../../src/lib/auth/access-policy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/auth/access-policy.js")>()),
   getEffectiveAccess: async () => ({
     capabilities: ["content:read", "content:update"],
     policy: { scopes: {} },

@@ -548,7 +548,7 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
   // public `/ext/<id>/**` asset route below. Mirrors `adminAccessGate` but
   // gates every file, not just pages, and answers JSON rather than redirecting.
   const { getSession } = await import("./lib/auth/session.js");
-  const { getEffectiveAccess } = await import("./lib/auth/access-policy.js");
+  const { getEffectiveAccess, holdsStaffCapability } = await import("./lib/auth/access-policy.js");
   const requirePluginAdminAccess = (
     req: express.Request,
     res: express.Response,
@@ -564,8 +564,9 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
       return;
     }
     getEffectiveAccess(session.userId, session.siteId, session.role)
-      .then((access) => {
-        if (access.capabilities.some((capability) => capability !== "content:read")) next();
+      .then((access) => holdsStaffCapability(access.capabilities))
+      .then((staff) => {
+        if (staff) next();
         else res.status(403).json({ error: "Forbidden" });
       })
       .catch(() => res.status(403).json({ error: "Forbidden" }));

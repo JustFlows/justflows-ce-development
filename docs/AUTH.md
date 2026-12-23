@@ -16,9 +16,12 @@ the rest of the old admin address. The member pages never link to or name the
 admin path.
 
 "Staff" means any account that lands in the admin after signing in: a role
-with any capability beyond reading content. Subscribers, plugin roles such as
-a customer role, and workspace owners on the installation's root site are
-members.
+with any capability beyond reading content and the member capabilities plugins
+mark as `member` (see [member capabilities](PERMISSIONS.md#member-capabilities-sdk-1120)).
+Subscribers, plugin roles such as a customer role, and workspace owners on the
+installation's root site are members. The same test decides admin access,
+where an account lands after signing in, the sign-in link in invitations, and
+which accounts a frontend client may register and sign in.
 
 ## The server enforces the split
 

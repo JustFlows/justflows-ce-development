@@ -143,9 +143,9 @@ router.post("/invite", requireRole("administrator"), async (req, res) => {
     const origin = (process.env.APP_URL ?? "").replace(/\/$/, "");
     // Staff get the hidden admin sign-in address; the public /login only opens
     // member sessions once the admin path has been moved.
-    const { getEffectiveAccess } = await import("../../lib/auth/access-policy.js");
+    const { getEffectiveAccess, holdsStaffCapability } = await import("../../lib/auth/access-policy.js");
     const access = await getEffectiveAccess(id, session.siteId, role);
-    const signInPath = access.capabilities.some((capability) => capability !== "content:read")
+    const signInPath = (await holdsStaffCapability(access.capabilities))
       ? `${(await getAdminPathConfig()).path}/login`
       : "/login";
     const mail = await sendMail({
