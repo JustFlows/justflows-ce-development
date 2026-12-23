@@ -12,8 +12,22 @@ vi.mock("../../../src/lib/admin/admin-path.js", () => ({
  * a database, failed, and redirected from the error path: the test passed for
  * the wrong reason, and timed out when that connection attempt ran slow.
  */
-vi.mock("../../../src/lib/auth/access-policy.js", () => ({
-  getEffectiveAccess: async () => ({ capabilities: ["content:read"] }),
+const access = vi.hoisted(() => ({ capabilities: ["content:read"] as string[] }));
+vi.mock("../../../src/lib/auth/access-policy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/lib/auth/access-policy.js")>()),
+  getEffectiveAccess: async () => ({ capabilities: access.capabilities }),
+}));
+/** One plugin capability for members (SDK `member: true`) and one for staff. */
+vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({
+  getPluginLoader: () => ({
+    roleRegistry: { get: () => undefined, all: () => [] },
+    capabilityRegistry: {
+      all: () => [
+        { id: "acme.shopper:assistant", pluginId: "acme.shop", defaultRoles: ["subscriber"], member: true },
+        { id: "acme.orders:manage", pluginId: "acme.shop", defaultRoles: ["administrator"] },
+      ],
+    },
+  }),
 }));
 
 const { adminAccessGate } = await import("../../../src/middleware/admin-access.js");
@@ -70,6 +84,26 @@ describe("adminAccessGate", () => {
 
     await vi.waitFor(() => expect(res.redirect).toHaveBeenCalledWith("/"));
     expect(next).not.toHaveBeenCalled();
+  });
+
+  it("redirects a subscriber whose only extra capability is a member capability", async () => {
+    access.capabilities = ["content:read", "acme.shopper:assistant"];
+    const res = fakeRes();
+    const next = vi.fn();
+    adminAccessGate(fakeReq("/admin", cookieFor("subscriber")), res, next);
+    await vi.waitFor(() => expect(res.redirect).toHaveBeenCalledWith("/"));
+    expect(next).not.toHaveBeenCalled();
+    access.capabilities = ["content:read"];
+  });
+
+  it("lets a subscriber with a plugin staff capability through", async () => {
+    access.capabilities = ["content:read", "acme.shopper:assistant", "acme.orders:manage"];
+    const res = fakeRes();
+    const next = vi.fn();
+    adminAccessGate(fakeReq("/admin", cookieFor("subscriber")), res, next);
+    await vi.waitFor(() => expect(next).toHaveBeenCalledOnce());
+    expect(res.redirect).not.toHaveBeenCalled();
+    access.capabilities = ["content:read"];
   });
 
   it("redirects a subscriber on any admin sub-page, not just the dashboard", async () => {

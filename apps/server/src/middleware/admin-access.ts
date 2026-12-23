@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { getSession } from "../lib/auth/session.js";
-import { getEffectiveAccess } from "../lib/auth/access-policy.js";
+import { getEffectiveAccess, holdsStaffCapability } from "../lib/auth/access-policy.js";
 import { getAdminPathConfig } from "../lib/admin/admin-path.js";
 
 /**
@@ -37,8 +37,9 @@ export function adminAccessGate(req: Request, res: Response, next: NextFunction)
   }
   if (session.role !== "subscriber") { next(); return; }
   getEffectiveAccess(session.userId, session.siteId, session.role)
-    .then((access) => {
-      if (access.capabilities.some((capability) => capability !== "content:read")) next();
+    .then((access) => holdsStaffCapability(access.capabilities))
+    .then((staff) => {
+      if (staff) next();
       else res.redirect("/");
     })
     .catch(() => res.redirect("/"));

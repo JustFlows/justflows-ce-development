@@ -19,7 +19,7 @@ version, separate from the Justflows version. See
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
 | —      | 0.4.0        | next release (bridge: `busy`, `track` for the admin's global loader) |
-| 1.12.0 | —            | next release (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site) |
+| 1.12.0 | —            | next release (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site; `UserCapabilityDefinition.member`: a capability for ordinary accounts that never makes an account staff) |
 | 1.11.0 | 0.3.1        | next release (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
 | 1.9.0  | —            | 1.3.0 (mail thread headers)                                        |
@@ -193,6 +193,15 @@ Older hosts ignore the field and run the check for the main site only, so a
 plugin built against an older SDK can still set it (pass the check as a
 variable typed `PluginDiagnosticCheck & { allSites: boolean }`). See
 [Diagnostics](DIAGNOSTICS.md#publish-a-plugin-health-check).
+
+### SDK 1.12.0 — member capabilities
+
+Additive and optional. `UserCapabilityDefinition.member: true` marks a plugin
+capability that ordinary accounts hold for their own use. It never makes an
+account staff, so its holders keep the member sign-in, land on their account
+page, and can be signed in by frontend clients. Older hosts ignore the field
+and count the capability as staff, as before. See
+[Permissions](PERMISSIONS.md#member-capabilities-sdk-1120).
 
 ### SDK 1.12.0 — pages built from plugin data
 

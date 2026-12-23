@@ -142,8 +142,29 @@ vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
     has: () => false,
   }),
   ensurePluginRuntime: async () => {},
-  getPluginLoader: () => null,
+  getPluginLoader: () =>
+    pluginState.capabilities.length
+      ? { roleRegistry: { get: () => undefined, all: () => [] }, capabilityRegistry: { all: () => pluginState.capabilities } }
+      : null,
 }));
+/**
+ * Capabilities active plugins register (justflows-ce#412). A test adds one a
+ * plugin gives every subscriber, marked `member` or not.
+ */
+const pluginState = vi.hoisted(() => ({
+  capabilities: [] as Array<{ id: string; pluginId: string; defaultRoles: string[]; member?: boolean }>,
+}));
+const registration = vi.hoisted(() => ({ open: false }));
+vi.mock("../../../../src/lib/settings/general-settings.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../src/lib/settings/general-settings.js")>();
+  return {
+    ...actual,
+    getGeneralSettings: async (...args: Parameters<typeof actual.getGeneralSettings>) => ({
+      ...(await actual.getGeneralSettings(...args)),
+      ...(registration.open ? { usersCanRegister: true, defaultRole: "subscriber" } : {}),
+    }),
+  };
+});
 
 
 const STOREFRONT = "jfk_storefront";
@@ -312,6 +333,8 @@ beforeEach(async () => {
     totp_recovery_codes: null,
   };
   deviceSessions = [];
+  pluginState.capabilities = [];
+  registration.open = false;
 });
 
 describe("shopper sign-in through a frontend client", () => {
@@ -355,6 +378,55 @@ describe("shopper sign-in through a frontend client", () => {
   it("follows the member sign-in while the site is closed", async () => {
     siteState.closed = true;
     expect((await signIn()).status).toBe(503);
+  });
+});
+
+describe("member capabilities from plugins (justflows-ce#412)", () => {
+  const shopperFeature = { id: "acme.shopper:assistant", pluginId: "acme.shop", defaultRoles: ["subscriber"], member: true };
+  const staffFeature = { id: "acme.orders:manage", pluginId: "acme.shop", defaultRoles: ["subscriber"] };
+
+  it("signs in a subscriber whose plugin capability is a member capability", async () => {
+    pluginState.capabilities = [shopperFeature];
+    const res = await signIn();
+    expect(res.status).toBe(200);
+    expect(res.body.shopperToken).toMatch(/^jfs_/);
+    const me = await call("GET", "/api/probe/me", frontend(res.body.shopperToken));
+    expect(me.body).toEqual({ userId: user.id, role: "subscriber" });
+  });
+
+  it("still treats a plugin capability without the flag as staff", async () => {
+    pluginState.capabilities = [staffFeature];
+    const res = await signIn();
+    expect(res.status).toBe(401);
+    expect(deviceSessions).toHaveLength(0);
+  });
+
+  /** Registers a new shopper through the frontend client with a fresh form token. */
+  async function register(): Promise<Call> {
+    const { createRegistrationFormToken } = await import("../../../../src/lib/auth/registration-guard.js");
+    return call("POST", "/api/auth/register", frontend(), {
+      email: "new-shopper@example.com",
+      username: "newshopper",
+      password: "correct-horse-battery",
+      formToken: createRegistrationFormToken(),
+    });
+  }
+
+  it("registers a shopper when the default role holds only member capabilities", async () => {
+    registration.open = true;
+    pluginState.capabilities = [shopperFeature];
+    const res = await register();
+    expect(res.status).toBe(201);
+    expect(res.body.shopperToken).toMatch(/^jfs_/);
+    expect(res.cookies).toEqual([]);
+  });
+
+  it("keeps registration closed to a frontend client when the default role holds a staff capability", async () => {
+    registration.open = true;
+    pluginState.capabilities = [staffFeature];
+    const res = await register();
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: "Registration is closed" });
   });
 });
 

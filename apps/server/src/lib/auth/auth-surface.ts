@@ -43,9 +43,9 @@ export async function postAuthRedirect(role: string, userId?: string, siteId?: s
       const owners = await (await getControlDb()).query("SELECT id FROM tenants WHERE owner_user_id = ? AND status <> 'deleted' LIMIT 1", [userId]);
       if (owners.length) return (await import("../account/pages.js")).accountHomeUrl(siteId);
     }
-    const { getEffectiveAccess } = await import("./access-policy.js");
+    const { getEffectiveAccess, holdsStaffCapability } = await import("./access-policy.js");
     const access = await getEffectiveAccess(userId, siteId, role);
-    if (!access.capabilities.some((capability) => capability !== "content:read")) return (await import("../account/pages.js")).accountHomeUrl(siteId);
+    if (!(await holdsStaffCapability(access.capabilities))) return (await import("../account/pages.js")).accountHomeUrl(siteId);
   } else if (role === "subscriber" || role === "customer") return "/account";
   return (await getAdminPathConfig()).path;
 }

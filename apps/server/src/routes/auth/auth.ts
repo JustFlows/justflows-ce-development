@@ -36,9 +36,9 @@ import { frontendAccountLink } from "../../lib/auth/frontend-shoppers.js";
 
 /** Whether `role` lands an account in the admin app: the staff side. */
 async function isStaffRole(role: string, siteId: string): Promise<boolean> {
-  const { getEffectiveAccess } = await import("../../lib/auth/access-policy.js");
+  const { getEffectiveAccess, holdsStaffCapability } = await import("../../lib/auth/access-policy.js");
   const access = await getEffectiveAccess("", siteId, role);
-  return access.capabilities.some((capability) => capability !== "content:read");
+  return holdsStaffCapability(access.capabilities);
 }
 import { PasskeyAnswerSchema, requestOptions, usablePasskeys, verifyPasskeyForAccount } from "../../lib/auth/webauthn/ceremonies.js";
 import passkeyRoutes from "./passkeys.js";
