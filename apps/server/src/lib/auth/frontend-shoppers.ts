@@ -92,7 +92,7 @@ export function normalizeFrontendAccountUrl(value: unknown): string | null {
 }
 
 /** What a link from an email asks the frontend's account page to do. */
-export type FrontendAccountAction = "reset-password" | "set-password" | "sign-in";
+export type FrontendAccountAction = "reset-password" | "set-password" | "sign-in" | "confirm-email";
 
 const frontendLinks = new AsyncLocalStorage<{ accountUrl: string }>();
 
@@ -109,7 +109,7 @@ export function frontendAccountUrl(): string | null {
 /**
  * The link an email sent during this request uses for a member, when a
  * frontend client made the request: its account page with `action` and, for a
- * password link, `token`. Null outside such a request.
+ * password or confirm link, `token`. Null outside such a request.
  */
 export function frontendAccountLink(action: FrontendAccountAction, token?: string): string | null {
   const store = frontendLinks.getStore();

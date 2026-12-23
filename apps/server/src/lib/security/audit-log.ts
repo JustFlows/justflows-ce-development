@@ -32,6 +32,8 @@ export const AUDIT_ACTIONS = [
   "auth.password_reset_requested",
   "auth.password_setup_sent",
   "auth.password_reset_failed",
+  "auth.email_confirmation_sent",
+  "auth.email_confirmed",
   "auth.2fa_enabled",
   "auth.2fa_disabled",
   "auth.passkey_registered",

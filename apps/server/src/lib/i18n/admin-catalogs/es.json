@@ -4418,6 +4418,8 @@
       "allowRegistration": "Cualquiera puede registrarse",
       "registrationHintBefore": "Si está marcado, los visitantes pueden crear una cuenta en",
       "registrationHintAfter": ". Las cuentas nuevas reciben el rol predeterminado de abajo. Un CAPTCHA activado en Comentarios también se exige en este formulario.",
+      "confirmEmail": "Los miembros confirman su correo electrónico antes de poder iniciar sesión",
+      "confirmEmailHint": "Las cuentas nuevas reciben un correo con un enlace. Pueden iniciar sesión en cuanto lo abran. Las cuentas existentes y las que crees tú no se ven afectadas.",
       "defaultRoleLabel": "Rol predeterminado de los usuarios nuevos",
       "roles": {
         "subscriber": "Suscriptor",

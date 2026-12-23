@@ -5010,6 +5010,8 @@
       "allowRegistration": "Każdy może się zarejestrować",
       "registrationHintBefore": "Po zaznaczeniu odwiedzający mogą założyć konto pod adresem",
       "registrationHintAfter": ". Nowe konta otrzymują domyślną rolę przedstawioną poniżej. CAPTCHA włączona w sekcji Dyskusja jest wymagana także na tym formularzu.",
+      "confirmEmail": "Członkowie potwierdzają adres e-mail, zanim będą mogli się zalogować",
+      "confirmEmailHint": "Nowe konta otrzymują e-mail z linkiem. Po jego otwarciu można się zalogować. Nie dotyczy to istniejących kont ani kont utworzonych przez Ciebie.",
       "defaultRoleLabel": "Nowa domyślna rola użytkownika",
       "roles": {
         "subscriber": "Abonent",

@@ -52,6 +52,8 @@ URL, and the member pages send nothing. A request counts as admin only when
   created and the new-user email is not sent. People still register at
   `/register`, where the form asks for the password twice and stops before
   sending when the two do not match.
+- **Confirm the email.** Optional, off by default: see
+  [Members confirm their email](#members-confirm-their-email).
 
 Unauthenticated visits to the admin redirect to `<admin path>/login`, never to
 `/login`. Signing out of the admin returns to the same page. Staff invitation
@@ -456,6 +458,16 @@ through a frontend client is closed (`403`). An email that belongs to a guest
 account answers `202 { ok, emailed: true }` and mails the claim link, as on the
 member page.
 
+While members must confirm their email (see
+[Members confirm their email](#members-confirm-their-email)), every new account
+answers that same `202 { ok, emailed: true }` and no shopper token: the confirm
+link goes to the key's account page. Sign-in with the right password answers
+`403 { error, code: "email_unconfirmed" }` until it is used; offer
+`POST /api/auth/email/confirm/resend` with the shopper's email. The account
+page posts the link's token to `POST /api/auth/email/confirm`, which confirms
+the address but does not sign the shopper in. An invalid, used or expired link
+answers `400 { error, code: "confirm_link_invalid" }`.
+
 **Forgot and reset a password.** `POST /api/auth/password/forgot`,
 `POST /api/auth/password/reset/verify` and `POST /api/auth/password/reset`
 work with the key exactly as on the member page, with the token from the
@@ -478,10 +490,11 @@ already has is kept:
 | --- | --- |
 | Password reset | `<account page>?action=reset-password&token=…` |
 | Set a first password (claiming a guest account) | `<account page>?action=set-password&token=…` |
+| Confirm your registration | `<account page>?action=confirm-email&token=…` |
 | Account created | `<account page>?action=sign-in` |
 
 The page shows the matching form and posts the token back through the server
-(`/api/auth/password/reset`). Staff emails keep linking to the admin's own
+(`/api/auth/password/reset`, or `/api/auth/email/confirm` for a confirm link). Staff emails keep linking to the admin's own
 pages.
 
 An email a plugin sends later, outside the request (from a job, for example),
@@ -501,6 +514,42 @@ the detail `password via frontend client <key name>`. An address that collects
 work) gets `429` for the rest of that minute, before its key is even looked up.
 Accepted requests are never counted, so a busy frontend server is held only by
 its key's own limit.
+
+## Members confirm their email
+
+**Settings → General → Membership → Members confirm their email before they
+can sign in** is off by default. When it is on, a member who registers (on
+`/register` or through a frontend client) has to prove the address before the
+account can be used:
+
+- Registration creates the account but no session or shopper token. It answers
+  `202 { ok, emailed: true }`, the same answer a guest's address gets, and
+  mails the **Confirm your registration** email (`core.registration-confirm`,
+  editable under Settings → Emails). The link is single-use, stays valid for
+  three days and is stored only as a SHA-256 hash.
+- On the site the link opens `/login?confirm=…`. The sign-in page's script
+  sends the token and removes it from the address bar, so a mail scanner that
+  only opens the link confirms nothing. Confirming never signs anyone in: the
+  member signs in with their password next. The **Account created** email is
+  sent once the address is confirmed, not at registration.
+- Sign-in with the right password is refused with
+  `403 { code: "email_unconfirmed" }` until then, also after the link has
+  expired. A wrong password gets the usual answer, so the check tells nothing
+  to someone without the password. The sign-in page then offers **Send the
+  link again** (`POST /api/auth/email/confirm/resend`), which answers the same
+  for every address and is limited to 5 requests per IP and 3 per address in
+  15 minutes. A new link replaces the old one.
+- Using a password reset link also confirms the address, as it proves the same
+  mailbox.
+- Only accounts that registered while the setting was on are held back.
+  Accounts that already exist, accounts made by an administrator or a plugin,
+  guest accounts and social or SSO sign-ins are not. Turning the setting off
+  lets waiting accounts sign in.
+
+The waiting state lives in `email_confirmations` (migration 0077) and travels
+with site backups. Sending a link and confirming are audited as
+`auth.email_confirmation_sent` and `auth.email_confirmed`; a refused sign-in as
+`auth.login_failed` with the detail `email not confirmed`.
 
 ## Guest accounts
 

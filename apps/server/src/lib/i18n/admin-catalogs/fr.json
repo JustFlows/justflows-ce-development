@@ -4418,6 +4418,8 @@
       "allowRegistration": "Tout le monde peut s’inscrire",
       "registrationHintBefore": "Si cette case est cochée, les visiteurs peuvent créer un compte sur",
       "registrationHintAfter": ". Les nouveaux comptes reçoivent le rôle par défaut ci-dessous. Un CAPTCHA activé sous Commentaires est aussi exigé sur ce formulaire.",
+      "confirmEmail": "Les membres confirment leur adresse e-mail avant de pouvoir se connecter",
+      "confirmEmailHint": "Les nouveaux comptes reçoivent un e-mail contenant un lien. Ils peuvent se connecter dès qu’ils l’ont ouvert. Les comptes existants et ceux que vous créez vous-même ne sont pas concernés.",
       "defaultRoleLabel": "Rôle par défaut des nouveaux utilisateurs",
       "roles": {
         "subscriber": "Abonné",

@@ -4415,6 +4415,8 @@
       "allowRegistration": "Iedereen kan zich registreren",
       "registrationHintBefore": "Als dit is aangevinkt, kunnen bezoekers een account aanmaken op",
       "registrationHintAfter": ". Nieuwe accounts krijgen de standaardrol hieronder. Een CAPTCHA die onder Reacties aanstaat, is op dit formulier ook verplicht.",
+      "confirmEmail": "Leden bevestigen hun e-mailadres voordat ze kunnen inloggen",
+      "confirmEmailHint": "Nieuwe accounts krijgen een e-mail met een link. Ze kunnen inloggen zodra ze die openen. Bestaande accounts en accounts die je zelf aanmaakt, merken hier niets van.",
       "defaultRoleLabel": "Standaardrol voor nieuwe gebruikers",
       "roles": {
         "subscriber": "Abonnee",

@@ -54,6 +54,7 @@ export const SettingsSchema = z.object({
   justflows_news_subsites: z.boolean().optional(),
   admin_email: z.string().email().optional(),
   users_can_register: z.boolean().optional(),
+  members_confirm_email: z.boolean().optional(),
   default_role: z.string().regex(STORED_ROLE_ID).optional(),
   password_reset_enabled: z.boolean().optional(),
   password_reset_roles: z.array(z.string().regex(STORED_ROLE_ID)).max(32).optional(),
@@ -185,6 +186,7 @@ export async function getSettingsPayload(opts: { isAdmin: boolean }): Promise<Re
       "justflows_news_subsites" in extras ? extras["justflows_news_subsites"] === true : true,
     admin_email: general.adminEmail,
     users_can_register: general.usersCanRegister,
+    members_confirm_email: general.membersConfirmEmail,
     default_role: general.defaultRole,
     assignable_roles: (await listAssignableRoles()).map(({ id, label }) => ({ id, label })),
     password_reset_enabled: general.passwordResetEnabled,
@@ -318,6 +320,8 @@ export async function applySettingsChange(
   if (body.admin_email !== undefined) settingsToUpdate.push(["admin_email", body.admin_email]);
   if (body.users_can_register !== undefined)
     settingsToUpdate.push(["users_can_register", body.users_can_register]);
+  if (body.members_confirm_email !== undefined)
+    settingsToUpdate.push(["members_confirm_email", body.members_confirm_email]);
   if (body.default_role !== undefined) settingsToUpdate.push(["default_role", body.default_role]);
   if (body.password_reset_enabled !== undefined)
     settingsToUpdate.push(["password_reset_enabled", body.password_reset_enabled]);

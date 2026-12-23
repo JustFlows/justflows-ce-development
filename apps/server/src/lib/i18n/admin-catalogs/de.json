@@ -4418,6 +4418,8 @@
       "allowRegistration": "Jeder kann sich registrieren",
       "registrationHintBefore": "Wenn aktiviert, können Besucher ein Konto anlegen unter",
       "registrationHintAfter": ". Neue Konten erhalten die unten gewählte Standardrolle. Ein unter Kommentare aktiviertes CAPTCHA ist auf diesem Formular ebenfalls Pflicht.",
+      "confirmEmail": "Mitglieder bestätigen ihre E-Mail-Adresse, bevor sie sich anmelden können",
+      "confirmEmailHint": "Neue Konten erhalten eine E-Mail mit einem Link. Nach dem Öffnen können sie sich anmelden. Bestehende Konten und Konten, die Sie selbst anlegen, sind nicht betroffen.",
       "defaultRoleLabel": "Standardrolle für neue Benutzer",
       "roles": {
         "subscriber": "Abonnent",

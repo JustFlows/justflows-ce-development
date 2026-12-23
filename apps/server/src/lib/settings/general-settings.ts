@@ -16,6 +16,11 @@ import { forgetRequestMemo, requestMemo } from "../runtime/request-memo.js";
 export interface GeneralSettings {
   adminEmail: string;
   usersCanRegister: boolean;
+  /**
+   * Whether a member who registers must open an emailed link before they can
+   * sign in (#413). Off unless turned on; see lib/auth/email-confirmation.ts.
+   */
+  membersConfirmEmail: boolean;
   defaultRole: string;
   /** Whether the emailed self-service "forgot password" flow is offered. */
   passwordResetEnabled: boolean;
@@ -85,6 +90,7 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
     return {
       adminEmail: "",
       usersCanRegister: false,
+      membersConfirmEmail: false,
       defaultRole: "subscriber",
       passwordResetEnabled: true,
       passwordResetRoles: [],
@@ -98,6 +104,7 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   const stored = await getSiteSettings(id, [
     "admin_email",
     "users_can_register",
+    "members_confirm_email",
     "default_role",
     "password_reset_enabled",
     "password_reset_roles",
@@ -108,6 +115,7 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   ]);
   const storedEmail = stored["admin_email"];
   const usersCanRegister = stored["users_can_register"];
+  const membersConfirmEmailRaw = stored["members_confirm_email"];
   const defaultRoleRaw = stored["default_role"];
   const passwordResetEnabledRaw = stored["password_reset_enabled"];
   const passwordResetRolesRaw = stored["password_reset_roles"];
@@ -128,6 +136,7 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   return {
     adminEmail: asString(storedEmail, "") || (await fallbackAdminEmail(id)),
     usersCanRegister: asBool(usersCanRegister, false),
+    membersConfirmEmail: asBool(membersConfirmEmailRaw, false),
     defaultRole: assignable.has(defaultRole) ? defaultRole : "subscriber",
     // Absent setting means "on": recovery is a safety net you have to opt out of.
     passwordResetEnabled: asBool(passwordResetEnabledRaw, true),
