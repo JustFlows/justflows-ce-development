@@ -5,6 +5,8 @@ import type { PluginJobContext, PluginJobDefinition, PluginJobsApi } from "@just
 import { getControlDb, getDb } from "../database/db.js";
 import { eachActiveSite } from "../tenancy/connections.js";
 import { DurableJobQueue } from "../jobs/job-queue.js";
+import { createCronClaim } from "../jobs/cron-claims.js";
+import { PROCESS_WORKER_ID, runsJobs } from "../jobs/process-role.js";
 import { getTenantContext, runWithTenant, type TenantRequestContext } from "../tenancy/context.js";
 import { installationRootSiteId } from "../tenancy/registry.js";
 import { primarySiteHostname, siteHostname } from "../tenancy/primary-hostname.js";
@@ -13,30 +15,35 @@ import { pluginsTurnedOff } from "../tenancy/site-features.js";
 let scheduler: JobScheduler | null = null;
 let queue: DurableJobQueue | null = null;
 
-/** The durable queue for `ctx.jobs.enqueue` runs, in the control database (`job_queue`). */
+/**
+ * The durable queue for `ctx.jobs.enqueue` runs, in the control database (`job_queue`).
+ * A `web` process (`JF_PROCESS_ROLE`) only queues runs; it never polls for them.
+ */
 export function getDurableJobQueue(): DurableJobQueue {
   if (!queue) {
     queue = new DurableJobQueue({
       db: () => getControlDb(),
+      workerId: PROCESS_WORKER_ID,
       logger: {
         info: (msg, ctx) => console.info(msg, ctx ?? ""),
         warn: (msg, ctx) => console.warn(msg, ctx ?? ""),
         error: (msg, ctx) => console.error(msg, ctx ?? ""),
       },
     });
-    queue.start();
+    if (runsJobs()) queue.start();
   }
   return queue;
 }
 
+/** Plugin cron jobs. Each slot is claimed first, so it runs on one process; a `web` process does not run them. */
 export function getPluginJobScheduler(): JobScheduler {
   if (!scheduler) {
     scheduler = new JobScheduler({
       info: (msg, ctx) => console.info(msg, ctx ?? ""),
       warn: (msg, ctx) => console.warn(msg, ctx ?? ""),
       error: (msg, ctx) => console.error(msg, ctx ?? ""),
-    });
-    scheduler.start();
+    }, { claim: createCronClaim({ db: () => getControlDb(), workerId: PROCESS_WORKER_ID }) });
+    if (runsJobs()) scheduler.start();
   }
   return scheduler;
 }
@@ -47,15 +54,24 @@ export function getPluginJobScheduler(): JobScheduler {
  * already that site's database.
  */
 export async function pluginSiteContext(pluginId: string, siteId: string): Promise<TenantRequestContext | null> {
+  const context = await siteJobContext(siteId);
+  if (!context || !context.activePluginIds?.has(pluginId) || context.disabledPluginIds?.has(pluginId)) return null;
+  return context;
+}
+
+/**
+ * The request context background work on this site runs in, as a request to
+ * the site would have it; null when its plugins cannot be read. Runs inside
+ * `eachActiveSite`, so `getDb()` is already that site's database.
+ */
+export async function siteJobContext(siteId: string): Promise<TenantRequestContext | null> {
   const db = await getDb();
   const active = await db
     .query<{ plugin_id: string }>("SELECT plugin_id FROM plugins WHERE site_id = ? AND status = 'active'", [siteId])
     .catch(() => null);
   if (!active) return null;
   const activePluginIds = new Set(active.map((row) => String(row.plugin_id)));
-  if (!activePluginIds.has(pluginId)) return null;
   const disabledPluginIds = await pluginsTurnedOff(siteId).catch(() => new Set<string>());
-  if (disabledPluginIds.has(pluginId)) return null;
   const control = await getControlDb();
   const site = (
     await control

@@ -32,13 +32,13 @@ const SETTINGS = {
 
 const saved: unknown[] = [];
 
-function mockFetch(role: string, installationRoot?: boolean): void {
+function mockFetch(role: string, installationRoot?: boolean, disabledFeatures?: string[]): void {
   saved.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
-      if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role, installationRoot });
+      if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role, installationRoot, disabledFeatures });
       if (path === "/api/settings" && init?.method && init.method !== "GET") {
         saved.push(JSON.parse(String(init.body)));
         return jsonResponse(SETTINGS);
@@ -121,5 +121,32 @@ describe("News from Justflows switch", () => {
     for (const key of ["justflows_news", "justflows_news_subsites", "marketplace_allow_beta"]) {
       expect(saved.every((body) => !(key in (body as object))), key).toBe(true);
     }
+  });
+});
+
+describe("SettingsPage sections a website switched off (#408)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SECTIONS = ["Outgoing mail", "Membership", "Site visibility", "Search engines", "Reading", "Discussion", "Delete website"];
+
+  it("shows every section while its switch is on", async () => {
+    mockFetch("administrator", false);
+    renderPage();
+    expect(await screen.findByDisplayValue("My Site")).toBeInTheDocument();
+    for (const title of SECTIONS) expect(await screen.findByRole("heading", { name: title }), title).toBeInTheDocument();
+  });
+
+  it("hides each switched-off section and keeps the rest", async () => {
+    mockFetch("administrator", false, [
+      "feature.mail", "feature.mailLog", "feature.membership", "feature.siteVisibility",
+      "feature.searchEngines", "feature.reading", "feature.comments", "feature.deleteWebsite",
+    ]);
+    renderPage();
+    expect(await screen.findByDisplayValue("My Site")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Membership" })).not.toBeInTheDocument());
+    for (const title of [...SECTIONS, "Email delivery log", "Spam protection"]) {
+      expect(screen.queryByRole("heading", { name: title }), title).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
   });
 });

@@ -178,6 +178,7 @@ export {
 } from "./registry.js";
 export type { RegistryListing, RegistryPrice, RequiredRegistryField } from "./registry.js";
 export type {
+  PluginEmitOptions,
   PluginManifest,
   PluginAdminMenuItem,
   PluginAdminRoute,
@@ -283,6 +284,9 @@ export type {
   PluginWorkspaceRestrictionInput,
   PluginFeatureHold,
   PluginFeatureHoldInput,
+  PluginAvailableToWorkspaces,
+  PluginWorkspaceActivationInput,
+  PluginWorkspaceActivation,
   PluginCreateWorkspaceInput,
   PluginAddSiteInput,
   PluginTenancyResult,

@@ -9,7 +9,7 @@ import { auditFromRequest } from "../../lib/security/audit-log.js";
 import { clientIp } from "../../lib/security/rate-limit.js";
 import { logSafe } from "../../lib/security/log-safe.js";
 import { sendServerError } from "../../lib/http/send-error.js";
-import { AiSettingsError, getAiSettings, isAssistantEnabled, isPublicHttpsOrigin, mcpResourceUrl, publicOrigin, saveAiSettings } from "../../lib/ai/ai-settings.js";
+import { AiSettingsError, getAiSettings, isAssistantEnabled, isPublicHttpsOrigin, mcpPublicUrl, mcpResourceUrl, publicOrigin, saveAiSettings } from "../../lib/ai/ai-settings.js";
 import {
   availableProviders,
   CredentialError,
@@ -75,6 +75,7 @@ router.get("/settings", requireCapability("settings:manage"), async (req, res) =
     res.json({
       ...(await getAiSettings()),
       mcpUrl: mcpResourceUrl(req),
+      mcpPublicUrl: mcpPublicUrl(req),
       origin,
       publicHttps: isPublicHttpsOrigin(origin),
     });
@@ -89,6 +90,8 @@ const SettingsSchema = z.object({
   allowPrivateEndpoints: z.boolean().optional(),
   userDailyLimit: z.number().int().min(1).max(100_000).nullable().optional(),
   mcpRateLimit: z.number().int().min(1).max(100_000).nullable().optional(),
+  mcpPublicEnabled: z.boolean().optional(),
+  mcpPublicRateLimit: z.number().int().min(1).max(100_000).nullable().optional(),
 });
 
 router.put("/settings", requireCapability("settings:manage"), async (req, res) => {

@@ -46,6 +46,13 @@ export interface OidcProvider {
   allowedDomains: string[];
   mfaAmr: string[];
   mfaAcr: string[];
+  /**
+   * In memory only, never stored: makes the client secret per discovery, for
+   * a provider whose secret is a short-lived signed token (Sign in with Apple).
+   */
+  clientSecretFactory?: () => string;
+  /** Ask the provider to post the answer back (`response_mode=form_post`), as Apple requires for email and name. */
+  formPost?: boolean;
 }
 
 export interface OidcProviderView extends Omit<OidcProvider, "clientSecretCipher"> {
@@ -111,7 +118,7 @@ async function clientConfig(client: ClientModule, provider: OidcProvider) {
   const key = `${provider.issuer}|${provider.clientId}`;
   const hit = configCache.get(key);
   if (hit && Date.now() - hit.at < DISCOVERY_CACHE_MS) return hit.config;
-  const secret = decryptSecret(provider.clientSecretCipher);
+  const secret = provider.clientSecretFactory ? provider.clientSecretFactory() : decryptSecret(provider.clientSecretCipher);
   const config = await client.discovery(
     new URL(provider.issuer),
     provider.clientId,
@@ -170,6 +177,7 @@ export async function startFlow(provider: OidcProvider, siteId: string, redirect
     code_challenge_method: "S256",
     state,
     nonce,
+    ...(provider.formPost ? { response_mode: "form_post" } : {}),
   });
   return { url: url.href, state: { p: provider.id, s: siteId, v: verifier, st: state, n: nonce, staff, exp: Date.now() + 10 * 60 * 1000 } };
 }
@@ -178,15 +186,21 @@ export interface VerifiedIdentity {
   subject: string;
   email: string | null;
   emailVerified: boolean;
+  /** The `name` claim, when the provider sent one. */
+  name?: string;
   /** The provider said the person used more than one factor. */
   mfa: boolean;
 }
 
-/** Exchange the code and validate the ID token (signature, issuer, audience, expiry, nonce). */
-export async function finishFlow(provider: OidcProvider, callbackUrl: URL, flow: StartedFlow["state"]): Promise<VerifiedIdentity> {
+/**
+ * Exchange the code and validate the ID token (signature, issuer, audience,
+ * expiry, nonce). `callback` is the URL the provider sent the browser to, or,
+ * for a `form_post` answer, the posted request.
+ */
+export async function finishFlow(provider: OidcProvider, callback: URL | Request, flow: StartedFlow["state"]): Promise<VerifiedIdentity> {
   const client = await import("openid-client");
   const config = await clientConfig(client, provider);
-  const tokens = await client.authorizationCodeGrant(config, callbackUrl, {
+  const tokens = await client.authorizationCodeGrant(config, callback, {
     pkceCodeVerifier: flow.v,
     expectedState: flow.st,
     expectedNonce: flow.n,
@@ -200,6 +214,7 @@ export async function finishFlow(provider: OidcProvider, callbackUrl: URL, flow:
     subject: String(claims.sub).slice(0, 255),
     email: typeof claims.email === "string" ? claims.email.toLowerCase().trim() : null,
     emailVerified: claims.email_verified === true || claims.email_verified === "true",
+    ...(typeof claims.name === "string" && claims.name.trim() ? { name: claims.name.trim().slice(0, 255) } : {}),
     mfa: amr.some((value) => provider.mfaAmr.includes(value)) || (acr !== "" && provider.mfaAcr.includes(acr)),
   };
 }

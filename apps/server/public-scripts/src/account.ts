@@ -219,6 +219,56 @@ import { createPasskey, isCancelled, passkeysSupported, type CreationOptionsJson
   }
   void renderPasskeys();
 
+  /** Social sign-in providers (#175): connect one to this account, or disconnect it. */
+  type Connected = { id: string; name: string; linked: { identityId: string; email: string | null; createdAt: string } | null };
+  const connectedHost = document.querySelector<HTMLElement>("[data-jf-connected]");
+  const LINK_MESSAGES: Record<string, string> = {
+    linked: "Account connected. You can now sign in with it.",
+    error: "That account could not be connected. It may already be connected to another account on this site.",
+  };
+  async function renderConnected(): Promise<void> {
+    if (!connectedHost) return;
+    let providers: Connected[];
+    try { providers = (await request<{ providers?: Connected[] }>("/api/auth/oidc/social/connected")).providers ?? []; } catch (error) {
+      connectedHost.replaceChildren(make("p", error instanceof Error ? error.message : "Could not load connected accounts.", "muted"));
+      return;
+    }
+    const list = make("div");
+    for (const provider of providers) {
+      const row = make("div", "", "site-row");
+      const label = make("div");
+      label.append(make("strong", provider.name), make("p", provider.linked ? (provider.linked.email ? `Connected as ${provider.linked.email}` : "Connected") : "Not connected", "muted"));
+      row.append(label);
+      const action = make("button", provider.linked ? "Disconnect" : "Connect", "secondary"); action.type = "button";
+      action.onclick = async () => {
+        action.disabled = true;
+        try {
+          if (provider.linked) {
+            if (!window.confirm(`Disconnect ${provider.name}? You can still sign in with your password, or set one from the "Forgot your password?" page.`)) return;
+            await request(`/api/auth/identities/${encodeURIComponent(provider.linked.identityId)}`, "DELETE");
+            notice(`${provider.name} disconnected.`);
+            await renderConnected();
+          } else {
+            const { url } = await request<{ url: string }>(`/api/auth/oidc/social/${encodeURIComponent(provider.id)}/start`, "POST", { intent: "link", returnTo: "/account#connected-accounts" });
+            window.location.assign(url);
+          }
+        } catch (error) { notice(error instanceof Error ? error.message : "The request could not be completed."); } finally { action.disabled = false; }
+      };
+      row.append(action);
+      list.append(row);
+    }
+    connectedHost.replaceChildren(list);
+  }
+  const linkOutcome = new URLSearchParams(window.location.search).get("social");
+  if (linkOutcome) {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("social");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : "") + window.location.hash);
+    notice(LINK_MESSAGES[linkOutcome] ?? LINK_MESSAGES.error!);
+  }
+  void renderConnected();
+
   /**
    * Your data (GDPR Art. 15 and 17). What the site holds about the member, a
    * download of all of it, and a removal request an administrator handles.

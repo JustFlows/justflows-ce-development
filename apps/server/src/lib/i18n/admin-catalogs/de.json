@@ -258,6 +258,10 @@
     "multisiteFailed": "Das Plugin konnte nicht für andere Websites freigegeben werden.",
     "removeFromSite": "Von dieser Website entfernen",
     "removeFromSiteConfirm": "„{name}“ von dieser Website entfernen? Die Tabellen bleiben. Nur die Einträge dieser Website werden gelöscht.",
+    "deleteOtherSitesData": {
+      "one": "{count} andere Website nutzt „{name}“ ebenfalls. Auch die Daten auf dieser Website löschen?\n\nOK löscht ihre Daten und die Tabellen. Abbrechen behält ihre Daten, sodass sie zurückkommen, wenn „{name}“ erneut installiert wird. In beiden Fällen wird das Plugin überall entfernt.",
+      "other": "{count} andere Websites nutzen „{name}“ ebenfalls. Auch die Daten auf diesen Websites löschen?\n\nOK löscht ihre Daten und die Tabellen. Abbrechen behält ihre Daten, sodass sie zurückkommen, wenn „{name}“ erneut installiert wird. In beiden Fällen wird das Plugin überall entfernt."
+    },
     "settingsLink": "Einstellungen",
     "deactivate": "Deaktivieren",
     "activate": "Aktivieren",
@@ -4217,6 +4221,19 @@
         "mfaHint": "Wenn AuthnContextClassRef einer dieser Werte ist, zählt die Anmeldung als zweiter Faktor. Sonst werden Personen, die hier einen eigenen zweiten Faktor haben, auch danach gefragt.",
         "remove": "Anbieter entfernen",
         "add": "Anbieter hinzufügen"
+      },
+      "social": {
+        "title": "Anmeldung mit sozialen Konten für Mitglieder",
+        "hint": "Mitglieder können sich auf den eigenen Seiten der Website mit einem Konto anmelden, das sie bereits bei Google oder Apple haben. Ein Anbieterkonto verknüpft nur das Mitglied selbst: Eine E-Mail-Adresse allein meldet niemanden bei einem bestehenden Konto an. Mitarbeiterkonten melden sich nie auf diese Weise an.",
+        "createAccounts": "Bei der ersten Anmeldung ein Mitgliedskonto erstellen",
+        "createAccountsHint": "Ist dies aus, können nur Mitglieder den Anbieter nutzen, die ihn bereits auf ihrer Kontoseite verknüpft haben. Neue Konten erhalten die Standardrolle aus den allgemeinen Einstellungen.",
+        "enabled": "Auf der Anmeldeseite für Mitglieder anzeigen",
+        "redirectUri": "Weiterleitungs-URI für den Anbieter:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Privater Schlüssel (.p8)",
+        "privateKeyHint": "Der Sign in with Apple-Schlüssel aus Ihrem Apple-Entwicklerkonto. Wird verschlüsselt gespeichert; leer lassen, um den gespeicherten Schlüssel zu behalten."
       }
     },
     "summary": {
@@ -4720,6 +4737,7 @@
       "hint": "Hintergrundaufgaben von Core und Plugins; Payloads werden nie angezeigt.",
       "running": "Läuft",
       "stopped": "Angehalten",
+      "elsewhere": "In einem Jobs-Prozess",
       "noJobs": "Es sind keine Jobs registriert.",
       "colJob": "Job",
       "colOwner": "Herkunft",
@@ -6086,7 +6104,11 @@
         "claude-ai": "Öffnen Sie in claude.ai Einstellungen → Connectors → Eigenen Connector hinzufügen und fügen Sie diese URL ein. Sie melden sich bei Justflows an und wählen, was Claude darf.",
         "chatgpt": "Öffnen Sie in ChatGPT Einstellungen → Apps & Connectors → Erweiterte Einstellungen, schalten Sie den Entwicklermodus ein, legen Sie einen Connector mit dieser URL an und wählen Sie OAuth. Sie melden sich bei Justflows an und geben ihn frei.",
         "vscode": "Erstellen Sie einen Schlüssel und fügen Sie dies in .vscode/mcp.json in Ihrem Arbeitsbereich ein."
-      }
+      },
+      "publicEnable": "Öffentliche Nur-Lese-Tools ohne Anmeldung anbieten",
+      "publicEnableHint": "Plugins können Tools markieren, die nur lesen, was jeder Besucher sehen kann, etwa eine Produktsuche. KI-Assistenten können sie dann über die öffentliche Adresse ohne Schlüssel oder Konto nutzen. Personenbezogene Daten und Änderungen erfordern weiterhin einen Schlüssel oder eine Anmeldung.",
+      "publicUrl": "URL des öffentlichen MCP-Servers",
+      "publicRateLimit": "Limit für öffentliche Tools (Anfragen pro Minute, pro Adresse)"
     },
     "consent": {
       "heading": "Eine KI-App verbinden",

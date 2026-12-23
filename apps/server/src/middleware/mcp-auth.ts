@@ -6,7 +6,7 @@ import { recordApiKeyUse } from "../lib/auth/api-keys.js";
 import { auditLog } from "../lib/security/audit-log.js";
 import { clientIp } from "../lib/security/rate-limit.js";
 import { logSafe } from "../lib/security/log-safe.js";
-import { getMcpRateLimit, isMcpEnabled, mcpResourceUrl, publicOrigin } from "../lib/ai/ai-settings.js";
+import { getMcpRateLimit, getPublicMcpRateLimit, isMcpEnabled, isPublicMcpEnabled, mcpResourceUrl, publicOrigin } from "../lib/ai/ai-settings.js";
 import { ACCESS_TOKEN_PREFIX, verifyAccessToken } from "../lib/ai/oauth/oauth-store.js";
 import { principalFromApiKey, principalFromGrant, type AgentPrincipal } from "../lib/ai/tools/principal.js";
 import { sessionMatchesRequestSite } from "../lib/tenancy/access.js";
@@ -155,3 +155,29 @@ export const mcpRateLimit: RequestHandler[] = [
     handler: tooMany,
   }),
 ];
+
+/** The public read-only tools (#177) answer 404 while MCP or their own switch is off. */
+export function publicMcpGuard(_req: Request, res: Response, next: NextFunction): void {
+  isPublicMcpEnabled()
+    .then((enabled) => {
+      if (!enabled) {
+        res.status(404).json({ error: "Not found" });
+        return;
+      }
+      next();
+    })
+    .catch(next);
+}
+
+/**
+ * Per client address at the public endpoint: a guest has no key or grant to
+ * count against, so the address is the client. Read per request.
+ */
+export const publicMcpRateLimit: RequestHandler = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: () => getPublicMcpRateLimit(),
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => `mcp-public-ip:${ipKeyGenerator(clientIp(req) || req.ip || "unknown")}`,
+  handler: tooMany,
+});

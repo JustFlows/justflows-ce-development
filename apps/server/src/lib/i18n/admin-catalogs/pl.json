@@ -265,6 +265,12 @@
     "multisiteFailed": "Nie udało się udostępnić wtyczki innym stronom.",
     "removeFromSite": "Usuń z tej strony",
     "removeFromSiteConfirm": "Usunąć „{name}” z tej strony? Tabele zostają. Usuwane są tylko wpisy tej strony.",
+    "deleteOtherSitesData": {
+      "one": "{count} inna strona też używa „{name}”. Usunąć także jej dane na tej stronie?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "few": "{count} inne strony też używają „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "many": "{count} innych stron też używa „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "other": "{count} innej strony też używa „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie."
+    },
     "settingsLink": "Ustawienia",
     "deactivate": "Dezaktywuj",
     "activate": "Aktywuj",
@@ -3549,6 +3555,7 @@
       "hint": "Zadania w tle rdzenia i wtyczek; dane zadań nigdy nie są wyświetlane.",
       "running": "Bieganie",
       "stopped": "Zatrzymany",
+      "elsewhere": "W procesie zadań",
       "noJobs": "Nie zarejestrowano żadnych zadań.",
       "colJob": "Praca",
       "colOwner": "Źródło",
@@ -4891,6 +4898,19 @@
         "mfaHint": "Gdy AuthnContextClassRef jest jedną z tych wartości, logowanie liczy się jako drugi składnik. W przeciwnym razie osoby, które mają tu własny drugi składnik, też są o niego proszone.",
         "remove": "Usuń dostawcę",
         "add": "Dodaj dostawcę"
+      },
+      "social": {
+        "title": "Logowanie kontem społecznościowym dla członków",
+        "hint": "Członkowie mogą logować się na stronach witryny kontem, które już mają w Google lub Apple. Konto dostawcy łączy wyłącznie sam członek: sam adres e-mail nigdy nie loguje nikogo do istniejącego konta. Konta personelu nigdy nie logują się w ten sposób.",
+        "createAccounts": "Utwórz konto członka przy pierwszym logowaniu",
+        "createAccountsHint": "Gdy wyłączone, mogą z tego korzystać tylko członkowie, którzy już połączyli dostawcę na stronie swojego konta. Nowe konta otrzymują domyślną rolę z ustawień ogólnych.",
+        "enabled": "Pokaż na stronie logowania członków",
+        "redirectUri": "Adres URI przekierowania dla dostawcy:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Klucz prywatny (.p8)",
+        "privateKeyHint": "Klucz Sign in with Apple z Twojego konta deweloperskiego Apple. Przechowywany w postaci zaszyfrowanej; zostaw puste, aby zachować zapisany klucz."
       }
     },
     "summary": {
@@ -6305,7 +6325,11 @@
         "claude-ai": "W claude.ai otwórz Ustawienia → Konektory → Dodaj własny konektor i wklej ten adres URL. Zalogujesz się do Justflows i wybierzesz, co Claude może robić.",
         "chatgpt": "W ChatGPT otwórz Ustawienia → Aplikacje i konektory → Ustawienia zaawansowane, włącz tryb dewelopera, utwórz konektor z tym adresem URL i wybierz OAuth. Zalogujesz się do Justflows, aby go zatwierdzić.",
         "vscode": "Utwórz klucz, a potem dodaj to do .vscode/mcp.json w obszarze roboczym."
-      }
+      },
+      "publicEnable": "Udostępniaj publiczne narzędzia tylko do odczytu bez logowania",
+      "publicEnableHint": "Wtyczki mogą oznaczać narzędzia, które odczytują tylko to, co widzi każdy odwiedzający, na przykład wyszukiwanie produktów. Asystenci AI mogą wtedy korzystać z nich pod publicznym adresem bez klucza i konta. Dane osobowe i zmiany nadal wymagają klucza lub zalogowania.",
+      "publicUrl": "Adres URL publicznego serwera MCP",
+      "publicRateLimit": "Limit narzędzi publicznych (żądania na minutę, na adres)"
     },
     "consent": {
       "heading": "Połącz aplikację AI",

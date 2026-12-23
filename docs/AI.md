@@ -52,6 +52,38 @@ The setup page warns when it is not. Local and development installs can still
 use API-key clients. The advertised URL comes from `APP_URL`, or from the
 request when `APP_URL` is a loopback address.
 
+### Public read-only tools
+
+Plugins can offer some of their tools to AI assistants that have not signed
+in at all (#177), such as a product search. These tools only read what any
+visitor of the site can see.
+
+1. **Settings → API**: turn on **Let AI agents connect over MCP**, then
+   **Offer public read-only tools without sign-in**. Both are off by default.
+2. Give assistants the **Public MCP server URL**:
+   `https://your-site.example/api/mcp/public`. It needs no key, token or
+   OAuth.
+
+What the public endpoint allows:
+
+- **Only tools a plugin marked `public`.** Every other tool, core or plugin,
+  is answered as an unknown tool, the same as one that does not exist. There
+  are no resources or prompts.
+- **Always read-only.** Only GET routes can be public, and they are always
+  listed as read-only.
+- **Always a guest.** The tool's handler runs with no session, so it cannot
+  read personal data or act for anyone. A key or token sent to the public
+  endpoint is ignored. To work with personal data or change anything, an
+  assistant connects to `/api/mcp` with a key or sign-in, as before.
+- **Rate limits per client address.** **Public tool rate limit** is the
+  ceiling per address per minute (default 30). A route's own rate limit
+  applies per address too.
+- **The public API setting still counts.** A plugin route that follows the
+  site's public API setting is offered as a public tool only while that API is
+  **Public**.
+- `/api/mcp` itself is unchanged: an unauthenticated request there still gets
+  the `401` challenge, so hosted connectors keep asking to sign in.
+
 ### Creating a key for a client
 
 **Create a key for <client>** makes a key with a preset:
@@ -276,6 +308,8 @@ the tools put into a conversation is sent to the provider.
 | --- | --- | --- |
 | `mcp_enabled` | off | Settings → API. Also needs `manage_api_enabled`. |
 | `mcp_rate_limit` | unset (uses `manage_api_rate_limit`) | Settings → API |
+| `mcp_public_enabled` | off | Settings → API. Public read-only tools at `/api/mcp/public`; also needs MCP on. |
+| `mcp_public_rate_limit` | unset (30 per minute per address) | Settings → API |
 | `ai_assistant_enabled` | off | Settings → AI |
 | `ai_allow_private_endpoints` | off | Settings → AI |
 | `ai_user_daily_limit` | unset (unlimited) | Settings → AI |
@@ -322,7 +356,8 @@ Migration `0036_ai_byok` (PostgreSQL, MySQL, MariaDB) adds:
   only for **site-wide** provider base URLs, and only while
   `ai_allow_private_endpoints` is on. `media_upload` and personal keys never
   reach private addresses.
-- **Rate limits.** MCP is limited per key or grant and per IP. The OAuth
+- **Rate limits.** MCP is limited per key or grant and per IP. The public
+  read-only tools are limited per client address. The OAuth
   registration, authorization, and token endpoints have their own stricter
   limits. Media upload, static export, cache, and plugin/theme activation keep
   their extra per-route limits when called through tools. The assistant is
@@ -369,6 +404,26 @@ by tool.
     cannot be tools. A file or binary response is not passed to the agent.
   - Errors reach the model as their message, including
     `{ error: { code, message } }` from `structuredErrors` routes.
+- **Offer a tool without sign-in.** Add `public: true` to the `mcp` option of
+  a GET route whose answer any visitor may see. Where the site turns public
+  tools on, the tool is also listed at `/api/mcp/public` (#177).
+
+  ```ts
+  ctx.http.get("search", searchProducts, {
+    mcp: { name: "acme_products_search", description: "Search products by words or barcode.", capability: "content:read", public: true },
+  });
+  ```
+
+  - The handler runs as a guest: `req.session` is null. Answer only what the
+    site shows to anyone; never personal data, never a change.
+  - Only GET routes can be public, and the tool is always read-only:
+    `readOnlyHint: false` is refused when the route is registered.
+  - `capability` still applies to signed-in agents at `/api/mcp`.
+  - A route with `publicApi: true` can be a tool only when the tool is public.
+    It is listed at the public endpoint only while the site's public API is
+    **Public**.
+  - The route's `rateLimit` applies per client address there, and the
+    endpoint has its own limit per address.
 - **API-only plugin tools.** Arbitrary `mcp.tools` filter handlers are no
   longer listed or executed. Expose a registered plugin API route with the
   `mcp` option instead. This intentionally disables existing handler-only tools.

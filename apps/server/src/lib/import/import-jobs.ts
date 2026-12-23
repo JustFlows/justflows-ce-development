@@ -142,6 +142,26 @@ export async function deleteImportJob(id: string, siteId: string): Promise<boole
   return changed > 0;
 }
 
+/** The `worker` of an import waiting in the job queue for a jobs process (`JF_PROCESS_ROLE`). */
+export const QUEUED_WORKER = "queued";
+/** A queued import no jobs process has taken for this long has stopped. */
+export const QUEUED_STALE_AFTER_MS = 60 * 60 * 1000;
+
+async function insertImportJob(
+  input: { siteId: string; kind: ImportJobKind; startedBy: string | null; options: unknown },
+  worker: string,
+): Promise<string> {
+  await cleanupImportJobs();
+  const id = randomUUID();
+  const now = sqlTime(Date.now());
+  await (await getControlDb()).run(
+    `INSERT INTO import_jobs (id, site_id, kind, status, phase, done, total, progress, options_json, cancel_requested, started_by, worker, heartbeat_at, created_at, updated_at)
+     VALUES (?, ?, ?, 'running', 'parsing', 0, 0, 1, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, input.siteId, input.kind, JSON.stringify(input.options ?? null), false, input.startedBy, worker, now, now, now],
+  );
+  return id;
+}
+
 /**
  * Run an import in this process while its state lives in the control
  * database. The caller's async context (site and database) carries into the
@@ -153,14 +173,35 @@ export async function startImportJob(
   input: { siteId: string; kind: ImportJobKind; startedBy: string | null; options: unknown },
   work: (context: ImportJobContext) => Promise<unknown>,
 ): Promise<string> {
-  await cleanupImportJobs();
-  const id = randomUUID();
-  const now = sqlTime(Date.now());
-  await (await getControlDb()).run(
-    `INSERT INTO import_jobs (id, site_id, kind, status, phase, done, total, progress, options_json, cancel_requested, started_by, worker, heartbeat_at, created_at, updated_at)
-     VALUES (?, ?, ?, 'running', 'parsing', 0, 0, 1, ?, ?, ?, ?, ?, ?, ?)`,
-    [id, input.siteId, input.kind, JSON.stringify(input.options ?? null), false, input.startedBy, WORKER, now, now, now],
+  const id = await insertImportJob(input, WORKER);
+  void runImportJob(id, work);
+  return id;
+}
+
+/**
+ * Store an import that a jobs process runs (`JF_PROCESS_ROLE=web`): it shows
+ * as running, waiting for a worker, until {@link runImportJob} takes it there.
+ */
+export async function queueImportJob(input: { siteId: string; kind: ImportJobKind; startedBy: string | null; options: unknown }): Promise<string> {
+  return insertImportJob(input, QUEUED_WORKER);
+}
+
+/**
+ * Run the work of a stored import here and resolve when it has ended. An
+ * import cancelled, or given up as stopped, before it started does not run.
+ */
+export async function runImportJob(id: string, work: (context: ImportJobContext) => Promise<unknown>): Promise<void> {
+  const rows = await (await getControlDb()).query<{ status: string; cancel_requested: boolean | number }>(
+    "SELECT status, cancel_requested FROM import_jobs WHERE id = ? LIMIT 1",
+    [id],
   );
+  const row = rows[0];
+  if (!row || row.status !== "running") return;
+  if (row.cancel_requested === true || Number(row.cancel_requested) === 1) {
+    await patch(id, { status: "cancelled", worker: WORKER });
+    return;
+  }
+  await patch(id, { worker: WORKER });
   const controller = new AbortController();
   let state: { phase: ImportPhase; done: number; total: number } = { phase: "parsing", done: 0, total: 0 };
   let dirty = false;
@@ -190,7 +231,7 @@ export async function startImportJob(
       dirty = true;
     },
   };
-  void work(context)
+  await work(context)
     .then(async (report) => {
       const cancelled = controller.signal.aborted || (report as { cancelled?: boolean } | null)?.cancelled === true;
       await patch(id, {
@@ -211,20 +252,27 @@ export async function startImportJob(
       clearInterval(heartbeat);
       clearInterval(cancelPoll);
     });
-  return id;
 }
 
 /**
- * Mark jobs whose worker stopped as failed with {@link INTERRUPTED} (running
+ * Mark jobs whose worker stopped (or that no jobs process took within an hour) as failed with {@link INTERRUPTED} (running
  * the import again picks up where it stopped, since created entries are
  * skipped), then remove finished jobs past their retention.
  */
 export async function cleanupImportJobs(): Promise<void> {
   const db = await getControlDb();
-  await db.run("UPDATE import_jobs SET status = 'failed', error = ?, updated_at = ? WHERE status = 'running' AND heartbeat_at < ?", [
+  await db.run("UPDATE import_jobs SET status = 'failed', error = ?, updated_at = ? WHERE status = 'running' AND (worker IS NULL OR worker <> ?) AND heartbeat_at < ?", [
     INTERRUPTED,
     sqlTime(Date.now()),
+    QUEUED_WORKER,
     sqlTime(Date.now() - STALE_AFTER_MS),
+  ]);
+  /** A queued import waits for a jobs process, but not for ever. */
+  await db.run("UPDATE import_jobs SET status = 'failed', error = ?, updated_at = ? WHERE status = 'running' AND worker = ? AND heartbeat_at < ?", [
+    INTERRUPTED,
+    sqlTime(Date.now()),
+    QUEUED_WORKER,
+    sqlTime(Date.now() - QUEUED_STALE_AFTER_MS),
   ]);
   await db.run("DELETE FROM import_jobs WHERE status <> 'running' AND updated_at < ?", [sqlTime(Date.now() - RETAIN_MS)]);
 }

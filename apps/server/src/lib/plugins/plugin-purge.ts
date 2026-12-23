@@ -8,6 +8,7 @@ import {
   type PluginDatabaseDriver,
   type PluginDatabaseTarget,
 } from "@justflows/sdk";
+import { resolveUninstallChoice } from "@justflows/plugin-api";
 import { packagesInstalledDir } from "../extensions/packages-dir.js";
 import { decryptSecret, encryptSecret } from "../security/secret-box.js";
 import { sanitizeProbeError } from "../database/db-probe.js";
@@ -64,18 +65,28 @@ export function pluginSettingsLikePattern(pluginId: string): string {
   return `plugin.${pluginId.replace(/!/g, "!!")}:%`;
 }
 
-export async function shouldPurgePluginData(siteId: string, pluginId: string): Promise<boolean> {
+/**
+ * Whether deleting the plugin removes its data on this site. A choice never
+ * saved falls back to the default in the plugin's `settingsSchema` (pass the
+ * manifest or the plugin DTO), the value the settings screen shows.
+ */
+export async function shouldPurgePluginData(
+  siteId: string,
+  pluginId: string,
+  manifest?: unknown,
+): Promise<boolean> {
   const stored = await getPluginSetting(pluginId, siteId, PLUGIN_DELETE_DATA_SETTING);
-  if (stored === undefined || stored === null) return true;
-  if (stored === false || stored === "false" || stored === 0 || stored === "0") return false;
-  return true;
+  return resolveUninstallChoice(stored, manifest, PLUGIN_DELETE_DATA_SETTING);
 }
 
-export async function shouldPurgePluginContent(siteId: string, pluginId: string): Promise<boolean> {
+/** Whether deleting the plugin removes the CMS types and entries it created; same fallback as {@link shouldPurgePluginData}. */
+export async function shouldPurgePluginContent(
+  siteId: string,
+  pluginId: string,
+  manifest?: unknown,
+): Promise<boolean> {
   const stored = await getPluginSetting(pluginId, siteId, PLUGIN_DELETE_CONTENT_SETTING);
-  if (stored === undefined || stored === null) return true;
-  if (stored === false || stored === "false" || stored === 0 || stored === "0") return false;
-  return true;
+  return resolveUninstallChoice(stored, manifest, PLUGIN_DELETE_CONTENT_SETTING);
 }
 
 function contentTypesFromDisk(manifest: Record<string, unknown>): string[] {

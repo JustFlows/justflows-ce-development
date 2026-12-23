@@ -28,6 +28,14 @@ const SKIP_PREFIXES = ["/auth/register", "/install", "/mcp", "/signup"];
 const SAML_ACS = /^\/auth\/saml\/[a-z0-9][a-z0-9-]{0,57}\/acs$/;
 
 /**
+ * Sign in with Apple posts its answer from Apple's site (`form_post`), so it
+ * cannot send the CSRF header either. The sealed flow cookie, its state, the
+ * PKCE verifier and the ID token's nonce bind the answer to the browser that
+ * started the sign-in (routes/auth/social.ts).
+ */
+const SOCIAL_CALLBACK = /^\/auth\/oidc\/social\/[a-z]{1,20}\/callback$/;
+
+/**
  * A bearer-token request (the federated management API, `/api/manage/v1`)
  * carries no ambient credential a hostile page could ride, so CSRF does not
  * apply. A request that also presents a session cookie is a cookie request and
@@ -55,7 +63,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
   }
 
   const path = req.path;
-  if (SKIP_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)) || SAML_ACS.test(path)) {
+  if (SKIP_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)) || SAML_ACS.test(path) || SOCIAL_CALLBACK.test(path)) {
     next();
     return;
   }

@@ -35,7 +35,12 @@ export interface AiSettings {
   allowPrivateEndpoints: boolean;
   userDailyLimit: number | null;
   mcpRateLimit: number | null;
+  /** Public read-only tools at `mcpPublicUrl`, without sign-in (#177). */
+  mcpPublicEnabled: boolean;
+  /** Calls a minute per client address there; null is the default (30). */
+  mcpPublicRateLimit: number | null;
   mcpUrl: string;
+  mcpPublicUrl: string;
   origin: string;
   publicHttps: boolean;
 }

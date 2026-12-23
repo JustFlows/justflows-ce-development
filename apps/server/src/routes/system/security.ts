@@ -307,6 +307,16 @@ router.post("/audit", adminOnly, (req, res) => {
   }
 });
 
+/** Members' social sign-in (#175) as the admin edits it: secrets only as "set", and each provider's redirect URI. */
+async function socialView(siteId: string, origin: string) {
+  const { getSocialSettings, socialProviderView } = await import("../../lib/auth/social-login.js");
+  const settings = await getSocialSettings(siteId);
+  return {
+    createAccounts: settings.createAccounts,
+    providers: settings.providers.map((provider) => ({ ...socialProviderView(provider), redirectUri: `${origin}/api/auth/oidc/social/${provider.kind}/callback` })),
+  };
+}
+
 /**
  * Sign-in settings (justflows-ce#54): the administrator MFA policy and the
  * OpenID Connect providers. Client secrets are write-only.
@@ -329,6 +339,7 @@ router.get("/sign-in", adminOnly, passkeyPolicyRateLimit, async (req, res) => {
       roles: (await listAssignableRoles()).map((role) => ({ id: role.id, name: role.label })),
       callbackBase: `${origin}/api/auth/oidc/`,
       samlMetadataBase: `${origin}/api/auth/saml/`,
+      social: await socialView(siteId, origin),
     });
   } catch (err) {
     sendServerError(res, "security", err);
@@ -339,7 +350,7 @@ router.put("/sign-in", adminOnly, passkeyPolicyRateLimit, async (req, res) => {
   try {
     const siteId = await getSiteId();
     if (!siteId) { res.status(404).json({ error: "Site is not installed." }); return; }
-    const body = (req.body ?? {}) as { mfa?: unknown; providers?: unknown; samlProviders?: unknown };
+    const body = (req.body ?? {}) as { mfa?: unknown; providers?: unknown; samlProviders?: unknown; social?: unknown };
     const { getMfaPolicy, saveMfaPolicy } = await import("../../lib/auth/mfa-policy.js");
     const { getOidcProviders, providerView, saveOidcProviders } = await import("../../lib/auth/oidc.js");
     const { getSamlProviders, providerView: samlView, saveSamlProviders } = await import("../../lib/auth/saml.js");
@@ -360,10 +371,19 @@ router.put("/sign-in", adminOnly, passkeyPolicyRateLimit, async (req, res) => {
       const after = await saveSamlProviders(siteId, body.samlProviders);
       auditFromRequest(req, "security.saml_providers_changed", { detail: `before: ${before || "none"}; after: ${after.map((provider) => `${provider.id}${provider.enabled ? "" : " (off)"}`).join(", ") || "none"}` });
     }
+    if (body.social !== undefined) {
+      const { getSocialSettings, saveSocialSettings } = await import("../../lib/auth/social-login.js");
+      const describe = (value: Awaited<ReturnType<typeof getSocialSettings>>) => `${value.providers.filter((provider) => provider.enabled).map((provider) => provider.kind).join(", ") || "none"}; accounts ${value.createAccounts ? "created" : "not created"}`;
+      const before = describe(await getSocialSettings(siteId));
+      const after = describe(await saveSocialSettings(siteId, body.social));
+      if (before !== after) auditFromRequest(req, "security.social_sign_in_changed", { detail: `before: ${before}; after: ${after}` });
+    }
+    const { publicOrigin } = await import("../../lib/ai/ai-settings.js");
     res.json({
       mfa: await getMfaPolicy(siteId),
       providers: (await getOidcProviders(siteId)).map(providerView),
       samlProviders: (await getSamlProviders(siteId)).map(samlView),
+      social: await socialView(siteId, publicOrigin(req)),
     });
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Invalid sign-in settings" });

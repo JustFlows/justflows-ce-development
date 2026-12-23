@@ -304,8 +304,24 @@ export default function PluginsPage() {
     const confirmKey = installationRoot ? "plugins.deleteConfirm" : "plugins.removeFromSiteConfirm";
     if (!confirm(t(confirmKey, { name: plugin.name }))) return;
     setDeleteError("");
-    const res = await fetch(`/api/plugins/${encodeURIComponent(plugin.id)}`, { method: "DELETE" });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; warning?: string };
+    const url = `/api/plugins/${encodeURIComponent(plugin.id)}`;
+    let res = await fetch(url, { method: "DELETE" });
+    let data = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      warning?: string;
+      code?: string;
+      otherSites?: number;
+    };
+    /** Other sites use the plugin: their data goes only when the operator says so. */
+    if (res.status === 409 && data.code === "other_sites_data") {
+      const choice = confirm(
+        t("plugins.deleteOtherSitesData", { name: plugin.name, count: data.otherSites ?? 0 }),
+      )
+        ? "delete"
+        : "keep";
+      res = await fetch(`${url}?otherSites=${choice}`, { method: "DELETE" });
+      data = (await res.json().catch(() => ({}))) as typeof data;
+    }
     if (!res.ok) {
       setDeleteError(data.error ?? t("plugins.deleteFailed"));
       return;

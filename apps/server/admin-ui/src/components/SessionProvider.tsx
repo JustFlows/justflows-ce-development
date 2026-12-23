@@ -110,6 +110,13 @@ export function useFeatureEnabled(key: string): boolean {
   return !features.includes(key);
 }
 
+const NO_FEATURES_OFF: readonly string[] = [];
+
+/** The website switches that are off, for lists that leave their entries out; none outside a SessionProvider. */
+export function useDisabledFeatures(): readonly string[] {
+  return useContext(SessionContext)?.session?.disabledFeatures ?? NO_FEATURES_OFF;
+}
+
 /** Whether a session holds a capability. Older hosts without capability lists fall back to the administrator role. */
 function sessionHasCapability(session: SessionInfo | null, capability: string): boolean {
   if (!session) return false;

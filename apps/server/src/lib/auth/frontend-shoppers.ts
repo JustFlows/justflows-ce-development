@@ -101,6 +101,11 @@ export function runWithFrontendLinks<T>(accountUrl: string | null, fn: () => T):
   return accountUrl ? frontendLinks.run({ accountUrl }, fn) : fn();
 }
 
+/** The account page of the frontend client that made this request, or null outside such a request. */
+export function frontendAccountUrl(): string | null {
+  return frontendLinks.getStore()?.accountUrl ?? null;
+}
+
 /**
  * The link an email sent during this request uses for a member, when a
  * frontend client made the request: its account page with `action` and, for a

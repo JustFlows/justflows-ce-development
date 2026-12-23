@@ -82,6 +82,15 @@ describe("the feature registry (#408)", () => {
   it("lists every switch a request needs, so a menu change needs Design and Menus", () => {
     expect(apiFeatures("PUT", "/menus/main")).toEqual(["feature.design", "feature.menus"]);
     expect(apiFeatures("GET", "/menus")).toEqual([]);
+    expect(apiFeatures("GET", "/privacy-requests/requests")).toEqual(["feature.dataRequests"]);
+    expect(apiFeatures("PUT", "/privacy-requests/settings")).toEqual(["feature.dataRequests"]);
+    expect(apiFeatures("GET", "/privacy-requests/export")).toEqual([]);
+    expect(apiFeatures("POST", "/privacy-requests/erase")).toEqual([]);
+    expect(apiFeatures("POST", "/settings/test-mail")).toEqual(["feature.mail"]);
+    expect(apiFeatures("GET", "/settings/email/logs")).toEqual(["feature.mailLog"]);
+    expect(apiFeatures("DELETE", "/settings/email/suppressions/x")).toEqual(["feature.mailLog"]);
+    expect(apiFeatures("POST", "/settings/delete-website")).toEqual(["feature.deleteWebsite"]);
+    expect(apiFeatures("POST", "/settings")).toEqual([]);
     expect(manageFeatures("DELETE", "/menus/footer")).toEqual(["feature.design", "feature.menus"]);
     expect(apiFeatures("GET", "/content")).toEqual([]);
   });
@@ -121,7 +130,7 @@ describe("the feature registry (#408)", () => {
 
   it("offers the website builder's switches with labels, so ctx.quotas.meters() lists them for plugin settings", () => {
     const labels = new Map(listMeterDefinitions("site").map((meter) => [meter.key, meter.label]));
-    for (const key of ["feature.pages", "feature.posts", "feature.contentTypes", "feature.taxonomies", "feature.themes", "feature.customizer", "feature.widgets", "feature.menus", "feature.patterns", "feature.cookies", "feature.publicTheme"]) {
+    for (const key of ["feature.pages", "feature.posts", "feature.contentTypes", "feature.taxonomies", "feature.themes", "feature.customizer", "feature.widgets", "feature.menus", "feature.patterns", "feature.cookies", "feature.publicTheme", "feature.contentType.account", "feature.contentType.auth", "feature.dataRequests", "feature.mail", "feature.mailLog", "feature.membership", "feature.siteVisibility", "feature.searchEngines", "feature.reading", "feature.deleteWebsite"]) {
       expect(labels.get(key), key).toMatch(/^[A-Z]/);
     }
     expect(labels.get("feature.publicTheme")).toBe("Public website");
@@ -131,6 +140,8 @@ describe("the feature registry (#408)", () => {
     expect(contentTypeFeature("page")).toBe("feature.pages");
     expect(contentTypeFeature("post")).toBe("feature.posts");
     expect(contentTypeFeature("product")).toBe("feature.contentType.product");
+    expect(contentTypeFeature("account")).toBe("feature.contentType.account");
+    expect(contentTypeFeature("auth")).toBe("feature.contentType.auth");
   });
 
   it("hides a screen with those below it, or with `$` that screen only", () => {

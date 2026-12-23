@@ -44,6 +44,10 @@ The profile on the account page has a **Personal details** panel where a member 
 
 It is optional and private: only the member and administrators see it, it is part of the member's data download, and it goes when the account is deleted. Plugins with `users:read` read it as `birthDate` from `ctx.users.find` / `ctx.users.get` to check an age; every change fires `user.updated` and writes the audit event `user.birth_date_changed` without the date itself.
 
+## Connected accounts
+
+When the site offers social sign-in (Google or Apple, see [Social sign-in for members](AUTH.md#social-sign-in-for-members)), the account page has a **Connected accounts** panel. It lists each provider the site offers, with the email the member connected it as. **Connect** sends the member to the provider and back to this panel (`POST /api/auth/oidc/social/<provider>/start` with `intent: "link"`); a provider account already connected to someone else on this site is refused. **Disconnect** removes the link (`DELETE /api/auth/identities/<id>`); the member then signs in with their password, or sets one with "Forgot your password?". The panel's data comes from `GET /api/auth/oidc/social/connected`. Without providers the panel is not shown.
+
 ## Your data
 
 A second account page, **Your data** (`/account-data`), lets a signed-in member
@@ -74,7 +78,9 @@ address needs a new confirmation.
 Whether members can download or request removal at all is set under **Users →
 Data requests → Your data page**. Both are on by default. The server enforces
 these settings, so the block's switches can only hide what the site offers. With
-both off, the block tells members to contact the site.
+both off, the block tells members to contact the site. A website with the
+`feature.dataRequests` switch off takes no removal requests, whatever this
+setting says, so none waits on a screen nobody sees.
 
 The seed never replaces an edited, draft or trashed page, and is skipped when
 something else on the site already uses the `account-data` address. To hide the

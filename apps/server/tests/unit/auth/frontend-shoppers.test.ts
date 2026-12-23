@@ -10,6 +10,7 @@ const {
   forwardedShopperAgent,
   forwardedShopperIp,
   frontendAccountLink,
+  frontendAccountUrl,
   normalizeFrontendAccountUrl,
   runWithFrontendLinks,
   shopperTokenExpiry,
@@ -88,5 +89,15 @@ describe("the frontend's account page", () => {
     expect(link).toBe("https://shop.example/account?lang=nl&action=reset-password&token=tok+en");
     expect(runWithFrontendLinks(null, () => frontendAccountLink("sign-in"))).toBeNull();
     expect(frontendAccountLink("sign-in")).toBeNull();
+  });
+
+  it("is known as a plain address only inside a frontend client's request", async () => {
+    expect(frontendAccountUrl()).toBeNull();
+    const url = await runWithFrontendLinks("https://shop.example/account", async () => {
+      await Promise.resolve();
+      return frontendAccountUrl();
+    });
+    expect(url).toBe("https://shop.example/account");
+    expect(runWithFrontendLinks(null, () => frontendAccountUrl())).toBeNull();
   });
 });

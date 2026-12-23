@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { LoadError, PageSkeleton, SaveBar, Section } from "./components";
 import { useT } from "../../../i18n/I18nProvider";
+import { fromSocialDraft, MemberSocialSignIn, toSocialDraft, type SocialDraft, type SocialView } from "./MemberSocialSignIn";
 
 type Provider = {
   id: string;
@@ -64,6 +65,7 @@ type Payload = {
   roles: Array<{ id: string; name: string }>;
   callbackBase: string;
   samlMetadataBase: string;
+  social?: SocialView;
 };
 
 const MAX_PROVIDERS = 5;
@@ -175,6 +177,7 @@ export default function SignInPolicyPage() {
   const [required, setRequired] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<ProviderDraft[]>([]);
   const [samlDrafts, setSamlDrafts] = useState<SamlDraft[]>([]);
+  const [social, setSocial] = useState<SocialDraft>(toSocialDraft(undefined));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -184,6 +187,7 @@ export default function SignInPolicyPage() {
     setRequired(data.mfa.requiredRoles);
     setDrafts(data.providers.map(toDraft));
     setSamlDrafts((data.samlProviders ?? []).map(toSamlDraft));
+    setSocial(toSocialDraft(data.social));
   };
 
   useEffect(() => {
@@ -205,7 +209,8 @@ export default function SignInPolicyPage() {
   const dirty =
     JSON.stringify([...required].sort()) !== JSON.stringify([...payload.mfa.requiredRoles].sort()) ||
     JSON.stringify(providers) !== JSON.stringify(payload.providers.map((provider) => fromDraft(toDraft(provider)))) ||
-    JSON.stringify(samlProviders) !== JSON.stringify((payload.samlProviders ?? []).map((provider) => fromSamlDraft(toSamlDraft(provider))));
+    JSON.stringify(samlProviders) !== JSON.stringify((payload.samlProviders ?? []).map((provider) => fromSamlDraft(toSamlDraft(provider)))) ||
+    JSON.stringify(fromSocialDraft(social)) !== JSON.stringify(fromSocialDraft(toSocialDraft(payload.social)));
 
   async function save() {
     setSaving(true);
@@ -215,11 +220,11 @@ export default function SignInPolicyPage() {
       const response = await fetch("/api/security/sign-in", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mfa: { requiredRoles: required }, providers, samlProviders }),
+        body: JSON.stringify({ mfa: { requiredRoles: required }, providers, samlProviders, ...(payload!.social ? { social: fromSocialDraft(social) } : {}) }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || t("security.signIn.errors.saveFailed"));
-      load({ ...payload!, mfa: body.mfa, providers: body.providers, samlProviders: body.samlProviders ?? [] });
+      load({ ...payload!, mfa: body.mfa, providers: body.providers, samlProviders: body.samlProviders ?? [], social: body.social ?? payload!.social });
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -486,6 +491,8 @@ export default function SignInPolicyPage() {
           </div>
         ) : null}
       </Section>
+
+      {payload.social ? <MemberSocialSignIn draft={social} onChange={setSocial} /> : null}
 
       <SaveBar
         dirty={dirty}

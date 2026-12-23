@@ -136,6 +136,27 @@ export async function runPluginCallForSite(
 }
 
 /**
+ * Run a plugin's durable emit as another site (SDK 1.12.0), so that site's
+ * webhook endpoints get the event. Only from the installation's main site,
+ * and only for a site {@link runPluginCallForSite} would open; a site of
+ * another workspace is written to the audit log there. False when refused.
+ */
+export async function runPluginEmitForSite(
+  siteId: string,
+  emit: () => Promise<void>,
+  call: PluginSiteCall,
+): Promise<boolean> {
+  const current = getTenantContext();
+  const root = await installationRootSiteId(await getControlDb()).catch(() => null);
+  if (!current?.siteId || !root || current.siteId !== root) return false;
+  const answer = await runPluginCallForSite(siteId, async () => {
+    await emit();
+    return { status: 204 };
+  }, call);
+  return answer.status === 204;
+}
+
+/**
  * Run a plugin's call to its own route as the installation's main site
  * (`PluginCallRequest.mainSite`), handing the route the calling site as the
  * host knows it (`req.site`), so the main site acts for that workspace only.

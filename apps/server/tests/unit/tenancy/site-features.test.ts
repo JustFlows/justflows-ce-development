@@ -8,7 +8,7 @@ let rootId: string | null = "root-site";
 vi.mock("../../../src/lib/tenancy/quotas.js", () => ({
   quotaLimitMap: async () => limits,
   flagsTurnedOff: async (_siteId: string, keys: readonly string[]) => new Set(keys.filter((key) => limits.get(key) === 0)),
-  enforceQuota: async () => null,
+  enforceQuota: async (key: string) => (limits.get(key) === 0 ? { status: 403, error: "off", code: "feature_disabled", meter: key } : null),
   listMeterDefinitions: () => [],
 }));
 vi.mock("../../../src/lib/tenancy/registry.js", () => ({
@@ -25,7 +25,7 @@ vi.mock("../../../src/lib/domains/domain-settings.js", () => ({
   cachedDomainSettings: async () => ({ enabled: true }),
 }));
 
-import { allowPluginHook, contentTypesTurnedOff, disabledAdminPaths, disabledFeatureKeys, pluginIdsTurnedOff, pluginsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
+import { allowPluginHook, contentTypesTurnedOff, disabledAdminPaths, disabledFeatureKeys, errorPageChangeBlock, pluginIdsTurnedOff, pluginsTurnedOff, settingsFieldsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
 
 describe("Settings → Storage and the own-storage switch", () => {
   beforeEach(() => {
@@ -169,5 +169,28 @@ describe("content type switches (#408)", () => {
     const paths = await disabledAdminPaths("site-a");
     expect(paths).toContain("/admin/themes$");
     expect(paths).not.toContain("/admin/themes/customize");
+  });
+});
+
+describe("General settings sections (#408)", () => {
+  beforeEach(() => limits.clear());
+
+  it("names the fields of each switched-off section, and none while all are on", async () => {
+    expect([...(await settingsFieldsTurnedOff("site-a"))]).toEqual([]);
+    limits.set("feature.membership", 0);
+    limits.set("feature.reading", 0);
+    expect([...(await settingsFieldsTurnedOff("site-a"))].sort()).toEqual(["default_role", "posts_per_page", "users_can_register"]);
+    limits.set("feature.mail", 0);
+    const fields = await settingsFieldsTurnedOff("site-a");
+    expect(fields.has("smtp_pass")).toBe(true);
+    expect(fields.has("site_name")).toBe(false);
+  });
+
+  it("refuses maintenance mode and the 500 page while Site visibility is off, and leaves the other error pages", async () => {
+    expect(await errorPageChangeBlock("site-a", { maintenance: { enabled: true } })).toBeNull();
+    limits.set("feature.siteVisibility", 0);
+    expect(await errorPageChangeBlock("site-a", { maintenance: { enabled: true } })).toMatchObject({ status: 403, code: "feature_disabled", meter: "feature.siteVisibility" });
+    expect(await errorPageChangeBlock("site-a", { "500": {} })).toMatchObject({ status: 403 });
+    expect(await errorPageChangeBlock("site-a", { "404": { source: "theme" } })).toBeNull();
   });
 });

@@ -8,7 +8,8 @@ import { createRegistrationFormToken, registrationCaptchaPublic } from "./regist
 
 const PLACEHOLDER = /<div\b([^>]*\bdata-jf-auth-form="(login|register|forgot-password|reset-password)"[^>]*)>[^<]*<\/div>/g;
 
-type Flags = { registration: boolean; reset: boolean };
+type SocialButton = { id: string; name: string };
+type Flags = { registration: boolean; reset: boolean; social: SocialButton[]; socialCreates: boolean };
 
 const field = (id: string, label: string, input: string) =>
   `<label for="jf-auth-${id}">${label}</label><input id="jf-auth-${id}" ${input}>`;
@@ -17,6 +18,16 @@ const password = (id: string, label: string, autocomplete: string) =>
 /** The passkey mark: a person with a key, as browsers and password managers show it. */
 const PASSKEY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
   + '<circle cx="9" cy="7.5" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5 1.3 0 2.5.4 3.5 1"/><circle cx="18" cy="11.5" r="2.5"/><path d="M18 14v6.5M18 17.5h2M18 19.5h1.5"/></svg>';
+/**
+ * "Continue with Google" and the like (#175). Hidden until /js/auth.js runs,
+ * since starting the flow is a script call; without script the password form
+ * is all there is.
+ */
+const socialButtons = (providers: SocialButton[]) => providers.length === 0 ? "" :
+  '<div class="jf-auth-form__social" data-jf-social hidden>'
+  + '<p class="jf-auth-form__or" role="separator"><span>or</span></p>'
+  + providers.map((provider) => `<button type="button" class="jf-auth-form__alt" data-jf-social-provider="${esc(provider.id)}">Continue with ${esc(provider.name)}</button>`).join("")
+  + "</div>";
 const notice = (text: string) => `<p class="jf-auth-form__notice">${text}</p>`;
 const form = (kind: string, inner: string, submit: string, after = "", attrs = "") =>
   `<form class="jf-auth-form__form" data-jf-auth="${kind}"${attrs} novalidate>`
@@ -43,7 +54,8 @@ function body(kind: string, flags: Flags, registerInner = "", registerAttrs = ""
         '<div class="jf-auth-form__passkey-signin" hidden>'
         + '<p class="jf-auth-form__or" role="separator"><span>or</span></p>'
         + `<button type="button" class="jf-auth-form__alt" data-jf-passkey="signin" aria-describedby="jf-auth-passkey-hint">${PASSKEY_ICON}Sign in with a passkey</button>`
-        + '<small id="jf-auth-passkey-hint">Use your fingerprint, face, screen lock or a security key.</small></div>');
+        + '<small id="jf-auth-passkey-hint">Use your fingerprint, face, screen lock or a security key.</small></div>'
+        + socialButtons(flags.social));
     case "register":
       if (!flags.registration) return notice("Registration is closed on this site.");
       return form("register",
@@ -55,7 +67,7 @@ function body(kind: string, flags: Flags, registerInner = "", registerAttrs = ""
         + password("password-confirm", "Confirm password", "new-password")
         + `<small>At least ${MIN_PASSWORD_LENGTH} characters.</small>`,
         "Create account",
-        "",
+        flags.socialCreates ? socialButtons(flags.social) : "",
         registerAttrs);
     case "forgot-password":
       if (!flags.reset) return notice("Password reset is not available on this site. Contact the site owner.");
@@ -89,12 +101,21 @@ function links(kind: string, flags: Flags): string {
  */
 export async function renderAuthBlocks(html: string): Promise<string> {
   if (!html.includes("data-jf-auth-form=")) return html;
-  const flags: Flags = { registration: false, reset: false };
+  const flags: Flags = { registration: false, reset: false, social: [], socialCreates: false };
   try {
     const general = await getGeneralSettings();
     flags.registration = general.usersCanRegister === true;
     flags.reset = general.passwordResetEnabled === true;
   } catch { /* Treated as closed; the sign-in form still works. */ }
+  try {
+    const { getSiteId } = await import("../settings/site-settings.js");
+    const { getSocialSettings, readySocialProviders } = await import("./social-login.js");
+    const siteId = await getSiteId();
+    if (siteId) {
+      flags.social = await readySocialProviders(siteId);
+      flags.socialCreates = (await getSocialSettings(siteId)).createAccounts;
+    }
+  } catch { /* No social buttons; the other ways to sign in still work. */ }
   let registerInner = "";
   let registerAttrs = "";
   if (flags.registration && html.includes('data-jf-auth-form="register"')) {

@@ -34,6 +34,28 @@ export async function featuresTurnedOff(siteId: string): Promise<Set<string>> {
   return flagsTurnedOff(siteId, FEATURES.map((feature) => feature.key));
 }
 
+/** Fields of the General settings save that a switched-off section keeps unchanged. */
+export async function settingsFieldsTurnedOff(siteId: string): Promise<Set<string>> {
+  const covering = FEATURES.filter((feature) => feature.settingsFields?.length);
+  if (!covering.length) return new Set();
+  const off = await flagsTurnedOff(siteId, covering.map((feature) => feature.key));
+  return new Set(covering.filter((feature) => off.has(feature.key)).flatMap((feature) => feature.settingsFields!));
+}
+
+/**
+ * The `403` `feature_disabled` answer when an error page change touches settings a switched-off
+ * section covers, such as maintenance mode under Site visibility; null when it may go ahead.
+ */
+export async function errorPageChangeBlock(siteId: string, patch: object): Promise<Awaited<ReturnType<typeof enforceQuota>>> {
+  const keys = Object.keys(patch);
+  const covering = FEATURES.filter((feature) => feature.errorPageKeys?.some((key) => keys.includes(key)));
+  for (const feature of covering) {
+    const block = await enforceQuota(feature.key, siteId, 0);
+    if (block) return block;
+  }
+  return null;
+}
+
 /**
  * Content types whose switch is off for the site (#408): their entries leave
  * the content list and the type pickers, and writes to them are refused.

@@ -1125,6 +1125,9 @@ router.put("/error-pages", async (req, res) => {
   const body = ErrorPageConfigSchema.safeParse(req.body);
   if (!body.success) return badRequest(res, body.error.issues[0]?.message ?? "Invalid error page settings");
   try {
+    const { errorPageChangeBlock } = await import("../../lib/tenancy/site-features.js");
+    const block = await errorPageChangeBlock(siteId(req), body.data);
+    if (block) return void res.status(block.status).json({ error: block.error, code: block.code, meter: block.meter });
     const config = await setErrorPageConfig(siteId(req), body.data);
     res.json({ ok: true, config });
   } catch (err) {

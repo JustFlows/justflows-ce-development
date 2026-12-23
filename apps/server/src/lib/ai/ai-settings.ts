@@ -22,7 +22,14 @@ import { siteFeatureEnabled } from "../tenancy/site-features.js";
  * - `ai_user_daily_limit` — optional assistant requests per user per day.
  * - `mcp_rate_limit` — per-minute MCP ceiling per key/token and per IP; falls
  *   back to `manage_api_rate_limit`.
+ * - `mcp_public_enabled` — the public read-only tools at `/api/mcp/public`
+ *   (#177), without a key or sign-in. Off by default; also needs MCP on.
+ * - `mcp_public_rate_limit` — per-minute ceiling per client address there;
+ *   `MCP_PUBLIC_DEFAULT_RATE_LIMIT` when unset.
  */
+
+/** Calls a minute per client address at the public MCP endpoint when no limit is set. */
+export const MCP_PUBLIC_DEFAULT_RATE_LIMIT = 30;
 
 export interface AiSettings {
   mcpEnabled: boolean;
@@ -32,6 +39,10 @@ export interface AiSettings {
   userDailyLimit: number | null;
   /** null means "use the management API limit". */
   mcpRateLimit: number | null;
+  /** Public read-only tools without sign-in (#177). */
+  mcpPublicEnabled: boolean;
+  /** null means `MCP_PUBLIC_DEFAULT_RATE_LIMIT`. */
+  mcpPublicRateLimit: number | null;
 }
 
 async function readBoolean(key: string): Promise<boolean> {
@@ -74,6 +85,16 @@ export async function isMcpEnabled(): Promise<boolean> {
   return allowed && api && mcp && manage;
 }
 
+/** The public read-only tools answer only while MCP itself is served and their own switch is on. */
+export async function isPublicMcpEnabled(): Promise<boolean> {
+  const [mcp, open] = await Promise.all([isMcpEnabled(), readBoolean("mcp_public_enabled")]);
+  return mcp && open;
+}
+
+export async function getPublicMcpRateLimit(): Promise<number> {
+  return (await readPositiveInt("mcp_public_rate_limit")) ?? MCP_PUBLIC_DEFAULT_RATE_LIMIT;
+}
+
 export async function isAssistantEnabled(): Promise<boolean> {
   return readBoolean("ai_assistant_enabled");
 }
@@ -92,15 +113,17 @@ export async function getMcpRateLimit(): Promise<number> {
 }
 
 export async function getAiSettings(): Promise<AiSettings> {
-  const [mcpEnabled, assistantEnabled, allowPrivateEndpoints, userDailyLimit, mcpRateLimit] =
+  const [mcpEnabled, assistantEnabled, allowPrivateEndpoints, userDailyLimit, mcpRateLimit, mcpPublicEnabled, mcpPublicRateLimit] =
     await Promise.all([
       readBoolean("mcp_enabled"),
       isAssistantEnabled(),
       allowPrivateAiEndpoints(),
       getAiUserDailyLimit(),
       readPositiveInt("mcp_rate_limit"),
+      readBoolean("mcp_public_enabled"),
+      readPositiveInt("mcp_public_rate_limit"),
     ]);
-  return { mcpEnabled, assistantEnabled, allowPrivateEndpoints, userDailyLimit, mcpRateLimit };
+  return { mcpEnabled, assistantEnabled, allowPrivateEndpoints, userDailyLimit, mcpRateLimit, mcpPublicEnabled, mcpPublicRateLimit };
 }
 
 export class AiSettingsError extends Error {}
@@ -108,7 +131,8 @@ export class AiSettingsError extends Error {}
 export async function saveAiSettings(patch: Partial<AiSettings>): Promise<AiSettings> {
   const siteId = await getSiteId();
   if (!siteId) throw new Error("Site is not installed");
-  if ((patch.mcpEnabled !== undefined || patch.mcpRateLimit !== undefined) && !(await siteFeatureEnabled("feature.mcp", siteId))) {
+  const mcpPatch = patch.mcpEnabled !== undefined || patch.mcpRateLimit !== undefined || patch.mcpPublicEnabled !== undefined || patch.mcpPublicRateLimit !== undefined;
+  if (mcpPatch && !(await siteFeatureEnabled("feature.mcp", siteId))) {
     throw new AiSettingsError("MCP is not available on this website.");
   }
   if (
@@ -118,6 +142,14 @@ export async function saveAiSettings(patch: Partial<AiSettings>): Promise<AiSett
     throw new AiSettingsError("The AI agent is not available on this website.");
   }
   if (patch.mcpEnabled !== undefined) await setSiteSetting(siteId, "mcp_enabled", patch.mcpEnabled === true);
+  if (patch.mcpPublicEnabled !== undefined) await setSiteSetting(siteId, "mcp_public_enabled", patch.mcpPublicEnabled === true);
+  if (patch.mcpPublicRateLimit !== undefined) {
+    await setSiteSetting(
+      siteId,
+      "mcp_public_rate_limit",
+      patch.mcpPublicRateLimit && patch.mcpPublicRateLimit > 0 ? Math.min(Math.floor(patch.mcpPublicRateLimit), 100_000) : null,
+    );
+  }
   if (patch.assistantEnabled !== undefined) {
     await setSiteSetting(siteId, "ai_assistant_enabled", patch.assistantEnabled === true);
   }
@@ -172,6 +204,11 @@ export function publicOrigin(req: Pick<Request, "protocol" | "get">): string {
     }
   }
   return `${req.protocol}://${req.get("host") ?? "localhost"}`;
+}
+
+/** The public read-only MCP endpoint (#177). No token is bound to it. */
+export function mcpPublicUrl(req: Pick<Request, "protocol" | "get">): string {
+  return `${publicOrigin(req)}/api/mcp/public`;
 }
 
 /** The MCP endpoint's canonical URL, which OAuth tokens are bound to. */

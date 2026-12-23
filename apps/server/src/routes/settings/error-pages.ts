@@ -61,6 +61,12 @@ router.put("/", requireRole(...THEME_CUSTOMIZE_ROLES), async (req, res) => {
       return;
     }
     const patch = ErrorPageConfigSchema.parse(req.body);
+    const { errorPageChangeBlock } = await import("../../lib/tenancy/site-features.js");
+    const block = await errorPageChangeBlock(siteId, patch);
+    if (block) {
+      res.status(block.status).json({ error: block.error, code: block.code, meter: block.meter });
+      return;
+    }
     const config = await setErrorPageConfig(siteId, patch);
     res.json({ ok: true, config });
   } catch (err) {

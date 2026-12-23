@@ -204,6 +204,8 @@ Migration `0037_tenancy` creates a Primary workspace on the current database, at
 
 A plugin is installed on the main site. On Plugins, that site turns on **Allow on other sites** for each plugin it wants to share. Another site can then activate or deactivate it. Turning it off there removes its admin pages from that site's menu. The plugin can stay on for the main site. It is not turned on there by itself. It shows the version the main site installed, including after an update. Updating Justflows, or updating or reinstalling a plugin on the main site, does not turn that plugin off on another site: a site that had it on still has it on, and a site flag `<plugin id>.enabled` that was on (or never stored) stays on. Activating the plugin on the main site creates its tables in every site database. Starting the server with that plugin already active on the main site does the same. Another site uses those tables and cannot create or delete them. That site cannot install a plugin, open the Marketplace, or remove a plugin. Only the main site removes one.
 
+When the main site deletes a plugin that other sites also use, and its own choice deletes data, Admin → Plugins asks first whether the other sites' data goes too (`DELETE /api/plugins/:id` answers `409` with `code: "other_sites_data"` and `otherSites` until it gets `?otherSites=delete` or `?otherSites=keep`). **Keep** clears only the main site's rows while the other sites still hold the plugin, so the tables stay and their data is back when the plugin is installed again. **Delete** removes the plugin from the other sites first and then drops the tables. Either way the plugin is removed from every site.
+
 Another site cannot uninstall a plugin. When it turns a plugin off, the host honours that site's `deleteDataOnUninstall` and `deleteContentOnUninstall` settings the same way a full remove would for that site alone: the plugin's `deleteData` hook runs, owned CMS types and entries can be deleted, and that site's rows are cleared. Tables stay so other sites keep their data. Turn those settings off before deactivating if this site's catalog and pages should remain. The plugin is off as soon as the request answers, also when it is on hold for the workspace; the deletion runs after that, in the background, and is skipped if the site turns the plugin on again first. A deletion that fails is logged and leaves the plugin off.
 
 Enqueued plugin job runs (`ctx.jobs.enqueue`) are stored once for the whole installation, in the control database's `job_queue` table, with the site that enqueued them. A per-site job runs only on that site, inside its context and database. Diagnostics → Job queue on the main site lists every site's waiting, running, and failed runs.
@@ -263,6 +265,8 @@ A **restriction** lets a workspace prepare but not go live until a step is done 
 The main site's workspace, platform operators and members are never restricted, and nothing is restricted with multisite off. Public pages read restrictions through a 10-second cache, so a change made in another server process applies within seconds. A purged workspace's restriction is removed with it.
 
 A **feature hold** keeps one website feature off on every site of a workspace, sites created later included ([#408](https://github.com/JustFlows/justflows-ce/issues/408)). Only a plugin with `platform:tenancy` on the main site sets one, through `ctx.holds.setFeature({ tenantId, feature, reason })` (SDK 1.12.0), for any `feature.*` switch in [Limits](#limits), including a content type's. A feature is off while any hold or its stored limit says so: holds never change the limits a plan stored, each plugin's hold is its own, and lifting one (`clearFeature`) leaves the others. **Platform → Workspaces → (workspace) → Feature holds** lists them with the plugin that set each, and `GET /api/platform/tenants/:id/feature-holds` returns the same. Every change is in the audit log (`plugin.hold_changed`). The main site's workspace is never held, nothing is held with multisite off, holds are read through a 10-second cache, and a purged workspace's holds go with it. Holding or lifting `feature.publicTheme` purges the workspace's sites at the CDN.
+
+A plugin with `platform:tenancy` on the main site can also **activate a plugin in a workspace**: `ctx.holds.activateIn({ tenantId, pluginId, exceptSiteIds? })` (SDK 1.12.0) activates it on each active site of the workspace where it is off, with the same checks as the workspace administrator's own activation, run as that site (the plugin must be installed on the main site with **Allow on other sites** on, then the site's plugin quota, the plugin's switch, holds and requirements apply). Sites that refuse are reported, not activated. `ctx.holds.availablePlugins()` lists the plugins it may activate. Each activation is in the site's audit log as done by that plugin. The main site's workspace is refused, and sites created later need another call.
 
 Creating, listing, suspending, reactivating, and deleting workspaces requires the `platform:tenancy` manifest permission. The same operations are on the management API at `/api/manage/v1/tenants` for an API key whose user is a platform operator.
 
@@ -325,6 +329,17 @@ the tools of a feature that is off, so an agent never sees them. The menu and
 | `feature.menus` | Changing menus (`/api/menus`), together with `feature.design` | Changing `menus` |
 | `feature.patterns` | Changing patterns and reusable blocks (`/api/patterns`, `/api/reusable-blocks`), and the reusable block builder | Changing `patterns` and `reusable-blocks` |
 | `feature.cookies` | The cookie banner (`/api/cookies`) | `cookies` |
+| `feature.mail` | The Outgoing mail section of General settings: its fields are kept on save, and the test mail (`/api/settings/test-mail`) is refused. `feature.ownMail` still decides whether a sub-site may use its own mail settings at all | |
+| `feature.mailLog` | The Email delivery log and suppressions (`/api/settings/email`) | |
+| `feature.membership`, `feature.searchEngines`, `feature.reading` | Their section of General settings; their fields (`users_can_register` and `default_role`, `discourage_search_engines`, `posts_per_page`) keep their values on save, from the admin, the management API and the importer | |
+| `feature.siteVisibility` | The Site visibility section: `site_public` keeps its value, and maintenance mode and the 500 page (`/api/error-pages`, `maintenance` and `500`) cannot be changed | Changing `maintenance` and `500` on `error-pages` |
+| `feature.deleteWebsite` | Deleting the website from General settings (`/api/settings/delete-website`) | |
+| `feature.dataRequests` | The Data requests screen and its API (`/api/privacy-requests/requests`, `/settings`). Members can no longer file a removal request from their account page; downloads and a user's **Personal data** export and removal stay | |
+
+The General settings screen hides each switched-off section, the comment
+sections included while `feature.comments` is off, and settings search leaves
+their entries out. A section's fields keep the value they had: switching
+Site visibility off does not take a website offline.
 
 When a request falls under more than one switch, every one of them must be on:
 changing a menu needs both `feature.design` and `feature.menus`. An admin screen
@@ -353,6 +368,9 @@ leave the content list and its type leaves the type pickers (`/api/content-types
 and creating, changing, saving and publishing an entry of that type answers `403`
 `feature_disabled`, from the admin, the management API, MCP and the WordPress
 importer alike. `/api/auth/me` lists the type's switch in `disabledFeatures`.
+The built-in Account and Sign-in types are listed for every website and workspace,
+like Pages and Posts, as `feature.contentType.account` and `feature.contentType.auth`.
+Off hides their layouts from the admin; the public account and sign-in pages keep working.
 
 Plugins register their own meters with `ctx.quotas.register` and call `ctx.quotas.check` before they insert a row. The host does not count plugin tables, so the plugin passes `used`. `ctx.quotas.set` writes the same limits the operator edits and requires `platform:tenancy`. A subscription plugin uses that to apply a plan. Without a target it writes the plugin's own workspace or site; `ctx.quotas.set(key, limit, { siteId })` or `{ tenantId }` (and `ctx.quotas.get(key, target)`) reach another one, but only from the installation's root site, so a plugin on a hosted site cannot raise its own workspace's limits. `{ tenantId }` works for workspace meters; `{ siteId }` reaches a site meter on that site and a workspace meter through the site's workspace. `ctx.quotas.meters()` lists every meter with its owner. A subscription plugin can use these to give a workspace its limits while the subscription runs. The filter `quota.effectiveLimit` may lower a stored limit. It cannot raise one. The action `quota.updated` runs after a save. Both require `platform:tenancy` to listen. The same reads and writes are on `/api/manage/v1/tenants/:id/quotas` and `/api/manage/v1/sites/:id/quotas`.
 

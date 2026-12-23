@@ -3,6 +3,8 @@ import { describe, it, expect, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ ensure: vi.fn(), filter: vi.fn() }));
 vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({ ensurePluginRuntime: mocks.ensure, getRuntimeHooks: () => ({ applyFilter: mocks.filter }) }));
 vi.mock("../../../src/lib/account/profile.js", () => ({ accountProfile: async () => ({ username: "owner", display_name: "Owner" }) }));
+const social = vi.hoisted(() => ({ providers: [] as Array<{ id: string; name: string }> }));
+vi.mock("../../../src/lib/auth/social-login.js", () => ({ readySocialProviders: async () => social.providers }));
 import { accountSections, sanitizeAccountSections } from "../../../src/lib/account/sections.js";
 
 describe("account sections", () => {
@@ -28,5 +30,13 @@ describe("account sections", () => {
     expect(result[0]?.cards[0]?.actions).toEqual([{ label: "Good", endpoint: "/api/shop/account/order/1/cancel", confirm: "" }]);
     expect(sanitizeAccountSections(null)).toEqual([]);
     expect(sanitizeAccountSections(Array.from({ length: 70 }, (_, i) => ({ id: `section${i}`, title: "Section", cards: [] })))).toHaveLength(50);
+  });
+  it("adds the connected accounts frame only when the site offers social sign-in", async () => {
+    mocks.filter.mockImplementation((_hook, value) => value);
+    const context = { siteId: "site-a", userId: "user-a", email: "a@example.com", role: "customer", installationRoot: false };
+    social.providers = [];
+    expect((await accountSections(context)).map((section) => section.id)).not.toContain("connected-accounts");
+    social.providers = [{ id: "google", name: "Google" }];
+    expect((await accountSections(context)).map((section) => section.id)).toContain("connected-accounts");
   });
 });

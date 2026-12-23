@@ -519,6 +519,10 @@ export async function ensurePluginRuntime(): Promise<void> {
           const { runPluginCallForSite } = await import("./plugin-call-site.js");
           return runPluginCallForSite(siteId, fn, call);
         },
+        emitForSite: async (siteId, emit, call) => {
+          const { runPluginEmitForSite } = await import("./plugin-call-site.js");
+          return runPluginEmitForSite(siteId, emit, call);
+        },
         runOnMainSite: async (fn, call) => {
           const { runPluginCallOnMainSite } = await import("./plugin-call-site.js");
           return runPluginCallOnMainSite(fn, call);

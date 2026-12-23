@@ -239,9 +239,13 @@ export async function getSettingsPayload(opts: { isAdmin: boolean }): Promise<Re
 }
 
 export async function applySettingsChange(
-  body: SettingsInput,
+  input: SettingsInput,
   actor: SettingsActor,
 ): Promise<SettingsResult> {
+  /** Sections the website switched off keep their values (#408); the admin sends every field. */
+  const { settingsFieldsTurnedOff } = await import("../tenancy/site-features.js");
+  const locked = await settingsFieldsTurnedOff(actor.siteId).catch(() => new Set<string>());
+  const body = (locked.size ? Object.fromEntries(Object.entries(input).filter(([key]) => !locked.has(key))) : input) as SettingsInput;
   if (body.default_role !== undefined && !(await isAssignableRole(body.default_role))) {
     return { status: 400, body: { error: "Unknown role" } };
   }

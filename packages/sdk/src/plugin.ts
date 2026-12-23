@@ -1272,6 +1272,14 @@ export interface PluginHttpRequest {
    */
   trustedOrigin?: boolean;
   /**
+   * Set when a frontend client (a headless frontend calling server-side with
+   * its client key) made the request: `accountUrl` is that frontend's account
+   * page. Store it with anything that later sends this shopper an email, so
+   * the email links to the frontend they use. Absent otherwise and on older
+   * hosts (SDK 1.12.0).
+   */
+  frontend?: { accountUrl: string };
+  /**
    * The site the request arrived on, and its workspace. Set on `{ network: true }`
    * routes, whose handler runs with the main site's storage, and on a plugin's
    * call to its own route on the main site (`PluginCallRequest.mainSite`,
@@ -1463,7 +1471,8 @@ export interface PluginHttpRouteOptions {
    * address. The route also gets the public API's CORS headers and per-token
    * rate limit, on top of its own `rateLimit`. A request admitted by token
    * reaches the handler as anonymous (`req.session` null). GET routes only;
-   * not with `network` or `mcp`. Older hosts ignore it, so the route is public there.
+   * not with `network`, nor with `mcp` unless the tool is `public` (#177).
+   * Older hosts ignore it, so the route is public there.
    */
   publicApi?: true;
 }
@@ -1490,6 +1499,17 @@ export interface PluginHttpMcpTool {
   /** JSON Schema (`type: "object"`) for the query or body arguments. */
   inputSchema?: Record<string, unknown>;
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean };
+  /**
+   * Also offer the tool without signing in, at the host's public MCP endpoint
+   * `/api/mcp/public` (#177), where a site turns public tools on. GET routes
+   * only, and never with `readOnlyHint: false`. There the handler runs as a
+   * guest (`req.session` null), so it must answer only what any visitor may
+   * see: no personal data and no actions. Calls are rate limited per client
+   * address on top of the route's own `rateLimit`. A `publicApi` route may be
+   * a public tool; it is listed there only while the site's public API is
+   * public. Older hosts ignore it.
+   */
+  public?: true;
 }
 
 export interface PluginHttpApi {
@@ -2352,6 +2372,49 @@ export interface PluginHoldsApi {
   clearFeature?(tenantId: string, feature: string): Promise<boolean>;
   /** The feature holds this plugin set, optionally for one workspace. SDK 1.12.0; absent on older hosts. */
   featureHolds?(filter?: { tenantId?: string }): Promise<PluginFeatureHold[]>;
+  /**
+   * The plugins sites of other workspaces may activate: installed on the main
+   * site with "Available on other sites" on. Never this plugin itself.
+   * SDK 1.12.0; absent on older hosts.
+   */
+  availablePlugins?(): Promise<PluginAvailableToWorkspaces[]>;
+  /**
+   * Activate a plugin on every active site of a workspace where it is not
+   * active yet, sites in `exceptSiteIds` left out, as the workspace's
+   * administrator would: only a plugin from `availablePlugins()`, and with the
+   * same checks (the site's plugin quota and the plugin's own switch, plugin
+   * holds, requirements). A site that refuses is reported, never thrown. Never
+   * the main site's workspace, and never this plugin itself. Each activation is
+   * written to that site's audit log as done by this plugin. Sites created
+   * later are not covered: call it again, such as from an hourly job.
+   * SDK 1.12.0; absent on older hosts.
+   */
+  activateIn?(input: PluginWorkspaceActivationInput): Promise<PluginWorkspaceActivation>;
+}
+
+/** A plugin the main site makes available to other sites (`ctx.holds.availablePlugins`). */
+export interface PluginAvailableToWorkspaces {
+  pluginId: string;
+  /** The plugin's name from its manifest. */
+  name: string;
+  version: string;
+}
+
+export interface PluginWorkspaceActivationInput {
+  tenantId: string;
+  pluginId: string;
+  /** Sites to leave as they are, such as ones a merchant already had it activated on once. At most 500. */
+  exceptSiteIds?: string[];
+}
+
+/** What `ctx.holds.activateIn` did, per site of the workspace. */
+export interface PluginWorkspaceActivation {
+  /** Sites it activated the plugin on now. */
+  activated: string[];
+  /** Sites where it was already active. */
+  alreadyActive: string[];
+  /** Sites that refused, with the reason in plain English. */
+  refused: Array<{ siteId: string; reason: string }>;
 }
 
 /** A feature a plugin holds off in a workspace (`ctx.holds.setFeature`). */
@@ -2987,7 +3050,7 @@ export interface PluginContext {
 
     /** Emit a hook owned by this plugin. Names outside its namespace are rejected. */
     /** Durable dispatch queues outbound webhooks first and propagates queue failures. */
-    emit<K extends ActionName>(hook: K, event: ActionPayload<K>, options?: { durable?: true }): Promise<void>;
+    emit<K extends ActionName>(hook: K, event: ActionPayload<K>, options?: PluginEmitOptions): Promise<void>;
 
     /** Apply a filter owned by this plugin. Names outside its namespace are rejected. */
     apply<K extends FilterName>(
@@ -3165,9 +3228,27 @@ export interface PluginContext {
   };
 }
 
+/** Options of `ctx.hooks.emit`. */
+export interface PluginEmitOptions {
+  /** Queue the event's webhooks before dispatching, and fail when queueing fails. */
+  durable?: true;
+  /**
+   * Emit on another site instead of the current one (SDK 1.12.0): its webhook
+   * endpoints get the event and its plugins' listeners run there. Needs
+   * `durable: true` and `platform:tenancy`, and works only from the
+   * installation's main site, for an active site of any workspace. Each such
+   * emit is written to the main site's audit log. List the event type on
+   * every site with a `{ network: true }` filter on `webhook.eventTypes`, so
+   * that site's owners can subscribe to it. Older hosts throw.
+   */
+  siteId?: string;
+}
+
 /**
- * Setting key for a keep/delete choice on uninstall. When absent, `deleteData`
- * should run its cleanup (silent). When present, honour the stored boolean.
+ * Setting key for a keep/delete choice on uninstall. When the plugin declares
+ * it in `settingsSchema`, a value the site never saved reads as the declared
+ * `default` inside `deleteData` (hosts from 1.5). When the plugin does not
+ * declare it, `deleteData` should run its cleanup (silent).
  */
 export const PLUGIN_DELETE_DATA_SETTING = "deleteDataOnUninstall";
 

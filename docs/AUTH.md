@@ -321,6 +321,63 @@ audited as `auth.login_failed` with the reason. Changes to providers are audited
 as `security.saml_providers_changed`. For local testing only,
 `JF_SAML_ALLOW_HTTP=1` allows a plain-http sign-in URL outside production.
 
+## Social sign-in for members
+
+Members can sign in on the site's own pages with an account they already have
+at Google or Apple. Turn each on under **Settings → Security → Sign-in →
+Social sign-in for members** and register the redirect URI shown there with the
+provider (`https://<site>/api/auth/oidc/social/google/callback`, or `.../apple/callback`):
+
+- **Google**: the client ID and client secret of an OAuth client of the type
+  "Web application".
+- **Apple**: the Services ID, your team ID, and the key ID and private key
+  (`.p8`) of a Sign in with Apple key. The site signs Apple's client secret
+  with that key itself (ES256, valid for one day), so there is no secret to renew.
+
+Secrets and the key are encrypted with `APP_SECRET`, never shown again, and kept
+when the field is left blank. A provider cannot be switched on before its
+credentials are complete. Settings are per site (`members.socialLogin`); changes
+are audited as `security.social_sign_in_changed`.
+
+Each provider that is on shows a "Continue with …" button on the member sign-in
+page, and on the registration page when **Create a member account on first
+sign-in** is on. The buttons need script; without it the page shows only the
+password form. The flow is the one single sign-on uses (Authorization Code with
+PKCE, state and nonce, ID token checks). Apple answers with a form post from its
+own site, so the flow cookie is `SameSite=None; Secure` on https and the
+callback skips the CSRF header check: the sealed state, PKCE and nonce bind the
+answer to the browser that started it.
+
+**Who is signed in.** The provider's stable subject, once linked to an account,
+is the person (stored as `social:google` or `social:apple` in the account's
+linked identities). On a first sign-in:
+
+- **An email never links an existing account.** If an account with that email
+  exists, the member is sent back with "An account with this email already
+  exists": they sign in with their password and connect the provider from their
+  account page. Someone who gets an address at a provider cannot take over an
+  account here.
+- A **guest account** with the provider's verified email (from an earlier order
+  or booking) becomes the member's account, in the default role.
+- Otherwise a new member account is created, when **Create a member account on
+  first sign-in** is on, the email is verified, and the default role is not a
+  staff role. It gets a username from the email, the provider's name (Apple
+  sends it only once), no usable password ("Forgot your password?" sets one),
+  and counts towards the user limit. Otherwise the member is told there is no
+  account for this sign-in.
+
+**Staff accounts are never signed in this way**: they get the same general
+error as any failure and use the admin's own sign-in. An account with its own
+authenticator app or passkey is asked for it on the sign-in page before a
+session is created, as after a password. A `returnTo` path on this site, such as
+the basket, is where the member lands afterwards.
+
+**Connected accounts.** When the site offers social sign-in, the member account
+page has a **Connected accounts** section to connect a provider (it must not be
+linked to another account here) or disconnect it. Every failure is audited as
+`auth.login_failed`, or `auth.identity_link_failed` when connecting, with the
+reason; linking as `auth.identity_linked`, unlinking as `auth.identity_unlinked`.
+
 ## Connecting AI apps
 
 The OAuth consent screen (`/oauth/consent`) sends people who are not signed in
@@ -423,6 +480,11 @@ already has is kept:
 The page shows the matching form and posts the token back through the server
 (`/api/auth/password/reset`). Staff emails keep linking to the admin's own
 pages.
+
+An email a plugin sends later, outside the request (from a job, for example),
+cannot know the frontend on its own. Plugin routes get the account page as
+`req.frontend.accountUrl` during a frontend client's request (SDK 1.12.0); a
+plugin stores it with the record that later sends the email.
 
 **Addresses.** `X-Justflows-Shopper-IP`, when it is a valid IP address, stands
 in for the frontend server's address for the rest of the request, so the

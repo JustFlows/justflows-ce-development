@@ -5,7 +5,7 @@ import type { Request, Response, NextFunction } from "express";
 import type { PluginHttpMethod, PluginHttpRateLimit, PluginHttpRequest } from "@justflows/sdk";
 import { isProtectedHeaderName, SECURITY_HEADER_DEFS } from "../security/security-headers.js";
 import { resolveSession } from "../auth/auth-session.js";
-import { FRONTEND_CLIENT_HEADERS } from "../auth/frontend-shoppers.js";
+import { FRONTEND_CLIENT_HEADERS, frontendAccountUrl } from "../auth/frontend-shoppers.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { isInstallationRootRequest, sessionMatchesRequestSite } from "../tenancy/access.js";
 import { recordDiagnosticError } from "../runtime/diagnostics.js";
@@ -479,8 +479,10 @@ export async function dispatchPluginHttp(
       trustedOrigin = origin.toLowerCase() === self || isAllowedFormOrigin(origin);
     }
 
+    const accountUrl = frontendAccountUrl();
     const request: PluginHttpRequest = {
       method,
+      ...(accountUrl ? { frontend: { accountUrl } } : {}),
       ...(locale ? { locale } : {}),
       ...(trustedOrigin !== undefined ? { trustedOrigin } : {}),
       path: req.path,

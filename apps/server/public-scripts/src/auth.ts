@@ -109,10 +109,37 @@ import {
 
   /** The challenge issued after the password, when the account's second factor can be a passkey. */
   let secondFactor: RequestOptionsJson | null = null;
+  /**
+   * Set when a social sign-in (#175) came back for an account with its own
+   * second factor: the form then asks only for that factor and finishes the
+   * pending provider sign-in.
+   */
+  let socialVerify = false;
+
+  /** Ask for the account's code or passkey; `totpAccepted: false` means a recovery code only. */
+  function askSecondFactor(data: Record<string, unknown>): void {
+    const totpBox = form.querySelector<HTMLElement>(".jf-auth-form__totp")!;
+    const passkeyBox = form.querySelector<HTMLElement>(".jf-auth-form__passkey");
+    const options = data.passkeyOptions as RequestOptionsJson | undefined;
+    secondFactor = options && passkeysSupported() ? options : null;
+    if (passkeyBox) passkeyBox.hidden = !secondFactor;
+    totpBox.hidden = false;
+    input("totp")!.required = !secondFactor;
+    const label = form.querySelector<HTMLLabelElement>('label[for="jf-auth-totp"]');
+    if (label) label.textContent = data.totpAccepted === false ? "Recovery code" : "Authentication code";
+    if (!secondFactor) input("totp")!.focus();
+  }
 
   async function login(passkey?: { ceremonyId: string; credential: CredentialJson }): Promise<void> {
     const totpBox = form.querySelector<HTMLElement>(".jf-auth-form__totp")!;
     const passkeyBox = form.querySelector<HTMLElement>(".jf-auth-form__passkey");
+    if (socialVerify) {
+      const answer: Record<string, unknown> = passkey ? { passkey } : { totp: value("totp") };
+      const { ok, data } = await post("/api/auth/oidc/complete", answer);
+      if (!ok) { show(typeof data.error === "string" ? data.error : "Sign-in failed. Please try again."); return; }
+      signedIn(data);
+      return;
+    }
     const body: Record<string, unknown> = { email: value("email"), password: value("password") };
     if (passkey) body.passkey = passkey;
     else if (!totpBox.hidden && value("totp")) body.totp = value("totp");
@@ -185,6 +212,62 @@ import {
         }
       });
     });
+  }
+
+  /** "Continue with Google" and the like: the server answers with the provider's address. */
+  const social = document.querySelector<HTMLElement>("[data-jf-social]");
+  if (social && (kind === "login" || kind === "register")) {
+    social.hidden = false;
+    social.querySelectorAll<HTMLButtonElement>("[data-jf-social-provider]").forEach((providerButton) => {
+      providerButton.onclick = async () => {
+        providerButton.disabled = true;
+        show("");
+        try {
+          const next = new URLSearchParams(window.location.search).get("next");
+          const returnTo = next && next.startsWith("/oauth/consent?") ? safePath(next, "") : "";
+          const { ok, data } = await post(`/api/auth/oidc/social/${encodeURIComponent(providerButton.dataset.jfSocialProvider ?? "")}/start`, { intent: "signin", ...(returnTo ? { returnTo } : {}) });
+          if (!ok || typeof data.url !== "string") { show(typeof data.error === "string" ? data.error : "This sign-in option is not available right now."); return; }
+          window.location.assign(data.url);
+        } catch {
+          show("This sign-in option is not available right now.");
+        } finally {
+          providerButton.disabled = false;
+        }
+      };
+    });
+  }
+
+  /** The answer of a social sign-in, sent back here as `?social=`; read once and taken off the address bar. */
+  const SOCIAL_MESSAGES: Record<string, string> = {
+    error: "That sign-in did not work. Please try again.",
+    exists: "An account with this email already exists. Sign in with your password, then connect the account from your account page.",
+    noaccount: "There is no account for this sign-in, and new accounts cannot be created this way.",
+  };
+  const socialOutcome = new URLSearchParams(window.location.search).get("social");
+  if (socialOutcome && (kind === "login" || kind === "register")) {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("social");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+    if (socialOutcome === "verify" && kind === "login") {
+      void post("/api/auth/oidc/pending", {}).then(({ ok, data }) => {
+        if (!ok) { show(typeof data.error === "string" ? data.error : "The sign-in has expired. Start again."); return; }
+        socialVerify = true;
+        for (const name of ["email", "password"]) {
+          const field = input(name);
+          if (!field) continue;
+          field.required = false;
+          field.hidden = true;
+          const label = form.querySelector<HTMLElement>(`label[for="${field.id}"]`);
+          if (label) label.hidden = true;
+        }
+        form.querySelectorAll<HTMLElement>(".jf-auth-form__passkey-signin, [data-jf-social]").forEach((el) => { el.hidden = true; });
+        askSecondFactor(data);
+        show("Confirm it is you to finish signing in.", "success");
+      }).catch(() => show("The sign-in has expired. Start again."));
+    } else if (SOCIAL_MESSAGES[socialOutcome]) {
+      show(SOCIAL_MESSAGES[socialOutcome]!);
+    }
   }
 
   async function submit(): Promise<void> {

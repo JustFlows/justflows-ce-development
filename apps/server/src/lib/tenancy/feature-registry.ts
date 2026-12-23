@@ -9,7 +9,10 @@
  *   `$` is that screen only (`/admin/themes$` leaves `/admin/themes/customize`);
  * - `api`: admin API routes under `/api`, guarded by one middleware;
  * - `manage`: management API routes under `/api/manage/v1`, which MCP tools
- *   are generated from, so those tools are hidden while it is off.
+ *   are generated from, so those tools are hidden while it is off;
+ * - `settingsFields`: fields of the shared General settings save that stay
+ *   unchanged while it is off, and `errorPageKeys`: error page settings it
+ *   covers, for sections of a screen other switches share.
  *
  * The meter, the navigation, the admin API, the management API and MCP all
  * read this list, so a switch cannot cover one of them and miss another.
@@ -34,6 +37,10 @@ export interface FeatureDefinition {
   adminPaths: readonly string[];
   api?: readonly FeatureRoute[];
   manage?: readonly FeatureRoute[];
+  /** Fields of the General settings save (`/api/settings`, the management API, the importer) left unchanged while off. */
+  settingsFields?: readonly string[];
+  /** Error page settings (`maintenance`, `500`) that cannot be changed while off. */
+  errorPageKeys?: readonly string[];
 }
 
 const WRITES = ["POST", "PUT", "PATCH", "DELETE"] as const;
@@ -106,6 +113,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
    */
   { key: "feature.pages", label: "Pages", adminPaths: [] },
   { key: "feature.posts", label: "Posts", adminPaths: [] },
+  /**
+   * The built-in Account and Sign-in types every website has. Off hides their layouts from the
+   * admin and blocks changes; the public account and sign-in pages keep working.
+   */
+  { key: "feature.contentType.account", label: "Account pages", adminPaths: [] },
+  { key: "feature.contentType.auth", label: "Sign-in pages", adminPaths: [] },
   {
     key: "feature.contentTypes",
     label: "Content type builder",
@@ -172,6 +185,39 @@ export const FEATURES: readonly FeatureDefinition[] = [
   /** The themed public website; plugin routes stay open (see `public-theme.ts`). */
   { key: "feature.publicTheme", label: "Public website", adminPaths: [] },
   { key: "feature.cookies", label: "Cookie banner", adminPaths: [], api: [{ prefix: "/cookies" }], manage: [{ prefix: "/cookies" }] },
+  /**
+   * Members' data removal requests: the Data requests screen and its API. Off, members can no
+   * longer file a removal request from their account page, so none waits unseen. The personal
+   * data export and removal on a user's page stay.
+   */
+  {
+    key: "feature.dataRequests",
+    label: "Data requests",
+    adminPaths: ["/admin/settings/data-requests"],
+    api: [{ prefix: "/privacy-requests/requests" }, { prefix: "/privacy-requests/settings" }],
+  },
+  /**
+   * Sections of the General settings screen. Off, the section is hidden and its fields keep the
+   * value they have, so a website's mail, membership, visibility and reading stay as configured.
+   */
+  {
+    key: "feature.mail",
+    label: "Outgoing mail",
+    adminPaths: [],
+    api: [{ prefix: "/settings/test-mail" }],
+    settingsFields: [
+      "mail_transport", "mail_from_name", "mail_from_address", "mail_reply_to", "mail_envelope_sender",
+      "smtp_host", "smtp_port", "smtp_secure", "smtp_user", "smtp_pass",
+      "imap_enabled", "imap_host", "imap_port", "imap_secure", "imap_user", "imap_pass", "imap_mailbox",
+      "mail_rate_limit", "mail_concurrency",
+    ],
+  },
+  { key: "feature.mailLog", label: "Email delivery log", adminPaths: [], api: [{ prefix: "/settings/email" }] },
+  { key: "feature.membership", label: "Membership", adminPaths: [], settingsFields: ["users_can_register", "default_role"] },
+  { key: "feature.siteVisibility", label: "Site visibility", adminPaths: [], settingsFields: ["site_public"], errorPageKeys: ["maintenance", "500"] },
+  { key: "feature.searchEngines", label: "Search engines", adminPaths: [], settingsFields: ["discourage_search_engines"] },
+  { key: "feature.reading", label: "Reading", adminPaths: [], settingsFields: ["posts_per_page"] },
+  { key: "feature.deleteWebsite", label: "Delete website", adminPaths: [], api: [{ prefix: "/settings/delete-website" }] },
 ];
 
 /** A switch for one content type's entries: Pages and Posts have their own names. */

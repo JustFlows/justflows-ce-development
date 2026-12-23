@@ -7,7 +7,7 @@ import {
   formatPhpDate,
 } from "@lib/i18n/datetime-format";
 import MediaImageField from "@components/MediaImageField";
-import { useCapability, useSession, useSessionRole } from "@components/SessionProvider";
+import { useCapability, useFeatureEnabled, useSession, useSessionRole } from "@components/SessionProvider";
 import { initialJson } from "../../../ssr-data";
 import { useT } from "../../../i18n/I18nProvider";
 
@@ -220,7 +220,16 @@ export default function SettingsPage() {
   const { t } = useT();
   const canManage = useSessionRole() === "administrator";
   const { session } = useSession();
-  const canDeleteSite = canManage && session?.installationRoot === false;
+  /** Sections this website switched off (#408) are hidden; the server keeps their values. */
+  const mailOn = useFeatureEnabled("feature.mail");
+  const mailLogOn = useFeatureEnabled("feature.mailLog");
+  const membershipOn = useFeatureEnabled("feature.membership");
+  const visibilityOn = useFeatureEnabled("feature.siteVisibility");
+  const searchEnginesOn = useFeatureEnabled("feature.searchEngines");
+  const readingOn = useFeatureEnabled("feature.reading");
+  const commentsOn = useFeatureEnabled("feature.comments");
+  const deleteWebsiteOn = useFeatureEnabled("feature.deleteWebsite");
+  const canDeleteSite = canManage && session?.installationRoot === false && deleteWebsiteOn;
   const [deleteHostname, setDeleteHostname] = useState("");
   const [deletingSite, setDeletingSite] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -573,303 +582,307 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        <Section title={t("settings.mail.title")}>
-          <p className="jf-field__hint" style={{ marginTop: 0 }}>
-            {mailPlatformOnly
-              ? t("settings.mail.platformOnlyHint")
-              : general.mailTransport === "platform"
-                ? t("settings.mail.platformHint")
-                : t("settings.mail.transportHint")}
-          </p>
-          {!mailPlatformOnly && (
-          <>
-          <div className="jf-grid jf-grid--2">
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-transport">
-                {t("settings.mail.mailerLabel")}
+        {mailOn && (
+          <Section title={t("settings.mail.title")}>
+            <p className="jf-field__hint" style={{ marginTop: 0 }}>
+              {mailPlatformOnly
+                ? t("settings.mail.platformOnlyHint")
+                : general.mailTransport === "platform"
+                  ? t("settings.mail.platformHint")
+                  : t("settings.mail.transportHint")}
+            </p>
+            {!mailPlatformOnly && (
+            <>
+            <div className="jf-grid jf-grid--2">
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-transport">
+                  {t("settings.mail.mailerLabel")}
+                </label>
+                <select
+                  id="jf-mail-transport"
+                  className="jf-input"
+                  value={general.mailTransport}
+                  onChange={(e) => patch({ mailTransport: e.target.value })}
+                >
+                  {mailTransports.map((transport) => (
+                    <option key={transport.id} value={transport.id}>
+                      {transport.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-from-name">
+                  {t("settings.mail.fromNameLabel")}
+                </label>
+                <input
+                  id="jf-mail-from-name"
+                  className="jf-input"
+                  value={general.mailFromName}
+                  placeholder={general.name || t("settings.mail.fromNameFallback")}
+                  onChange={(e) => patch({ mailFromName: e.target.value })}
+                />
+                <p className="jf-field__hint">{t("settings.mail.fromNameHint")}</p>
+              </div>
+            </div>
+            <div className="jf-grid jf-grid--2">
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-from-address">
+                  {t("settings.mail.fromAddressLabel")}
+                </label>
+                <input
+                  id="jf-mail-from-address"
+                  className="jf-input"
+                  type="email"
+                  value={general.mailFromAddress}
+                  placeholder={general.adminEmail}
+                  onChange={(e) => patch({ mailFromAddress: e.target.value })}
+                />
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-reply-to">
+                  {t("settings.mail.replyToLabel")}
+                </label>
+                <input
+                  id="jf-mail-reply-to"
+                  className="jf-input"
+                  type="email"
+                  value={general.mailReplyTo}
+                  onChange={(e) => patch({ mailReplyTo: e.target.value })}
+                />
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-envelope">
+                  {t("settings.mail.envelopeSenderLabel")}
+                </label>
+                <input
+                  id="jf-mail-envelope"
+                  className="jf-input"
+                  type="email"
+                  value={general.mailEnvelopeSender}
+                  onChange={(e) => patch({ mailEnvelopeSender: e.target.value })}
+                />
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mail-rate">
+                  {t("settings.mail.rateLabel")}
+                </label>
+                <div className="jf-row">
+                  <input
+                    id="jf-mail-rate"
+                    aria-label={t("settings.mail.rateAriaLabel")}
+                    className="jf-input"
+                    type="number"
+                    min="1"
+                    value={general.mailRateLimit}
+                    onChange={(e) => patch({ mailRateLimit: e.target.value })}
+                  />
+                  <input
+                    aria-label={t("settings.mail.concurrencyAriaLabel")}
+                    className="jf-input"
+                    type="number"
+                    min="1"
+                    value={general.mailConcurrency}
+                    onChange={(e) => patch({ mailConcurrency: e.target.value })}
+                  />
+                </div>
+              </div>
+            </div>
+            {general.mailTransport === "smtp" && (
+              <>
+                <div className="jf-grid jf-grid--2">
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-smtp-host">
+                      {t("settings.mail.smtpHostLabel")}
+                    </label>
+                    <input
+                      id="jf-smtp-host"
+                      className="jf-input"
+                      value={general.smtpHost}
+                      placeholder="localhost"
+                      onChange={(e) => patch({ smtpHost: e.target.value })}
+                    />
+                  </div>
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-smtp-port">
+                      {t("settings.mail.portLabel")}
+                    </label>
+                    <input
+                      id="jf-smtp-port"
+                      className="jf-input"
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={general.smtpPort}
+                      onChange={(e) => patch({ smtpPort: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="jf-grid jf-grid--2">
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-smtp-secure">
+                      {t("settings.mail.encryptionLabel")}
+                    </label>
+                    <select
+                      id="jf-smtp-secure"
+                      className="jf-input"
+                      value={general.smtpSecure}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        patch({
+                          smtpSecure: value === "starttls" || value === "ssl" ? value : "none",
+                        });
+                      }}
+                    >
+                      <option value="none">{t("settings.mail.encryptionNone")}</option>
+                      <option value="starttls">{t("settings.mail.encryptionStarttls")}</option>
+                      <option value="ssl">{t("settings.mail.encryptionSsl")}</option>
+                    </select>
+                  </div>
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-smtp-user">
+                      {t("settings.mail.usernameLabel")}
+                    </label>
+                    <input
+                      id="jf-smtp-user"
+                      className="jf-input"
+                      value={general.smtpUser}
+                      autoComplete="off"
+                      onChange={(e) => patch({ smtpUser: e.target.value })}
+                    />
+                  </div>
+                </div>
+                <div className="jf-field" style={{ maxWidth: 320 }}>
+                  <label className="jf-field__label" htmlFor="jf-smtp-pass">
+                    {t("settings.mail.passwordLabel")}
+                  </label>
+                  <input
+                    id="jf-smtp-pass"
+                    className="jf-input"
+                    type="password"
+                    value={general.smtpPass}
+                    autoComplete="new-password"
+                    placeholder={general.smtpPassSet ? t("settings.mail.passwordStoredPlaceholder") : ""}
+                    onChange={(e) => patch({ smtpPass: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
+            <h3 className="jf-card__title" style={{ marginTop: "1rem" }}>{t("settings.mail.incomingTitle")}</h3>
+            <p className="jf-field__hint" style={{ marginTop: 0 }}>{t("settings.mail.incomingHint")}</p>
+            <label className="jf-checkrow">
+              <input
+                type="checkbox"
+                checked={general.imapEnabled}
+                onChange={(e) => patch({ imapEnabled: e.target.checked })}
+              />
+              <span>{t("settings.mail.incomingEnable")}</span>
+            </label>
+            {general.imapEnabled && (
+              <>
+                <div className="jf-grid jf-grid--2">
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-host">{t("settings.mail.imapHostLabel")}</label>
+                    <input id="jf-imap-host" className="jf-input" value={general.imapHost} onChange={(e) => patch({ imapHost: e.target.value })} />
+                  </div>
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-port">{t("settings.mail.portLabel")}</label>
+                    <input id="jf-imap-port" className="jf-input" type="number" min={1} max={65535} value={general.imapPort} onChange={(e) => patch({ imapPort: e.target.value })} />
+                  </div>
+                </div>
+                <div className="jf-grid jf-grid--2">
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-secure">{t("settings.mail.encryptionLabel")}</label>
+                    <select
+                      id="jf-imap-secure"
+                      className="jf-input"
+                      value={general.imapSecure}
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        patch({ imapSecure: value === "starttls" || value === "none" ? value : "ssl" });
+                      }}
+                    >
+                      <option value="ssl">{t("settings.mail.encryptionSsl")}</option>
+                      <option value="starttls">{t("settings.mail.encryptionStarttls")}</option>
+                      <option value="none">{t("settings.mail.encryptionNone")}</option>
+                    </select>
+                  </div>
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-mailbox">{t("settings.mail.imapMailboxLabel")}</label>
+                    <input id="jf-imap-mailbox" className="jf-input" value={general.imapMailbox} onChange={(e) => patch({ imapMailbox: e.target.value })} />
+                  </div>
+                </div>
+                <div className="jf-grid jf-grid--2">
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-user">{t("settings.mail.usernameLabel")}</label>
+                    <input id="jf-imap-user" className="jf-input" value={general.imapUser} autoComplete="off" onChange={(e) => patch({ imapUser: e.target.value })} />
+                  </div>
+                  <div className="jf-field">
+                    <label className="jf-field__label" htmlFor="jf-imap-pass">{t("settings.mail.passwordLabel")}</label>
+                    <input
+                      id="jf-imap-pass"
+                      className="jf-input"
+                      type="password"
+                      value={general.imapPass}
+                      autoComplete="new-password"
+                      placeholder={general.imapPassSet ? t("settings.mail.passwordStoredPlaceholder") : ""}
+                      onChange={(e) => patch({ imapPass: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+            </>
+            )}
+            <div className="jf-row">
+              <button type="button" className="jf-btn" onClick={testMail} disabled={testingMail}>
+                {testingMail ? t("settings.mail.sendingButton") : t("settings.mail.sendTestButton")}
+              </button>
+              {mailTest && <span className="jf-field__hint">{mailTest}</span>}
+            </div>
+            <p className="jf-field__hint">{t("settings.mail.testBeforeSaveHint")}</p>
+            {!mailPlatformOnly && general.mailTransport !== "platform" && (
+              <p className="jf-field__hint">{t("settings.mail.dnsHint")}</p>
+            )}
+          </Section>
+        )}
+
+        {membershipOn && (
+          <Section title={t("settings.membership.title")}>
+            <label className="jf-checkrow">
+              <input
+                type="checkbox"
+                checked={general.usersCanRegister}
+                onChange={(e) => patch({ usersCanRegister: e.target.checked })}
+              />
+              <span>{t("settings.membership.allowRegistration")}</span>
+            </label>
+            <p className="jf-field__hint">
+              {t("settings.membership.registrationHintBefore")} <code>/register</code>
+              {t("settings.membership.registrationHintAfter")}
+            </p>
+            <div className="jf-field" style={{ maxWidth: 280 }}>
+              <label className="jf-field__label" htmlFor="jf-default-role">
+                {t("settings.membership.defaultRoleLabel")}
               </label>
               <select
-                id="jf-mail-transport"
+                id="jf-default-role"
                 className="jf-input"
-                value={general.mailTransport}
-                onChange={(e) => patch({ mailTransport: e.target.value })}
+                value={general.defaultRole}
+                onChange={(e) => patch({ defaultRole: e.target.value })}
               >
-                {mailTransports.map((transport) => (
-                  <option key={transport.id} value={transport.id}>
-                    {transport.label}
+                {(roleOptions.some((role) => role.id === general.defaultRole)
+                  ? roleOptions
+                  : [{ id: general.defaultRole, label: general.defaultRole }, ...roleOptions]
+                ).map((role) => (
+                  <option key={role.id} value={role.id}>
+                    {roleOptionLabel(role, t)}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-from-name">
-                {t("settings.mail.fromNameLabel")}
-              </label>
-              <input
-                id="jf-mail-from-name"
-                className="jf-input"
-                value={general.mailFromName}
-                placeholder={general.name || t("settings.mail.fromNameFallback")}
-                onChange={(e) => patch({ mailFromName: e.target.value })}
-              />
-              <p className="jf-field__hint">{t("settings.mail.fromNameHint")}</p>
-            </div>
-          </div>
-          <div className="jf-grid jf-grid--2">
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-from-address">
-                {t("settings.mail.fromAddressLabel")}
-              </label>
-              <input
-                id="jf-mail-from-address"
-                className="jf-input"
-                type="email"
-                value={general.mailFromAddress}
-                placeholder={general.adminEmail}
-                onChange={(e) => patch({ mailFromAddress: e.target.value })}
-              />
-            </div>
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-reply-to">
-                {t("settings.mail.replyToLabel")}
-              </label>
-              <input
-                id="jf-mail-reply-to"
-                className="jf-input"
-                type="email"
-                value={general.mailReplyTo}
-                onChange={(e) => patch({ mailReplyTo: e.target.value })}
-              />
-            </div>
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-envelope">
-                {t("settings.mail.envelopeSenderLabel")}
-              </label>
-              <input
-                id="jf-mail-envelope"
-                className="jf-input"
-                type="email"
-                value={general.mailEnvelopeSender}
-                onChange={(e) => patch({ mailEnvelopeSender: e.target.value })}
-              />
-            </div>
-            <div className="jf-field">
-              <label className="jf-field__label" htmlFor="jf-mail-rate">
-                {t("settings.mail.rateLabel")}
-              </label>
-              <div className="jf-row">
-                <input
-                  id="jf-mail-rate"
-                  aria-label={t("settings.mail.rateAriaLabel")}
-                  className="jf-input"
-                  type="number"
-                  min="1"
-                  value={general.mailRateLimit}
-                  onChange={(e) => patch({ mailRateLimit: e.target.value })}
-                />
-                <input
-                  aria-label={t("settings.mail.concurrencyAriaLabel")}
-                  className="jf-input"
-                  type="number"
-                  min="1"
-                  value={general.mailConcurrency}
-                  onChange={(e) => patch({ mailConcurrency: e.target.value })}
-                />
-              </div>
-            </div>
-          </div>
-          {general.mailTransport === "smtp" && (
-            <>
-              <div className="jf-grid jf-grid--2">
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-smtp-host">
-                    {t("settings.mail.smtpHostLabel")}
-                  </label>
-                  <input
-                    id="jf-smtp-host"
-                    className="jf-input"
-                    value={general.smtpHost}
-                    placeholder="localhost"
-                    onChange={(e) => patch({ smtpHost: e.target.value })}
-                  />
-                </div>
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-smtp-port">
-                    {t("settings.mail.portLabel")}
-                  </label>
-                  <input
-                    id="jf-smtp-port"
-                    className="jf-input"
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={general.smtpPort}
-                    onChange={(e) => patch({ smtpPort: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="jf-grid jf-grid--2">
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-smtp-secure">
-                    {t("settings.mail.encryptionLabel")}
-                  </label>
-                  <select
-                    id="jf-smtp-secure"
-                    className="jf-input"
-                    value={general.smtpSecure}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      patch({
-                        smtpSecure: value === "starttls" || value === "ssl" ? value : "none",
-                      });
-                    }}
-                  >
-                    <option value="none">{t("settings.mail.encryptionNone")}</option>
-                    <option value="starttls">{t("settings.mail.encryptionStarttls")}</option>
-                    <option value="ssl">{t("settings.mail.encryptionSsl")}</option>
-                  </select>
-                </div>
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-smtp-user">
-                    {t("settings.mail.usernameLabel")}
-                  </label>
-                  <input
-                    id="jf-smtp-user"
-                    className="jf-input"
-                    value={general.smtpUser}
-                    autoComplete="off"
-                    onChange={(e) => patch({ smtpUser: e.target.value })}
-                  />
-                </div>
-              </div>
-              <div className="jf-field" style={{ maxWidth: 320 }}>
-                <label className="jf-field__label" htmlFor="jf-smtp-pass">
-                  {t("settings.mail.passwordLabel")}
-                </label>
-                <input
-                  id="jf-smtp-pass"
-                  className="jf-input"
-                  type="password"
-                  value={general.smtpPass}
-                  autoComplete="new-password"
-                  placeholder={general.smtpPassSet ? t("settings.mail.passwordStoredPlaceholder") : ""}
-                  onChange={(e) => patch({ smtpPass: e.target.value })}
-                />
-              </div>
-            </>
-          )}
-          <h3 className="jf-card__title" style={{ marginTop: "1rem" }}>{t("settings.mail.incomingTitle")}</h3>
-          <p className="jf-field__hint" style={{ marginTop: 0 }}>{t("settings.mail.incomingHint")}</p>
-          <label className="jf-checkrow">
-            <input
-              type="checkbox"
-              checked={general.imapEnabled}
-              onChange={(e) => patch({ imapEnabled: e.target.checked })}
-            />
-            <span>{t("settings.mail.incomingEnable")}</span>
-          </label>
-          {general.imapEnabled && (
-            <>
-              <div className="jf-grid jf-grid--2">
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-host">{t("settings.mail.imapHostLabel")}</label>
-                  <input id="jf-imap-host" className="jf-input" value={general.imapHost} onChange={(e) => patch({ imapHost: e.target.value })} />
-                </div>
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-port">{t("settings.mail.portLabel")}</label>
-                  <input id="jf-imap-port" className="jf-input" type="number" min={1} max={65535} value={general.imapPort} onChange={(e) => patch({ imapPort: e.target.value })} />
-                </div>
-              </div>
-              <div className="jf-grid jf-grid--2">
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-secure">{t("settings.mail.encryptionLabel")}</label>
-                  <select
-                    id="jf-imap-secure"
-                    className="jf-input"
-                    value={general.imapSecure}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      patch({ imapSecure: value === "starttls" || value === "none" ? value : "ssl" });
-                    }}
-                  >
-                    <option value="ssl">{t("settings.mail.encryptionSsl")}</option>
-                    <option value="starttls">{t("settings.mail.encryptionStarttls")}</option>
-                    <option value="none">{t("settings.mail.encryptionNone")}</option>
-                  </select>
-                </div>
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-mailbox">{t("settings.mail.imapMailboxLabel")}</label>
-                  <input id="jf-imap-mailbox" className="jf-input" value={general.imapMailbox} onChange={(e) => patch({ imapMailbox: e.target.value })} />
-                </div>
-              </div>
-              <div className="jf-grid jf-grid--2">
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-user">{t("settings.mail.usernameLabel")}</label>
-                  <input id="jf-imap-user" className="jf-input" value={general.imapUser} autoComplete="off" onChange={(e) => patch({ imapUser: e.target.value })} />
-                </div>
-                <div className="jf-field">
-                  <label className="jf-field__label" htmlFor="jf-imap-pass">{t("settings.mail.passwordLabel")}</label>
-                  <input
-                    id="jf-imap-pass"
-                    className="jf-input"
-                    type="password"
-                    value={general.imapPass}
-                    autoComplete="new-password"
-                    placeholder={general.imapPassSet ? t("settings.mail.passwordStoredPlaceholder") : ""}
-                    onChange={(e) => patch({ imapPass: e.target.value })}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-          </>
-          )}
-          <div className="jf-row">
-            <button type="button" className="jf-btn" onClick={testMail} disabled={testingMail}>
-              {testingMail ? t("settings.mail.sendingButton") : t("settings.mail.sendTestButton")}
-            </button>
-            {mailTest && <span className="jf-field__hint">{mailTest}</span>}
-          </div>
-          <p className="jf-field__hint">{t("settings.mail.testBeforeSaveHint")}</p>
-          {!mailPlatformOnly && general.mailTransport !== "platform" && (
-            <p className="jf-field__hint">{t("settings.mail.dnsHint")}</p>
-          )}
-        </Section>
-
-        <Section title={t("settings.membership.title")}>
-          <label className="jf-checkrow">
-            <input
-              type="checkbox"
-              checked={general.usersCanRegister}
-              onChange={(e) => patch({ usersCanRegister: e.target.checked })}
-            />
-            <span>{t("settings.membership.allowRegistration")}</span>
-          </label>
-          <p className="jf-field__hint">
-            {t("settings.membership.registrationHintBefore")} <code>/register</code>
-            {t("settings.membership.registrationHintAfter")}
-          </p>
-          <div className="jf-field" style={{ maxWidth: 280 }}>
-            <label className="jf-field__label" htmlFor="jf-default-role">
-              {t("settings.membership.defaultRoleLabel")}
-            </label>
-            <select
-              id="jf-default-role"
-              className="jf-input"
-              value={general.defaultRole}
-              onChange={(e) => patch({ defaultRole: e.target.value })}
-            >
-              {(roleOptions.some((role) => role.id === general.defaultRole)
-                ? roleOptions
-                : [{ id: general.defaultRole, label: general.defaultRole }, ...roleOptions]
-              ).map((role) => (
-                <option key={role.id} value={role.id}>
-                  {roleOptionLabel(role, t)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </Section>
+          </Section>
+        )}
 
         <Section title={t("settings.locale.languageSectionTitle")}>
           <div className="jf-field" style={{ maxWidth: 320 }}>
@@ -978,127 +991,131 @@ export default function SettingsPage() {
           </div>
         </Section>
 
-        <Section title={t("settings.visibility.title")}>
-          <label className="jf-checkrow">
-            <input
-              type="checkbox"
-              checked={general.sitePublic}
-              onChange={(e) => patch({ sitePublic: e.target.checked })}
-            />
-            <span>{t("settings.visibility.siteLiveLabel")}</span>
-          </label>
-          <p className="jf-field__hint">{t("settings.visibility.siteLiveHint")}</p>
-
-          <label className="jf-checkrow" style={{ marginTop: "1.25rem" }}>
-            <input
-              type="checkbox"
-              checked={maintenance.enabled}
-              disabled={!canManage || maintenanceSaving}
-              onChange={(e) => void saveMaintenance({ ...maintenance, enabled: e.target.checked })}
-            />
-            <span>{t("settings.visibility.maintenanceModeLabel")}</span>
-          </label>
-          <p className="jf-field__hint">{t("settings.visibility.maintenanceModeHint")}</p>
-          {maintenance.enabled && (
-            <div className="jf-stack" style={{ gap: "0.75rem", marginTop: "0.5rem", maxWidth: 480 }}>
-              <div className="jf-field">
-                <label className="jf-field__label" htmlFor="jf-maintenance-heading">
-                  {t("settings.errorPages.headingLabel")}
-                </label>
-                <input
-                  id="jf-maintenance-heading"
-                  className="jf-input"
-                  type="text"
-                  maxLength={200}
-                  value={maintenance.heading}
-                  disabled={!canManage}
-                  onChange={(e) => setMaintenance({ ...maintenance, heading: e.target.value })}
-                  onBlur={() => void saveMaintenance(maintenance)}
-                  placeholder={t("settings.errorPages.maintenanceHeadingPlaceholder")}
-                />
+        {visibilityOn && (
+          <Section title={t("settings.visibility.title")}>
+            <label className="jf-checkrow">
+              <input
+                type="checkbox"
+                checked={general.sitePublic}
+                onChange={(e) => patch({ sitePublic: e.target.checked })}
+              />
+              <span>{t("settings.visibility.siteLiveLabel")}</span>
+            </label>
+            <p className="jf-field__hint">{t("settings.visibility.siteLiveHint")}</p>
+  
+            <label className="jf-checkrow" style={{ marginTop: "1.25rem" }}>
+              <input
+                type="checkbox"
+                checked={maintenance.enabled}
+                disabled={!canManage || maintenanceSaving}
+                onChange={(e) => void saveMaintenance({ ...maintenance, enabled: e.target.checked })}
+              />
+              <span>{t("settings.visibility.maintenanceModeLabel")}</span>
+            </label>
+            <p className="jf-field__hint">{t("settings.visibility.maintenanceModeHint")}</p>
+            {maintenance.enabled && (
+              <div className="jf-stack" style={{ gap: "0.75rem", marginTop: "0.5rem", maxWidth: 480 }}>
+                <div className="jf-field">
+                  <label className="jf-field__label" htmlFor="jf-maintenance-heading">
+                    {t("settings.errorPages.headingLabel")}
+                  </label>
+                  <input
+                    id="jf-maintenance-heading"
+                    className="jf-input"
+                    type="text"
+                    maxLength={200}
+                    value={maintenance.heading}
+                    disabled={!canManage}
+                    onChange={(e) => setMaintenance({ ...maintenance, heading: e.target.value })}
+                    onBlur={() => void saveMaintenance(maintenance)}
+                    placeholder={t("settings.errorPages.maintenanceHeadingPlaceholder")}
+                  />
+                </div>
+                <div className="jf-field">
+                  <label className="jf-field__label" htmlFor="jf-maintenance-message">
+                    {t("settings.errorPages.messageLabel")}
+                  </label>
+                  <textarea
+                    id="jf-maintenance-message"
+                    className="jf-input"
+                    maxLength={2000}
+                    rows={3}
+                    value={maintenance.message}
+                    disabled={!canManage}
+                    onChange={(e) => setMaintenance({ ...maintenance, message: e.target.value })}
+                    onBlur={() => void saveMaintenance(maintenance)}
+                    placeholder={t("settings.errorPages.maintenanceMessagePlaceholder")}
+                  />
+                </div>
+                {maintenanceSaved && <p className="jf-field__hint">{t("settings.errorPages.savedNotice")}</p>}
               </div>
-              <div className="jf-field">
-                <label className="jf-field__label" htmlFor="jf-maintenance-message">
-                  {t("settings.errorPages.messageLabel")}
-                </label>
-                <textarea
-                  id="jf-maintenance-message"
-                  className="jf-input"
-                  maxLength={2000}
-                  rows={3}
-                  value={maintenance.message}
-                  disabled={!canManage}
-                  onChange={(e) => setMaintenance({ ...maintenance, message: e.target.value })}
-                  onBlur={() => void saveMaintenance(maintenance)}
-                  placeholder={t("settings.errorPages.maintenanceMessagePlaceholder")}
-                />
+            )}
+  
+            <div className="jf-field" style={{ marginTop: "1.25rem" }}>
+              <label className="jf-field__label">{t("settings.errorPages.serverErrorTitle")}</label>
+              <p className="jf-field__hint" style={{ marginTop: 0 }}>
+                {t("settings.errorPages.serverErrorHint")}
+              </p>
+              <div className="jf-stack" style={{ gap: "0.75rem", marginTop: "0.5rem", maxWidth: 480 }}>
+                <div className="jf-field">
+                  <label className="jf-field__label" htmlFor="jf-error500-heading">
+                    {t("settings.errorPages.headingLabel")}
+                  </label>
+                  <input
+                    id="jf-error500-heading"
+                    className="jf-input"
+                    type="text"
+                    maxLength={200}
+                    value={errorPage500.heading}
+                    disabled={!canManage}
+                    onChange={(e) => setErrorPage500({ ...errorPage500, heading: e.target.value })}
+                    onBlur={() => void saveErrorPage500(errorPage500)}
+                    placeholder={t("settings.errorPages.error500HeadingPlaceholder")}
+                  />
+                </div>
+                <div className="jf-field">
+                  <label className="jf-field__label" htmlFor="jf-error500-message">
+                    {t("settings.errorPages.messageLabel")}
+                  </label>
+                  <textarea
+                    id="jf-error500-message"
+                    className="jf-input"
+                    maxLength={2000}
+                    rows={3}
+                    value={errorPage500.message}
+                    disabled={!canManage}
+                    onChange={(e) => setErrorPage500({ ...errorPage500, message: e.target.value })}
+                    onBlur={() => void saveErrorPage500(errorPage500)}
+                    placeholder={t("settings.errorPages.error500MessagePlaceholder")}
+                  />
+                </div>
+                {errorPage500Saving ? (
+                  <p className="jf-field__hint">{t("common.saving")}</p>
+                ) : (
+                  errorPage500Saved && <p className="jf-field__hint">{t("settings.errorPages.savedNotice")}</p>
+                )}
               </div>
-              {maintenanceSaved && <p className="jf-field__hint">{t("settings.errorPages.savedNotice")}</p>}
             </div>
-          )}
+          </Section>
+        )}
 
-          <div className="jf-field" style={{ marginTop: "1.25rem" }}>
-            <label className="jf-field__label">{t("settings.errorPages.serverErrorTitle")}</label>
-            <p className="jf-field__hint" style={{ marginTop: 0 }}>
-              {t("settings.errorPages.serverErrorHint")}
+        {searchEnginesOn && (
+          <Section title={t("settings.searchEngines.title")}>
+            <label className="jf-checkrow">
+              <input
+                type="checkbox"
+                checked={general.discourageSearchEngines}
+                onChange={(e) => patch({ discourageSearchEngines: e.target.checked })}
+              />
+              <span>{t("settings.searchEngines.discourageLabel")}</span>
+            </label>
+            <p className="jf-field__hint">
+              {t("settings.searchEngines.discourageHintPrefix")} <code>noindex</code>{" "}
+              {t("settings.searchEngines.discourageHintMiddle")} <code>robots.txt</code>
+              {t("settings.searchEngines.discourageHintSuffix")}
             </p>
-            <div className="jf-stack" style={{ gap: "0.75rem", marginTop: "0.5rem", maxWidth: 480 }}>
-              <div className="jf-field">
-                <label className="jf-field__label" htmlFor="jf-error500-heading">
-                  {t("settings.errorPages.headingLabel")}
-                </label>
-                <input
-                  id="jf-error500-heading"
-                  className="jf-input"
-                  type="text"
-                  maxLength={200}
-                  value={errorPage500.heading}
-                  disabled={!canManage}
-                  onChange={(e) => setErrorPage500({ ...errorPage500, heading: e.target.value })}
-                  onBlur={() => void saveErrorPage500(errorPage500)}
-                  placeholder={t("settings.errorPages.error500HeadingPlaceholder")}
-                />
-              </div>
-              <div className="jf-field">
-                <label className="jf-field__label" htmlFor="jf-error500-message">
-                  {t("settings.errorPages.messageLabel")}
-                </label>
-                <textarea
-                  id="jf-error500-message"
-                  className="jf-input"
-                  maxLength={2000}
-                  rows={3}
-                  value={errorPage500.message}
-                  disabled={!canManage}
-                  onChange={(e) => setErrorPage500({ ...errorPage500, message: e.target.value })}
-                  onBlur={() => void saveErrorPage500(errorPage500)}
-                  placeholder={t("settings.errorPages.error500MessagePlaceholder")}
-                />
-              </div>
-              {errorPage500Saving ? (
-                <p className="jf-field__hint">{t("common.saving")}</p>
-              ) : (
-                errorPage500Saved && <p className="jf-field__hint">{t("settings.errorPages.savedNotice")}</p>
-              )}
-            </div>
-          </div>
-        </Section>
-
-        <Section title={t("settings.searchEngines.title")}>
-          <label className="jf-checkrow">
-            <input
-              type="checkbox"
-              checked={general.discourageSearchEngines}
-              onChange={(e) => patch({ discourageSearchEngines: e.target.checked })}
-            />
-            <span>{t("settings.searchEngines.discourageLabel")}</span>
-          </label>
-          <p className="jf-field__hint">
-            {t("settings.searchEngines.discourageHintPrefix")} <code>noindex</code>{" "}
-            {t("settings.searchEngines.discourageHintMiddle")} <code>robots.txt</code>
-            {t("settings.searchEngines.discourageHintSuffix")}
-          </p>
-        </Section>
+          </Section>
+        )}
 
         {session?.installationRoot ? (
           <Section title={t("settings.justflowsNews.title")}>
@@ -1125,23 +1142,25 @@ export default function SettingsPage() {
           </Section>
         ) : null}
 
-        <Section title={t("settings.reading.title")}>
-          <div className="jf-field" style={{ maxWidth: 200 }}>
-            <label className="jf-field__label" htmlFor="jf-ppp">
-              {t("settings.reading.postsPerPageLabel")}
-            </label>
-            <input
-              id="jf-ppp"
-              className="jf-input"
-              type="number"
-              min={1}
-              max={100}
-              value={general.postsPerPage}
-              onChange={(e) => patch({ postsPerPage: e.target.value })}
-            />
-            <p className="jf-field__hint">{t("settings.reading.postsUnit")}</p>
-          </div>
-        </Section>
+        {readingOn && (
+          <Section title={t("settings.reading.title")}>
+            <div className="jf-field" style={{ maxWidth: 200 }}>
+              <label className="jf-field__label" htmlFor="jf-ppp">
+                {t("settings.reading.postsPerPageLabel")}
+              </label>
+              <input
+                id="jf-ppp"
+                className="jf-input"
+                type="number"
+                min={1}
+                max={100}
+                value={general.postsPerPage}
+                onChange={(e) => patch({ postsPerPage: e.target.value })}
+              />
+              <p className="jf-field__hint">{t("settings.reading.postsUnit")}</p>
+            </div>
+          </Section>
+        )}
 
         {session?.installationRoot ? (
           <Section title={t("settings.marketplace.title")}>
@@ -1176,7 +1195,7 @@ export default function SettingsPage() {
         </Section>
       </fieldset>
 
-      {canReadMail && <EmailOperations canRetry={canManageMail} />}
+      {canReadMail && mailLogOn && <EmailOperations canRetry={canManageMail} />}
 
       {canManage && (
         <div className="jf-row">
@@ -1188,7 +1207,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {canManage && <DiscussionSettings />}
+      {canManage && commentsOn && <DiscussionSettings />}
 
       {canDeleteSite && (
         <Section title={t("settings.deleteWebsite.title")}>

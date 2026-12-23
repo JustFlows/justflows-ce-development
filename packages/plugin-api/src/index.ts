@@ -9,6 +9,7 @@ export type {
   PluginPlaceholderResolver,
 } from "./loader.js";
 export { PluginHttpRouter, type RegisteredPluginRoute } from "./http-router.js";
+export { UNINSTALL_CHOICE_KEYS, declaredUninstallDefault, resolveUninstallChoice } from "./uninstall-choice.js";
 export { PluginCookieRegistry } from "./cookie-registry.js";
 export { PluginCapabilityRegistry } from "./capability-registry.js";
 export { PluginRoleRegistry } from "./role-registry.js";

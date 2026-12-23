@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CommandPalette, matchesQuery } from "../../src/components/CommandPalette";
+import { CommandPalette, matchesQuery, pageItems } from "../../src/components/CommandPalette";
 import { ADMIN_NAV_DOMAINS } from "../../src/config/admin-nav";
 import { expectNoCriticalAxe } from "../helpers/a11y";
 import { render } from "../helpers/render";
@@ -125,5 +125,18 @@ describe("CommandPalette", () => {
   it("has no serious accessibility violations", async () => {
     const { container } = renderPalette();
     await expectNoCriticalAxe(container);
+  });
+});
+
+describe("settings a website switched off (#408)", () => {
+  const t = (key: string) => key;
+  const ids = (off: string[]) => pageItems(ADMIN_NAV_DOMAINS, t, "en", () => undefined, off).map((item) => item.id);
+
+  it("leaves out a setting whose section is switched off, and keeps the others on that page", () => {
+    expect(ids([])).toContain("setting:searchEngines");
+    const off = ids(["feature.searchEngines", "feature.comments"]);
+    expect(off).not.toContain("setting:searchEngines");
+    expect(off).not.toContain("setting:spamHold");
+    expect(off).toContain("setting:postsPerPage");
   });
 });

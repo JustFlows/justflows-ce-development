@@ -37,7 +37,17 @@ export async function selfServiceSettings(siteId: string): Promise<SelfServiceSe
     getSiteSetting<unknown>(siteId, SELF_DOWNLOAD_SETTING).catch(() => null),
     getSiteSetting<unknown>(siteId, SELF_ERASURE_SETTING).catch(() => null),
   ]);
-  return { download: download !== false, erasure: erasure !== false };
+  return { download: download !== false, erasure: erasure !== false && !(await dataRequestsOff(siteId)) };
+}
+
+/** True when the website switched off data requests (`feature.dataRequests`), so members cannot file one. */
+async function dataRequestsOff(siteId: string): Promise<boolean> {
+  try {
+    const { flagsTurnedOff } = await import("../tenancy/quotas.js");
+    return (await flagsTurnedOff(siteId, ["feature.dataRequests"])).has("feature.dataRequests");
+  } catch {
+    return false;
+  }
 }
 
 export async function saveSelfServiceSettings(siteId: string, next: Partial<SelfServiceSettings>): Promise<SelfServiceSettings> {

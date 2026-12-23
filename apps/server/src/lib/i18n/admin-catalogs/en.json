@@ -259,6 +259,10 @@
     "multisiteFailed": "The plugin could not be offered to other sites.",
     "removeFromSite": "Remove from this site",
     "removeFromSiteConfirm": "Remove “{name}” from this site? Its tables stay. Only this site's entries are deleted.",
+    "deleteOtherSitesData": {
+      "one": "{count} other site also uses “{name}”. Delete its data on that site too?\n\nOK deletes their data and drops the tables. Cancel keeps their data, so it comes back when “{name}” is installed again. Either way the plugin is removed everywhere.",
+      "other": "{count} other sites also use “{name}”. Delete its data on those sites too?\n\nOK deletes their data and drops the tables. Cancel keeps their data, so it comes back when “{name}” is installed again. Either way the plugin is removed everywhere."
+    },
     "settingsLink": "Settings",
     "deactivate": "Deactivate",
     "activate": "Activate",
@@ -3447,6 +3451,7 @@
       "hint": "Core and plugin background work; payloads are never displayed.",
       "running": "Running",
       "stopped": "Stopped",
+      "elsewhere": "In a jobs process",
       "noJobs": "No jobs are registered.",
       "colJob": "Job",
       "colOwner": "Owner",
@@ -4745,6 +4750,19 @@
         "mfaHint": "When the assertion's AuthnContextClassRef is one of these, the sign-in counts as two-factor. Otherwise, people who have their own second factor here are also asked for it.",
         "remove": "Remove provider",
         "add": "Add provider"
+      },
+      "social": {
+        "title": "Social sign-in for members",
+        "hint": "Members can sign in on the site's own pages with an account they already have at Google or Apple. A provider account is only ever linked by the member: an email address alone never signs anyone in to an existing account. Staff accounts are never signed in this way.",
+        "createAccounts": "Create a member account on first sign-in",
+        "createAccountsHint": "When off, only members who already connected a provider from their account page can use it. New accounts get the default role from General settings.",
+        "enabled": "Show on the member sign-in page",
+        "redirectUri": "Redirect URI to give the provider:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Private key (.p8)",
+        "privateKeyHint": "The Sign in with Apple key from your Apple developer account. Stored encrypted; leave blank to keep the stored key."
       }
     },
     "summary": {
@@ -6081,7 +6099,11 @@
         "claude-ai": "In claude.ai open Settings → Connectors → Add custom connector and paste this URL. You will be asked to sign in to Justflows and choose what Claude may do.",
         "chatgpt": "In ChatGPT open Settings → Apps & Connectors → Advanced settings, turn on developer mode, create a connector with this URL and choose OAuth. You will be asked to sign in to Justflows and approve it.",
         "vscode": "Create a key, then add this to .vscode/mcp.json in your workspace."
-      }
+      },
+      "publicEnable": "Offer public read-only tools without sign-in",
+      "publicEnableHint": "Plugins can mark tools that only read what any visitor can see, such as a product search. AI assistants can then use them at the public address without a key or account. Personal data and changes keep needing a key or sign-in.",
+      "publicUrl": "Public MCP server URL",
+      "publicRateLimit": "Public tool rate limit (requests per minute, per address)"
     },
     "consent": {
       "heading": "Connect an AI app",

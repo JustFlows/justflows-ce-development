@@ -54,8 +54,13 @@ function normalizeMcpTool(pluginId: string, tool: PluginHttpMcpTool, binaryBody:
   if (schema !== undefined && (!schema || typeof schema !== "object" || schema["type"] !== "object")) {
     throw new Error(`Plugin "${pluginId}" MCP tool "${tool.name}" inputSchema must be a JSON Schema with type "object"`);
   }
+  if (tool.public !== undefined && tool.public !== true) throw new Error(`Plugin "${pluginId}" MCP tool "${tool.name}" can only set public to true`);
+  if (tool.public === true && tool.annotations && tool.annotations.readOnlyHint === false) {
+    throw new Error(`Plugin "${pluginId}" MCP tool "${tool.name}" cannot be public and not read-only`);
+  }
   return {
     name: tool.name,
+    ...(tool.public === true ? { public: true as const } : {}),
     ...(typeof tool.title === "string" ? { title: tool.title.slice(0, 120) } : {}),
     description: tool.description.slice(0, 2_000),
     capability: tool.capability.trim(),
@@ -63,8 +68,8 @@ function normalizeMcpTool(pluginId: string, tool: PluginHttpMcpTool, binaryBody:
     ...(tool.annotations
       ? {
           annotations: {
-            readOnlyHint: tool.annotations.readOnlyHint === true,
-            destructiveHint: tool.annotations.destructiveHint === true,
+            readOnlyHint: tool.public === true || tool.annotations.readOnlyHint === true,
+            destructiveHint: tool.public !== true && tool.annotations.destructiveHint === true,
             idempotentHint: tool.annotations.idempotentHint === true,
           },
         }
@@ -118,7 +123,8 @@ export function normalizePluginHttpRouteOptions(
   }
   if (options.publicApi !== undefined && options.publicApi !== true) throw new Error(`Plugin "${pluginId}" can only set publicApi to true`);
   if (options.publicApi === true) {
-    if (normalized.mcp) throw new Error(`Plugin "${pluginId}" cannot offer a public API route to agents`);
+    /** Only as a public read-only tool (#177): a guest reaches it over HTTP already. */
+    if (normalized.mcp && normalized.mcp.public !== true) throw new Error(`Plugin "${pluginId}" cannot offer a public API route to agents unless the tool is public`);
     if (normalized.network) throw new Error(`Plugin "${pluginId}" cannot combine publicApi and network`);
     normalized.publicApi = true;
   }
@@ -214,6 +220,7 @@ export class PluginHttpRouter {
     }
     const normalized = normalizePluginHttpRouteOptions(pluginId, options);
     if (normalized.publicApi && method !== "GET") throw new Error(`Plugin "${pluginId}" can only put GET routes behind the public API (${method} ${path})`);
+    if (normalized.mcp?.public && method !== "GET") throw new Error(`Plugin "${pluginId}" can only offer a GET route as a public MCP tool (${method} ${path})`);
     const tool = normalized.mcp?.name;
     const taken = tool ? this.routes.find((route) => route.mcp?.name === tool) : undefined;
     if (taken) {

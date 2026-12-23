@@ -677,6 +677,26 @@ function startedByLiteSpeed() {
 // Phusion Passenger (Plesk/cPanel) — must call listen() before routing requests.
 if (typeof PhusionPassenger !== "undefined") {
   server.listen("passenger", beginBoot);
+} else if (require.main === module && (process.env.JF_PROCESS_ROLE || "").trim().toLowerCase() === "jobs") {
+  /**
+   * A jobs-only process (`JF_PROCESS_ROLE=jobs node server.js`): it loads the
+   * app so every job is registered, runs background jobs, and listens on no
+   * port. Web processes started with `JF_PROCESS_ROLE=web` leave jobs to it.
+   */
+  if (!isInstalled()) {
+    console.error("[justflows] Install Justflows before starting a jobs process (JF_PROCESS_ROLE=jobs).");
+    process.exitCode = 1;
+  } else {
+    bootFullApp()
+      .then(() => {
+        if (typeof bootModule?.startJobsProcess !== "function") throw new Error("This build cannot run a jobs process.");
+        return bootModule.startJobsProcess({ load: async () => undefined });
+      })
+      .catch((err) => {
+        console.error("[justflows] Jobs process failed to start:", err);
+        process.exit(1);
+      });
+  }
 } else if (require.main === module || startedByLiteSpeed()) {
   const port = parseInt(process.env.PORT ?? "3000", 10);
   const host = process.env.HOSTNAME ?? "0.0.0.0";

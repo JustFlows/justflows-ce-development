@@ -12,8 +12,11 @@ import { auditLog } from "../security/audit-log.js";
 
 export interface PluginAdminActor {
   siteId: string;
-  userId: string;
+  /** Null when a platform plugin activates it (`via`), not a person. */
+  userId: string | null;
   role: string;
+  /** The plugin that asked, for `ctx.holds.activateIn`; written to the audit row. */
+  via?: string;
   ip?: string | null;
   userAgent?: string | null;
 }
@@ -75,6 +78,7 @@ export async function activatePluginAdmin(
     ip: actor.ip ?? null,
     userAgent: actor.userAgent ?? null,
     target: pluginId,
+    ...(actor.via ? { detail: `activated by plugin ${actor.via}` } : {}),
   });
   const { revalidateOnUpdate } = await import("../cache/cache-revalidate.js");
   await revalidateOnUpdate("plugin");
@@ -102,11 +106,12 @@ async function purgeSubsitedPluginData(
     purgePluginContent,
     purgePluginStorage,
   } = await import("./plugin-purge.js");
-  const shouldPurge = await shouldPurgePluginData(siteId, pluginId);
-  const shouldPurgeContent = await shouldPurgePluginContent(siteId, pluginId);
+  const row = await getPlugin(siteId, pluginId);
+  const declared = row ? pluginToDto(row) : undefined;
+  const shouldPurge = await shouldPurgePluginData(siteId, pluginId, declared);
+  const shouldPurgeContent = await shouldPurgePluginContent(siteId, pluginId, declared);
   if (!shouldPurge && !shouldPurgeContent) return { ok: true };
 
-  const row = await getPlugin(siteId, pluginId);
   const { runtimeDeletePluginData } = await import("./plugin-runtime.js");
   let hookError: string | undefined;
   try {

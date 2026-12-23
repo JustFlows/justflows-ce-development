@@ -58,6 +58,8 @@ interface JobEntry extends Omit<JobDefinition, "maxAttempts"> {
   status: ScheduledJob["status"];
   payload?: unknown;
   timer?: ReturnType<typeof setTimeout>;
+  /** The next run was asked for (`enqueue`, `retry`), not reached on the schedule. */
+  manual?: boolean;
 }
 
 type SimpleLogger = {
@@ -117,12 +119,31 @@ function nextCronDate(cron: string, from: Date): Date {
   throw new Error(`Could not find next cron date for: ${cron}`);
 }
 
+export interface JobSchedulerOptions {
+  /**
+   * Claim one scheduled run before it starts, so that several processes
+   * sharing a database run each cron slot once. `slot` is the time the run was
+   * due. Resolve false when another process has it: the run is skipped and the
+   * job waits for its next slot. Runs asked for with `enqueue` or `retry` are
+   * never claimed. Without it, every process runs every slot.
+   */
+  claim?: (name: string, slot: Date) => Promise<boolean>;
+}
+
+/** The claim key of a cron slot: its UTC minute, `2026-12-22T10:55`. */
+export function cronSlotKey(slot: Date): string {
+  return slot.toISOString().slice(0, 16);
+}
+
 export class JobScheduler {
   private readonly jobs = new Map<string, JobEntry>();
   private running = false;
   private ticker?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly logger: SimpleLogger = console) {}
+  constructor(
+    private readonly logger: SimpleLogger = console,
+    private readonly options: JobSchedulerOptions = {},
+  ) {}
 
   /**
    * Register a job definition. If `schedule` is provided, the job runs on that cron.
@@ -154,6 +175,7 @@ export class JobScheduler {
     entry.status = "pending";
     entry.payload = payload;
     entry.attempts = 0;
+    entry.manual = true;
   }
 
   unregister(name: string): void {
@@ -207,18 +229,46 @@ export class JobScheduler {
     entry.nextRunAt = new Date();
     entry.status = "pending";
     entry.attempts = 0;
+    entry.manual = true;
     return true;
   }
 
-  private async tick(): Promise<void> {
+  /** One pass: start every due job. Resolves once the claims are settled; runs go on in the background. */
+  async tick(): Promise<void> {
     const now = new Date();
+    const starts: Promise<void>[] = [];
 
     for (const entry of this.jobs.values()) {
       if (entry.status === "running") continue;
       if (entry.nextRunAt > now) continue;
 
-      this.runJob(entry);
+      starts.push(this.startDue(entry));
     }
+    await Promise.all(starts);
+  }
+
+  /**
+   * A scheduled slot (first attempt, not asked for by hand) is claimed first;
+   * a slot another process holds, or a claim that fails, is skipped.
+   */
+  private async startDue(entry: JobEntry): Promise<void> {
+    const claim = this.options.claim;
+    if (claim && entry.schedule && !entry.manual && entry.attempts === 0) {
+      entry.status = "running";
+      let mine = false;
+      try {
+        mine = await claim(entry.name, entry.nextRunAt);
+      } catch (err) {
+        this.logger.warn(`[jobs] Could not claim "${entry.name}"; skipping this slot`, { error: String(err) });
+      }
+      if (!mine) {
+        entry.status = "pending";
+        entry.nextRunAt = nextCronDate(entry.schedule, new Date());
+        return;
+      }
+    }
+    entry.manual = false;
+    void this.runJob(entry);
   }
 
   private async runJob(entry: JobEntry): Promise<void> {

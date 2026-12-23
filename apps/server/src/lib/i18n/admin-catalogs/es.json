@@ -258,6 +258,10 @@
     "multisiteFailed": "No se ha podido ofrecer el plugin a otros sitios.",
     "removeFromSite": "Quitar de este sitio",
     "removeFromSiteConfirm": "¿Quitar «{name}» de este sitio? Las tablas se quedan. Solo se borran los datos de este sitio.",
+    "deleteOtherSitesData": {
+      "one": "Otro sitio ({count}) también usa «{name}». ¿Eliminar también sus datos en ese sitio?\n\nAceptar elimina sus datos y las tablas. Cancelar conserva sus datos, que vuelven cuando «{name}» se instale de nuevo. En ambos casos el plugin se quita de todos los sitios.",
+      "other": "Otros {count} sitios también usan «{name}». ¿Eliminar también sus datos en esos sitios?\n\nAceptar elimina sus datos y las tablas. Cancelar conserva sus datos, que vuelven cuando «{name}» se instale de nuevo. En ambos casos el plugin se quita de todos los sitios."
+    },
     "settingsLink": "Ajustes",
     "deactivate": "Desactivar",
     "activate": "Activar",
@@ -4217,6 +4221,19 @@
         "mfaHint": "Si AuthnContextClassRef es uno de estos, el inicio cuenta como segundo factor. Si no, a quien ya tenga aquí su propio segundo factor también se le pide.",
         "remove": "Quitar proveedor",
         "add": "Añadir proveedor"
+      },
+      "social": {
+        "title": "Inicio de sesión social para miembros",
+        "hint": "Los miembros pueden iniciar sesión en las páginas del sitio con una cuenta que ya tienen en Google o Apple. Solo el propio miembro vincula una cuenta de proveedor: una dirección de correo por sí sola nunca da acceso a una cuenta existente. Las cuentas del personal nunca inician sesión así.",
+        "createAccounts": "Crear una cuenta de miembro en el primer inicio de sesión",
+        "createAccountsHint": "Si está desactivado, solo pueden usarlo los miembros que ya vincularon un proveedor desde su página de cuenta. Las cuentas nuevas reciben el rol predeterminado de los ajustes generales.",
+        "enabled": "Mostrar en la página de inicio de sesión de miembros",
+        "redirectUri": "URI de redirección para el proveedor:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Clave privada (.p8)",
+        "privateKeyHint": "La clave de Sign in with Apple de tu cuenta de desarrollador de Apple. Se guarda cifrada; déjalo en blanco para conservar la clave guardada."
       }
     },
     "summary": {
@@ -4720,6 +4737,7 @@
       "hint": "Tareas en segundo plano del núcleo y de los plugins; los datos de las tareas nunca se muestran.",
       "running": "En ejecución",
       "stopped": "Detenido",
+      "elsewhere": "En un proceso de trabajos",
       "noJobs": "No hay tareas registradas.",
       "colJob": "Tarea",
       "colOwner": "Origen",
@@ -6086,7 +6104,11 @@
         "claude-ai": "En claude.ai abre Ajustes → Conectores → Añadir conector personalizado y pega esta URL. Iniciarás sesión en Justflows y elegirás qué puede hacer Claude.",
         "chatgpt": "En ChatGPT abre Ajustes → Apps y conectores → Ajustes avanzados, activa el modo desarrollador, crea un conector con esta URL y elige OAuth. Iniciarás sesión en Justflows para aprobarlo.",
         "vscode": "Crea una clave y añade esto a .vscode/mcp.json en tu espacio de trabajo."
-      }
+      },
+      "publicEnable": "Ofrecer herramientas públicas de solo lectura sin iniciar sesión",
+      "publicEnableHint": "Los plugins pueden marcar herramientas que solo leen lo que cualquier visitante puede ver, como una búsqueda de productos. Los asistentes de IA pueden usarlas en la dirección pública sin clave ni cuenta. Los datos personales y los cambios siguen necesitando una clave o iniciar sesión.",
+      "publicUrl": "URL del servidor MCP público",
+      "publicRateLimit": "Límite de herramientas públicas (solicitudes por minuto, por dirección)"
     },
     "consent": {
       "heading": "Conectar una app de IA",

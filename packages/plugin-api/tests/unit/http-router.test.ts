@@ -114,8 +114,32 @@ describe("neutral plugin API namespaces", () => {
         publicApi: true,
         mcp: { name: "shop_catalog", description: "Catalog", capability: "content:read" },
       }),
-    ).toThrow(/public API route to agents/);
+    ).toThrow(/public API route to agents unless the tool is public/);
     expect(() => router.register("justflows.shop", "GET", "v1/bad", handler, { publicApi: false as unknown as true })).toThrow(/only set publicApi to true/);
+  });
+
+  it("offers a GET route as a public read-only MCP tool, also behind the public API (#177)", () => {
+    const router = new PluginHttpRouter();
+    const handler = async () => ({ body: {} });
+    router.register("justflows.shop", "GET", "v1/catalog", handler, {
+      publicApi: true,
+      mcp: { name: "shop_catalog_search", description: "Search the catalog", capability: "content:read", public: true, annotations: { idempotentHint: true } },
+    });
+    const tool = router.match("GET", "/ext/justflows.shop/v1/catalog")?.route.mcp;
+    expect(tool?.public).toBe(true);
+    /** A public tool is always read-only, whatever the annotations say. */
+    expect(tool?.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
+    router.register("justflows.shop", "GET", "v1/private", handler, { mcp: { name: "shop_private", description: "Private", capability: "content:read" } });
+    expect(router.match("GET", "/ext/justflows.shop/v1/private")?.route.mcp?.public).toBeUndefined();
+  });
+
+  it("refuses a public tool on a write route, marked not read-only, or as anything but true", () => {
+    const router = new PluginHttpRouter();
+    const handler = async () => ({ body: {} });
+    const tool = (extra: Record<string, unknown>) => ({ name: "shop_tool", description: "Tool", capability: "content:read", ...extra });
+    expect(() => router.register("justflows.shop", "POST", "v1/write", handler, { mcp: tool({ public: true }) })).toThrow(/only offer a GET route as a public MCP tool/);
+    expect(() => router.register("justflows.shop", "GET", "v1/write", handler, { mcp: tool({ public: true, annotations: { readOnlyHint: false } }) })).toThrow(/cannot be public and not read-only/);
+    expect(() => router.register("justflows.shop", "GET", "v1/odd", handler, { mcp: tool({ public: "yes" }) as never })).toThrow(/only set public to true/);
   });
 });
 
