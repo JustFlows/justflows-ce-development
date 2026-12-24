@@ -45,6 +45,7 @@ import passkeyRoutes from "./passkeys.js";
 import oidcRoutes, { identityRoutes } from "./oidc.js";
 import samlRoutes from "./saml.js";
 import { sqlTimestamp as now } from "../../lib/database/sql-time.js";
+import { startLoginAttempt } from "../../lib/auth/login-limits.js";
 
 const router = Router();
 const loginRequestLimit = rateLimit({
@@ -201,17 +202,18 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
    * site's own pages.
    */
   const frontend = req.frontendClient;
-  const ip = clientIp(req);
-  if (!consumeRateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000)) {
-    // The window grows with each exhausted one, so the caller cannot work it
-    // out for themselves any more.
-    res.setHeader("Retry-After", String(rateLimitRetryAfter(`login:ip:${ip}`)));
+  /** Only failed attempts count toward the limits (#416); see lib/auth/login-limits.ts. */
+  const attempt = startLoginAttempt(clientIp(req));
+  if (attempt.retryAfter !== null) {
+    /** The window grows with each exhausted one, so the caller cannot work it out for themselves any more. */
+    res.setHeader("Retry-After", String(attempt.retryAfter));
     res.status(429).json({ error: "Too many login attempts. Try again later." });
     return;
   }
 
   const body = LoginSchema.safeParse(req.body);
   if (!body.success) {
+    attempt.failed();
     res.status(400).json({ error: "Invalid request" });
     return;
   }
@@ -219,8 +221,9 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
   const { email, password } = body.data;
   const normalizedEmail = email.toLowerCase().trim();
 
-  if (!consumeRateLimit(`login:email:${normalizedEmail}`, 10, 15 * 60 * 1000)) {
-    res.setHeader("Retry-After", String(rateLimitRetryAfter(`login:email:${normalizedEmail}`)));
+  const accountWait = attempt.account(normalizedEmail);
+  if (accountWait !== null) {
+    res.setHeader("Retry-After", String(accountWait));
     res.status(429).json({ error: "Too many login attempts. Try again later." });
     return;
   }
@@ -228,6 +231,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
   try {
     const siteId = await getSiteId();
     if (!siteId) {
+      attempt.failed();
       await new Promise((r) => setTimeout(r, 300 + Math.random() * 200));
       res.status(401).json({ error: "Invalid email or password" });
       return;
@@ -249,6 +253,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
     const valid = user ? await verifyPassword(password, user.password_hash) : false;
 
     if (!user || !valid) {
+      attempt.failed();
       // Recorded with the address attempted, not the password. A run of these
       // from one address is the signal that a credential-stuffing attempt is
       // under way, and it was previously invisible.
@@ -285,6 +290,8 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
         ...auditContext(req),
         detail: frontend ? "staff sign-in through a frontend client" : "staff sign-in outside the admin path",
       });
+      /** Counted like a wrong password, so the limits do not tell a staff account apart either. */
+      attempt.failed();
       await new Promise((r) => setTimeout(r, 300 + Math.random() * 200));
       // Never a hint, even on the default path: anything other than the
       // wrong-password answer would confirm the password and the staff role.
@@ -401,6 +408,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
       }
 
       if (!codeOk) {
+        attempt.failed();
         void auditLog({
           siteId: user.site_id,
           action: "auth.login_failed",
@@ -436,6 +444,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
         res.status(503).json({ error: "Sign-in could not be completed. Try again." });
         return;
       }
+      attempt.succeeded();
       res.json({
         ok: true,
         role: user.role,
@@ -449,6 +458,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
       res.status(503).json({ error: "Sign-in could not be completed. Try again." });
       return;
     }
+    attempt.succeeded();
     // The client needs this to decide where to send the browser next — only
     // certain roles get the admin app; a subscriber belongs on the site itself.
     // `redirectTo` carries the configured admin path so the client does not have
@@ -463,6 +473,9 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
   } catch (err) {
     console.error("Login error", err);
     res.status(500).json({ error: "Server error" });
+  } finally {
+    /** Anything that neither failed nor signed in (a second-factor prompt, an unconfirmed email, a server error) gives its slots back. */
+    attempt.release();
   }
 });
 
