@@ -700,7 +700,11 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
       const sent = await sendEmailConfirmation({ id, siteId, email, displayName });
       void notifyAdmin();
       if (!sent) {
-        res.status(503).json({ error: "Your account was created, but the confirmation email could not be sent. Sign in later to get a new link." });
+        /** The account exists and stays pending: signing in later with its password offers a new link. */
+        res.status(503).json({
+          error: "Your account was created, but the confirmation email could not be sent. Sign in later to get a new link.",
+          code: "confirmation_not_sent",
+        });
         return;
       }
       res.status(202).json({ ok: true, emailed: true });

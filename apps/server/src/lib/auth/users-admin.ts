@@ -122,8 +122,34 @@ export async function listUsers(siteId: string): Promise<Record<string, unknown>
     "SELECT id, email, username, display_name, role, created_at FROM users WHERE site_id = ? ORDER BY created_at ASC",
     [siteId],
   );
-  return withAdditionalRoles(db, siteId, users);
+  return withEmailStatus(db, siteId, await withAdditionalRoles(db, siteId, users));
 }
+
+/**
+ * Marks each user that still waits for its confirm link with
+ * `emailUnconfirmed: true` (others get false). A missing table counts as none.
+ */
+async function withEmailStatus(
+  db: DbClient,
+  siteId: string,
+  users: Record<string, unknown>[],
+  onlyUserIds?: string[],
+): Promise<Record<string, unknown>[]> {
+  if (users.length === 0) return users;
+  const pending = await db
+    .query<{ user_id: string }>(
+      onlyUserIds
+        ? `SELECT user_id FROM email_confirmations WHERE site_id = ? AND user_id IN (${onlyUserIds.map(() => "?").join(", ")})`
+        : "SELECT user_id FROM email_confirmations WHERE site_id = ?",
+      onlyUserIds ? [siteId, ...onlyUserIds] : [siteId],
+    )
+    .catch(() => []);
+  const ids = new Set(pending.map((row) => String(row.user_id)));
+  return users.map((user) => ({ ...user, emailUnconfirmed: ids.has(String(user.id)) }));
+}
+
+/** The SQL condition for accounts that still wait for their confirm link. */
+const UNCONFIRMED_CONDITION = "id IN (SELECT user_id FROM email_confirmations WHERE site_id = ?)";
 
 /** Adds each user's additional roles (never administrator, never the primary role again). */
 async function withAdditionalRoles(
@@ -161,6 +187,8 @@ export interface ListUsersPageQuery {
   guests?: boolean;
   /** Only users with this primary role. */
   role?: string;
+  /** Only accounts that registered but have not confirmed their email yet. */
+  unconfirmed?: boolean;
   /** Every word must appear in the email, username or display name (case-insensitive). */
   search?: string;
 }
@@ -173,11 +201,13 @@ export interface UsersPage {
   pageSize: number;
   /** Guest accounts matching the role and search filters, whether shown or not: the Users screen's "Show guests" count. */
   guests: number;
+  /** Unconfirmed accounts matching the role and search filters, whether shown or not: the "Unconfirmed" filter's count. */
+  unconfirmed: number;
 }
 
 /**
  * The list query from request params: `page`, `pageSize` (or `limit`),
- * `guests=1`, `role`, `q`. Null when `page` is absent, so callers keep the
+ * `guests=1`, `unconfirmed=1`, `role`, `q`. Null when `page` is absent, so callers keep the
  * old, unpaged response.
  */
 export function usersPageQuery(params: Record<string, unknown>): ListUsersPageQuery | null {
@@ -189,6 +219,7 @@ export function usersPageQuery(params: Record<string, unknown>): ListUsersPageQu
     page: Number(page),
     pageSize: Number(one(params.pageSize) ?? one(params.limit) ?? 50),
     guests: ["1", "true"].includes(one(params.guests) ?? ""),
+    unconfirmed: ["1", "true"].includes(one(params.unconfirmed) ?? ""),
     ...(role ? { role } : {}),
     search: one(params.q) ?? "",
   };
@@ -220,11 +251,16 @@ export async function listUsersPage(siteId: string, query: ListUsersPageQuery = 
     params.push(pattern, pattern, pattern);
   }
   const filtered = where.join(" AND ");
-  const shown = query.guests ? filtered : `${filtered} AND role <> ?`;
-  const shownParams = query.guests ? params : [...params, GUEST_ROLE];
-  const [countRows, guestRows] = await Promise.all([
+  const narrowed = query.unconfirmed ? `${filtered} AND ${UNCONFIRMED_CONDITION}` : filtered;
+  const narrowedParams = query.unconfirmed ? [...params, siteId] : params;
+  const shown = query.guests ? narrowed : `${narrowed} AND role <> ?`;
+  const shownParams = query.guests ? narrowedParams : [...narrowedParams, GUEST_ROLE];
+  const [countRows, guestRows, unconfirmedRows] = await Promise.all([
     db.query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM users WHERE ${shown}`, shownParams),
     db.query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM users WHERE ${filtered} AND role = ?`, [...params, GUEST_ROLE]),
+    db
+      .query<{ total: number | string }>(`SELECT COUNT(*) AS total FROM users WHERE ${filtered} AND ${UNCONFIRMED_CONDITION}`, [...params, siteId])
+      .catch(() => [{ total: 0 }]),
   ]);
   const total = Number(countRows[0]?.total ?? 0);
   const lastPage = Math.max(1, Math.ceil(total / pageSize));
@@ -233,8 +269,16 @@ export async function listUsersPage(siteId: string, query: ListUsersPageQuery = 
     `SELECT id, email, username, display_name, role, created_at FROM users WHERE ${shown} ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?`,
     [...shownParams, pageSize, (page - 1) * pageSize],
   );
-  const users = await withAdditionalRoles(db, siteId, rows, rows.map((row) => String(row.id)));
-  return { users, total, page, pageSize, guests: Number(guestRows[0]?.total ?? 0) };
+  const ids = rows.map((row) => String(row.id));
+  const users = await withEmailStatus(db, siteId, await withAdditionalRoles(db, siteId, rows, ids), ids);
+  return {
+    users,
+    total,
+    page,
+    pageSize,
+    guests: Number(guestRows[0]?.total ?? 0),
+    unconfirmed: Number(unconfirmedRows[0]?.total ?? 0),
+  };
 }
 
 /**
@@ -315,6 +359,11 @@ export async function getUserWithAccess(
     "SELECT COUNT(*) AS count FROM webauthn_credentials WHERE user_id = ? AND site_id = ?",
     [row.id, siteId],
   );
+  const emailRows = await optionalQuery<{ email_confirmed_at: unknown; link_sent_at: unknown; link_expires_at: unknown }>(
+    db,
+    "SELECT u.email_confirmed_at, ec.created_at AS link_sent_at, ec.expires_at AS link_expires_at FROM users u LEFT JOIN email_confirmations ec ON ec.user_id = u.id WHERE u.id = ? AND u.site_id = ? LIMIT 1",
+    [row.id, siteId],
+  );
   const recentActivity = options.includeActivity
     ? await optionalQuery<Record<string, unknown>>(
         db,
@@ -339,6 +388,7 @@ export async function getUserWithAccess(
         updated_at: row.updated_at ?? null,
         twoFactorEnabled: row.totp_confirmed_at != null,
         passkeys: Number(passkeyCount[0]?.count ?? 0),
+        emailConfirmation: emailConfirmationOf(emailRows[0]),
         roleId: access.roleId,
         additionalRoles: access.additionalRoles,
         accessPolicy: access.policy,
@@ -366,6 +416,34 @@ export async function getUserWithAccess(
         }),
       },
     },
+  };
+}
+
+/**
+ * Where the account stands with "Members confirm their email":
+ * `unconfirmed` while it waits for its link, `confirmed` once a link (or a
+ * password reset link) was used, `not_required` for accounts that never had
+ * to confirm.
+ */
+export interface EmailConfirmationState {
+  status: "unconfirmed" | "confirmed" | "not_required";
+  confirmedAt: string | null;
+  /** When the latest link was sent; a new link replaces the old one. */
+  linkSentAt: string | null;
+  linkExpiresAt: string | null;
+}
+
+function emailConfirmationOf(
+  row: { email_confirmed_at: unknown; link_sent_at: unknown; link_expires_at: unknown } | undefined,
+): EmailConfirmationState {
+  const text = (value: unknown) => (value == null ? null : value instanceof Date ? value.toISOString() : String(value));
+  const linkSentAt = text(row?.link_sent_at);
+  const confirmedAt = text(row?.email_confirmed_at);
+  return {
+    status: linkSentAt ? "unconfirmed" : confirmedAt ? "confirmed" : "not_required",
+    confirmedAt,
+    linkSentAt,
+    linkExpiresAt: text(row?.link_expires_at),
   };
 }
 

@@ -28,6 +28,13 @@ interface User {
   updatedAt: string | null;
   twoFactorEnabled: boolean;
   passkeys: number;
+  /** Where the account stands with "Members confirm their email". */
+  emailConfirmation: {
+    status: "unconfirmed" | "confirmed" | "not_required";
+    confirmedAt: string | null;
+    linkSentAt: string | null;
+    linkExpiresAt: string | null;
+  };
   content: {
     total: number;
     byStatus: Record<string, number>;
@@ -68,6 +75,12 @@ function fromApi(user: Record<string, any>): User {
     updatedAt: user.updated_at ?? null,
     twoFactorEnabled: Boolean(user.twoFactorEnabled),
     passkeys: Number(user.passkeys ?? 0),
+    emailConfirmation: {
+      status: user.emailConfirmation?.status ?? "not_required",
+      confirmedAt: user.emailConfirmation?.confirmedAt ?? null,
+      linkSentAt: user.emailConfirmation?.linkSentAt ?? null,
+      linkExpiresAt: user.emailConfirmation?.linkExpiresAt ?? null,
+    },
     content: {
       total: Number(user.content?.total ?? 0),
       byStatus: user.content?.byStatus ?? {},
@@ -478,6 +491,24 @@ export default function EditUserPage() {
               <div className="jf-meta__row"><dt>{t("users.edit.role")}</dt><dd>{[user.roleId, ...user.additionalRoles].join(", ")}</dd></div>
               <div className="jf-meta__row"><dt>{t("users.edit.createdAt")}</dt><dd>{formatDate(user.createdAt)}</dd></div>
               <div className="jf-meta__row"><dt>{t("users.edit.updatedAt")}</dt><dd>{formatDate(user.updatedAt)}</dd></div>
+              {user.emailConfirmation.status !== "not_required" && (
+                <div className="jf-meta__row">
+                  <dt>{t("users.edit.emailConfirmation")}</dt>
+                  <dd>
+                    {user.emailConfirmation.status === "confirmed" ? (
+                      t("users.edit.emailConfirmedOn", { date: formatDate(user.emailConfirmation.confirmedAt) })
+                    ) : (
+                      <>
+                        <span className="jf-badge jf-badge--warn">{t("users.unconfirmed")}</span>{" "}
+                        {t("users.edit.emailLinkSent", {
+                          sent: formatDate(user.emailConfirmation.linkSentAt),
+                          expires: formatDate(user.emailConfirmation.linkExpiresAt),
+                        })}
+                      </>
+                    )}
+                  </dd>
+                </div>
+              )}
               <div className="jf-meta__row">
                 <dt>{t("users.edit.twoFactor")}</dt>
                 <dd>{user.twoFactorEnabled ? t("users.edit.twoFactorEnabled") : t("users.edit.twoFactorDisabled")}</dd>

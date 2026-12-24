@@ -541,13 +541,32 @@ account can be used:
   15 minutes. A new link replaces the old one.
 - Using a password reset link also confirms the address, as it proves the same
   mailbox.
+- If the confirm email cannot be sent (the mail server is down or set up
+  wrongly), registration answers `503 { code: "confirmation_not_sent" }`. The
+  account exists and stays unconfirmed; core retries a temporary failure, and signing in
+  with the password later offers a new link.
 - Only accounts that registered while the setting was on are held back.
   Accounts that already exist, accounts made by an administrator or a plugin,
   guest accounts and social or SSO sign-ins are not. Turning the setting off
   lets waiting accounts sign in.
 
+### Unconfirmed accounts in the admin
+
+An account that registered but has not used its link is **unconfirmed**.
+**Users** marks it with an **Unconfirmed** badge and, when there are any, offers
+**Only unconfirmed accounts (n)** (`GET /api/users?page=1&unconfirmed=1`; every
+row carries `emailUnconfirmed`, and the answer's `unconfirmed` counts them for
+the current search and role). A user's page shows **Email confirmation**: when
+the latest link was sent and until when it is valid, or when the address was
+confirmed. `GET /api/users/:id` returns this as `emailConfirmation`
+(`status`: `unconfirmed`, `confirmed` or `not_required`, with `confirmedAt`,
+`linkSentAt` and `linkExpiresAt`). Accounts that never had to confirm show
+nothing. Together with the account's creation date this is what a clean-up of
+stale sign-ups can select on.
+
 The waiting state lives in `email_confirmations` (migration 0077) and travels
-with site backups. Sending a link and confirming are audited as
+with site backups. `users.email_confirmed_at` (migration 0078) records when a
+confirm link or a password reset link proved the address. Sending a link and confirming are audited as
 `auth.email_confirmation_sent` and `auth.email_confirmed`; a refused sign-in as
 `auth.login_failed` with the detail `email not confirmed`.
 

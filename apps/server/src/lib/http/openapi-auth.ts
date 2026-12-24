@@ -224,7 +224,11 @@ export const AUTH_API_OPENAPI = {
           "404": failure("Not installed"),
           "409": failure("That email or username is already registered"),
           "429": failure("Too many attempts"),
-          "503": failure("Registration could not be completed, or the account was created but its confirm email could not be sent"),
+          "503": {
+            description:
+              "Registration could not be completed. With `code: confirmation_not_sent` the account was created but its confirm email could not be sent: it stays pending, and signing in with its password later answers 403 `email_unconfirmed`, which offers a new link.",
+            ...json({ type: "object", required: ["error"], properties: { error: { type: "string" }, code: { type: "string", enum: ["confirmation_not_sent"] } } }),
+          },
         },
       },
     },

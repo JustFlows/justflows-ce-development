@@ -7,6 +7,8 @@ type Row = { id: string; site_id: string; email: string; username: string; displ
 const state = vi.hoisted(() => ({
   users: [] as Array<{ id: string; site_id: string; email: string; username: string; display_name: string; role: string; created_at: string }>,
   extra: [] as Array<{ user_id: string; site_id: string; role: string }>,
+  /** Rows of email_confirmations: accounts still waiting for their confirm link. */
+  pending: [] as Array<{ user_id: string; site_id: string }>,
   sql: [] as string[],
 }));
 
@@ -36,6 +38,9 @@ function matches(row: Row, where: string, params: unknown[]): number {
       if (row.role !== params[used++]) return -1;
     } else if (condition === "role <> ?") {
       if (row.role === params[used++]) return -1;
+    } else if (condition === "id IN (SELECT user_id FROM email_confirmations WHERE site_id = ?)") {
+      const site = params[used++];
+      if (!state.pending.some((entry) => entry.user_id === row.id && entry.site_id === site)) return -1;
     } else if (condition.includes("LIKE")) {
       const pattern = String(params[used]);
       used += 3;
@@ -51,6 +56,10 @@ const client = vi.hoisted(() => ({
     if (sql.includes("FROM user_additional_roles")) {
       const ids = params.slice(1);
       return state.extra.filter((row) => row.site_id === params[0] && (ids.length === 0 || ids.includes(row.user_id)));
+    }
+    if (sql.startsWith("SELECT user_id FROM email_confirmations")) {
+      const ids = params.slice(1);
+      return state.pending.filter((row) => row.site_id === params[0] && (ids.length === 0 || ids.includes(row.user_id)));
     }
     const count = /^SELECT COUNT\(\*\) AS total FROM users WHERE (.+)$/.exec(sql);
     if (count) return [{ total: String(state.users.filter((row) => matches(row, count[1]!, params) >= 0).length) }];
@@ -79,6 +88,7 @@ function user(n: number, role = "subscriber", over: Partial<Row> = {}): Row {
 beforeEach(() => {
   state.users.length = 0;
   state.extra.length = 0;
+  state.pending.length = 0;
   state.sql.length = 0;
 });
 
@@ -114,6 +124,23 @@ describe("listUsersPage", () => {
     expect((await listUsersPage("site-1", { search: "0%_s" })).users.map((row) => row.id)).toEqual(["u-003"]);
     expect((await listUsersPage("site-1", { search: "a_a" })).total).toBe(0);
   });
+
+  it("marks, counts and filters accounts that have not confirmed their email", async () => {
+    state.users.push(user(1), user(2), user(3, "editor"), { ...user(4), site_id: "site-2" });
+    state.pending.push({ user_id: "u-002", site_id: "site-1" }, { user_id: "u-004", site_id: "site-2" });
+
+    const all = await listUsersPage("site-1", { page: 1 });
+    expect(all).toMatchObject({ total: 3, unconfirmed: 1 });
+    expect(all.users.map((row) => [row.id, row.emailUnconfirmed])).toEqual([["u-001", false], ["u-002", true], ["u-003", false]]);
+
+    const only = await listUsersPage("site-1", { page: 1, unconfirmed: true });
+    expect(only).toMatchObject({ total: 1, unconfirmed: 1 });
+    expect(only.users.map((row) => row.id)).toEqual(["u-002"]);
+
+    /** The count follows the role and search filters, like the guest count. */
+    expect(await listUsersPage("site-1", { page: 1, role: "editor" })).toMatchObject({ total: 1, unconfirmed: 0 });
+    expect(await listUsersPage("site-1", { page: 1, role: "editor", unconfirmed: true })).toMatchObject({ total: 0, users: [] });
+  });
 });
 
 describe("usersPageQuery", () => {
@@ -123,7 +150,7 @@ describe("usersPageQuery", () => {
   });
 
   it("reads page, pageSize or limit, guests, role and q", () => {
-    expect(usersPageQuery({ page: "2", pageSize: "25", guests: "1", role: "editor", q: "ada" })).toEqual({ page: 2, pageSize: 25, guests: true, role: "editor", search: "ada" });
-    expect(usersPageQuery({ page: "1", limit: "10" })).toEqual({ page: 1, pageSize: 10, guests: false, search: "" });
+    expect(usersPageQuery({ page: "2", pageSize: "25", guests: "1", unconfirmed: "1", role: "editor", q: "ada" })).toEqual({ page: 2, pageSize: 25, guests: true, unconfirmed: true, role: "editor", search: "ada" });
+    expect(usersPageQuery({ page: "1", limit: "10" })).toEqual({ page: 1, pageSize: 10, guests: false, unconfirmed: false, search: "" });
   });
 });
