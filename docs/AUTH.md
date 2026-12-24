@@ -509,6 +509,26 @@ The page shows the matching form and posts the token back through the server
 (`/api/auth/password/reset`, or `/api/auth/email/confirm` for a confirm link). Staff emails keep linking to the admin's own
 pages.
 
+**Language.** A frontend serves shoppers in their own language, which the site
+does not know. Send it as `X-Justflows-Shopper-Locale: en-NL` (a BCP 47 tag) on
+the calls that send member email: register, resend the confirm link, and
+forgot password. Member emails sent during that request are then written in
+the closest language the site has: the exact locale, else one with the same
+language (`en-NL` finds `en`), else the site's default language. A site's own
+version of a template in that language wins; without one, the confirm,
+account created, password reset and password changed emails have built-in
+Dutch texts, and other languages use the English defaults. Durations such as
+"expires in 3 days" follow the same language. The link then also carries
+`locale=<tag>`, for example `<account page>?action=reset-password&token=…&locale=en-NL`,
+so the account page can open in the shopper's language even on a shared
+address. A header that is not a valid tag is ignored. Staff emails keep the
+site's language.
+
+**Names.** A frontend usually asks only for an email address and a password, so
+Justflows makes up a username. Emails sent during a frontend client's request
+leave that username out and greet the shopper without a name unless one was
+given at registration.
+
 An email a plugin sends later, outside the request (from a job, for example),
 cannot know the frontend on its own. Plugin routes get the account page as
 `req.frontend.accountUrl` during a frontend client's request (SDK 1.12.0); a

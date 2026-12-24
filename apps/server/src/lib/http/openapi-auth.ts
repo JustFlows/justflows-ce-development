@@ -37,6 +37,12 @@ const SHOPPER_HEADERS = [
     description: "The shopper's browser (User-Agent), to name the device session.",
     schema: { type: "string" },
   },
+  {
+    name: "X-Justflows-Shopper-Locale",
+    in: "header",
+    description: "The shopper's language as a BCP 47 tag, such as `en-NL`. Member emails sent during the request use the closest language the site has, and their links carry `locale=<tag>`. An invalid tag is ignored.",
+    schema: { type: "string", maxLength: 35 },
+  },
 ] as const;
 
 const PASSWORD = { type: "string", minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH } as const;
@@ -54,7 +60,7 @@ export const AUTH_API_OPENAPI = {
     title: "Justflows Auth API",
     version: "v1",
     description:
-      "Sign shoppers in, register them and reset their passwords from a headless frontend's server. Send a frontend client key (an API key with **Frontend client** ticked) as `Authorization: Bearer jfk_…`, only from the server; a browser sending it is refused. Sign-in and registration answer with a shopper token (`jfs_…`) instead of a cookie; send it back as `X-Justflows-Shopper` to act for that shopper. A token that has expired, was revoked or belongs to another key gets `401` with `code: \"shopper_token_invalid\"`: forget it and treat the shopper as signed out. Emails sent during these requests link to the key's account page with `?action=reset-password|set-password&token=…` or `?action=sign-in`.",
+      "Sign shoppers in, register them and reset their passwords from a headless frontend's server. Send a frontend client key (an API key with **Frontend client** ticked) as `Authorization: Bearer jfk_…`, only from the server; a browser sending it is refused. Sign-in and registration answer with a shopper token (`jfs_…`) instead of a cookie; send it back as `X-Justflows-Shopper` to act for that shopper. A token that has expired, was revoked or belongs to another key gets `401` with `code: \"shopper_token_invalid\"`: forget it and treat the shopper as signed out. Emails sent during these requests link to the key's account page with `?action=reset-password|set-password&token=…` or `?action=sign-in`, plus `&locale=<tag>` when `X-Justflows-Shopper-Locale` was sent.",
   },
   servers: [{ url: "/api/auth" }],
   security: [{ frontendClient: [] }],

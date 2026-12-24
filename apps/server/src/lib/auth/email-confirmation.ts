@@ -73,7 +73,8 @@ export async function sendEmailConfirmation(user: ConfirmRecipient): Promise<boo
   const result = await sendTemplateMail({
     to: user.email,
     key: "core.registration-confirm",
-    values: { display_name: user.displayName || user.email, action_url: link, expiration: "3 days" },
+    values: { display_name: user.displayName || user.email, action_url: link },
+    durations: { expiration: EMAIL_CONFIRM_TTL_MINUTES },
   });
   void auditLog({
     siteId: user.siteId,

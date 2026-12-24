@@ -42,7 +42,7 @@ describe("auth OpenAPI document", () => {
 
   it("documents the shopper headers and the password policy", () => {
     const names = AUTH_API_OPENAPI.paths["/me"].get.parameters.map((parameter) => parameter.name);
-    expect(names).toEqual(["X-Justflows-Shopper", "X-Justflows-Shopper-IP", "X-Justflows-Shopper-Agent"]);
+    expect(names).toEqual(["X-Justflows-Shopper", "X-Justflows-Shopper-IP", "X-Justflows-Shopper-Agent", "X-Justflows-Shopper-Locale"]);
     expect(AUTH_API_OPENAPI.paths["/login"].post.parameters.map((parameter) => parameter.name)).not.toContain("X-Justflows-Shopper");
     const body = AUTH_API_OPENAPI.paths["/register"].post.requestBody.content["application/json"].schema as {
       properties: { password: { minLength: number } };
