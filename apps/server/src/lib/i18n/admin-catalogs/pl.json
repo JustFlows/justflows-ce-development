@@ -5012,6 +5012,8 @@
       "registrationHintAfter": ". Nowe konta otrzymują domyślną rolę przedstawioną poniżej. CAPTCHA włączona w sekcji Dyskusja jest wymagana także na tym formularzu.",
       "confirmEmail": "Członkowie potwierdzają adres e-mail, zanim będą mogli się zalogować",
       "confirmEmailHint": "Nowe konta otrzymują e-mail z linkiem. Po jego otwarciu można się zalogować. Nie dotyczy to istniejących kont ani kont utworzonych przez Ciebie.",
+      "removeUnconfirmedLabel": "Usuń niepotwierdzone konta po (dniach)",
+      "removeUnconfirmedHint": "Konta, które nigdy nie otworzyły linku potwierdzającego, są usuwane tyle dni po rejestracji. 0 je zachowuje. Konta, które się zalogowały, personel i konta utworzone przez Ciebie nigdy nie są usuwane.",
       "defaultRoleLabel": "Nowa domyślna rola użytkownika",
       "roles": {
         "subscriber": "Abonent",
@@ -5221,6 +5223,7 @@
       "adminEmail": "e-mail, adres kontaktowy, powiadomienia, właściciel",
       "outgoingMail": "smtp, serwer poczty, nadawca, adres nadawcy, wysyłka e-maili",
       "incomingMail": "imap, skrzynka odbiorcza, odpowiedzi",
+      "removeUnconfirmed": "niepotwierdzone, nieaktywne konta, czyszczenie, usuń, potwierdź e-mail",
       "defaultRole": "rejestracja, nowi użytkownicy, członkowie",
       "siteLanguage": "język, ustawienia regionalne",
       "timezone": "strefa czasowa, czas lokalny",

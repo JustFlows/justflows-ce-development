@@ -570,6 +570,23 @@ confirm link or a password reset link proved the address. Sending a link and con
 `auth.email_confirmation_sent` and `auth.email_confirmed`; a refused sign-in as
 `auth.login_failed` with the detail `email not confirmed`.
 
+### Removing accounts that never confirmed
+
+With confirmation on, **Settings → General → Membership → Remove unconfirmed
+accounts after (days)** (setting `members_remove_unconfirmed_days`, 1 to 365,
+default `0`, which keeps them) removes accounts that still wait for their link
+that many days after they registered. The core job `auth.purge-unconfirmed`
+runs daily at 03:53 and removes at most 200 accounts per site a run, oldest
+first, so a large backlog is spread over days. It only runs on sites where
+both settings are on: with confirmation off a waiting account can sign in.
+
+It never removes staff, an account that has a session, or an account without a
+pending confirmation, so confirmed accounts and accounts made by an
+administrator, a plugin, a guest checkout or a social sign-in stay. Each removal
+is an ordinary account deletion: audited as `user.deleted` with the detail
+`unconfirmed for N days`, and announced to plugins as `user.deleted`, so they
+remove or detach their own data.
+
 ## Guest accounts
 
 People who book, buy, or ask for help without signing up still get an account

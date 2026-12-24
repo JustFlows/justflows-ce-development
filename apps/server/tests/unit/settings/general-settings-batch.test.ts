@@ -41,4 +41,17 @@ describe("general settings", () => {
     });
     expect((settings.getSiteSettings.mock.calls.at(-1) as unknown[])[1]).toContain("members_confirm_email");
   });
+
+  it("reads the unconfirmed removal window and keeps it off when it is out of range (#415)", async () => {
+    await runWithRequestMemo(() => {}, async () => {
+      expect((await getGeneralSettings("site")).membersRemoveUnconfirmedDays).toBe(0);
+    });
+    for (const [raw, expected] of [[30, 30], ["7", 7], [1, 1], [365, 365], [0, 0], [366, 0], [-3, 0], ["x", 0]] as const) {
+      settings.getSiteSettings.mockResolvedValueOnce({ members_remove_unconfirmed_days: raw } as never);
+      await runWithRequestMemo(() => {}, async () => {
+        expect((await getGeneralSettings("site")).membersRemoveUnconfirmedDays).toBe(expected);
+      });
+    }
+    expect((settings.getSiteSettings.mock.calls.at(-1) as unknown[])[1]).toContain("members_remove_unconfirmed_days");
+  });
 });

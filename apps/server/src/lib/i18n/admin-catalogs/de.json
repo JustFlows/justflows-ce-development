@@ -4420,6 +4420,8 @@
       "registrationHintAfter": ". Neue Konten erhalten die unten gewählte Standardrolle. Ein unter Kommentare aktiviertes CAPTCHA ist auf diesem Formular ebenfalls Pflicht.",
       "confirmEmail": "Mitglieder bestätigen ihre E-Mail-Adresse, bevor sie sich anmelden können",
       "confirmEmailHint": "Neue Konten erhalten eine E-Mail mit einem Link. Nach dem Öffnen können sie sich anmelden. Bestehende Konten und Konten, die Sie selbst anlegen, sind nicht betroffen.",
+      "removeUnconfirmedLabel": "Nicht bestätigte Konten entfernen nach (Tagen)",
+      "removeUnconfirmedHint": "Konten, die ihren Bestätigungslink nie geöffnet haben, werden so viele Tage nach der Registrierung entfernt. Bei 0 bleiben sie bestehen. Konten, die sich angemeldet haben, Mitarbeitende und Konten, die du selbst anlegst, werden nie entfernt.",
       "defaultRoleLabel": "Standardrolle für neue Benutzer",
       "roles": {
         "subscriber": "Abonnent",
@@ -4624,6 +4626,7 @@
       "adminEmail": "E-Mail, Kontaktadresse, Benachrichtigungen, Inhaber",
       "outgoingMail": "SMTP, Mailserver, Absender, Absenderadresse, E-Mail-Versand",
       "incomingMail": "IMAP, Posteingang, Antworten, Postfach",
+      "removeUnconfirmed": "unbestätigt, veraltete Konten, bereinigen, entfernen, E-Mail bestätigen",
       "defaultRole": "Registrierung, Anmeldung, neue Benutzer, Mitglieder",
       "siteLanguage": "Sprache, Gebietsschema",
       "timezone": "Zeitzone, Uhrzeit, Ortszeit",

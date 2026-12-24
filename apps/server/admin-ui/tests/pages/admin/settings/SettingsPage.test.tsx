@@ -150,3 +150,40 @@ describe("SettingsPage sections a website switched off (#408)", () => {
     expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
   });
 });
+
+/** The "Remove unconfirmed accounts after (days)" field under Membership (#415). */
+describe("Remove unconfirmed accounts field", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(SETTINGS, { members_confirm_email: undefined, members_remove_unconfirmed_days: undefined });
+  });
+
+  it("is hidden while members do not confirm their email", async () => {
+    mockFetch("administrator");
+    renderPage();
+    await screen.findByDisplayValue("My Site");
+    expect(screen.queryByLabelText("Remove unconfirmed accounts after (days)")).toBeNull();
+  });
+
+  it("shows the stored value once confirmation is on, and saves a clamped whole number", async () => {
+    Object.assign(SETTINGS, { members_confirm_email: true, members_remove_unconfirmed_days: 30 });
+    mockFetch("administrator");
+    renderPage();
+    const field = await screen.findByLabelText("Remove unconfirmed accounts after (days)");
+    expect(field).toHaveValue(30);
+    fireEvent.change(field, { target: { value: "900" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    expect((saved.at(-1) as { members_remove_unconfirmed_days?: number }).members_remove_unconfirmed_days).toBe(365);
+  });
+
+  it("appears when confirmation is switched on, and sends 0 by default", async () => {
+    mockFetch("administrator");
+    renderPage();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Members confirm their email before they can sign in" }));
+    expect(screen.getByLabelText("Remove unconfirmed accounts after (days)")).toHaveValue(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    expect((saved.at(-1) as { members_remove_unconfirmed_days?: number }).members_remove_unconfirmed_days).toBe(0);
+  });
+});

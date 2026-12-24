@@ -38,4 +38,22 @@ describe("member email confirmation setting", () => {
     expect(stored.get("members_confirm_email")).toBe(false);
     tenant = null;
   });
+
+  /** How many days an unconfirmed account may wait before it is removed (#415). 0 keeps them. */
+  it("accepts 0 to 365 days for removing unconfirmed accounts, and nothing else (#415)", () => {
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: 0 }).success).toBe(true);
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: 365 }).success).toBe(true);
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: 366 }).success).toBe(false);
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: -1 }).success).toBe(false);
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: 2.5 }).success).toBe(false);
+    expect(SettingsSchema.safeParse({ members_remove_unconfirmed_days: "x" }).success).toBe(false);
+  });
+
+  it("stores the removal window as a site setting (#415)", async () => {
+    const result = await applySettingsChange({ members_remove_unconfirmed_days: 14 }, { siteId: "shop", userId: "u1", role: "administrator" });
+    expect(result.status).toBe(200);
+    expect(stored.get("members_remove_unconfirmed_days")).toBe(14);
+    await applySettingsChange({ members_remove_unconfirmed_days: 0 }, { siteId: "shop", userId: "u1", role: "administrator" });
+    expect(stored.get("members_remove_unconfirmed_days")).toBe(0);
+  });
 });
