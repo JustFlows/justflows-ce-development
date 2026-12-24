@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { createHash, randomUUID } from "node:crypto";
 import { getControlDb, getDb } from "../database/db.js";
+import { sqlTimestamp } from "../database/sql-time.js";
 import { getGeneralSettings } from "../settings/general-settings.js";
 import {
   buildTransportOptions,
@@ -496,7 +497,7 @@ async function createDeliveryLog(
 ): Promise<string | undefined> {
   try {
     const id = randomUUID();
-    const now = new Date().toISOString();
+    const now = sqlTimestamp();
     await (
       await getDb()
     ).run(
@@ -535,7 +536,7 @@ async function updateDeliveryLog(
 ): Promise<void> {
   if (!id) return;
   try {
-    const now = new Date().toISOString();
+    const now = sqlTimestamp();
     await (
       await getDb()
     ).run(
@@ -749,7 +750,7 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
       const delay = [60_000, 300_000, 900_000][attempt - 1]!;
       await updateDeliveryLog(logId, "deferred", {
         error: detail,
-        nextAttemptAt: new Date(Date.now() + delay).toISOString(),
+        nextAttemptAt: sqlTimestamp(new Date(Date.now() + delay)),
       });
       const { getPluginJobScheduler } = await import("../plugins/plugin-jobs.js");
       const scheduler = getPluginJobScheduler();
@@ -935,7 +936,7 @@ export async function addEmailSuppression(
       maskRecipient(email),
       messageType,
       reason,
-      new Date().toISOString(),
+      sqlTimestamp(),
     ],
   );
 }

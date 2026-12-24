@@ -45,6 +45,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The email log works on MariaDB and MySQL.** Core wrote the times of the email log, retries and suppressions in a format MariaDB and MySQL refuse, and dropped the error, so Settings → Emails showed no deliveries, failed sends were not retried and unsubscribes were not kept. The mail itself was sent. Core now writes these times like every other table does. ([#414](https://github.com/JustFlows/justflows-ce/issues/414))
+
 - **Vite 8.4 for the admin build.** Vite 8.3.0–8.3.6 had a critical advisory ([GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7)): a development server exposed on the network allowed remote code execution. The admin UI now builds with Vite 8.4.4 (`^8.3.7`). Production servers never ran the Vite dev server; developers who ran it with `--host` should update.
 - **Plugin admin screens get answers in the admin's language.** A call from a plugin's admin screen (`/ext/<id>/admin/...`) got the site default language in `request.locale`, so server messages such as validation errors came back in English on a Dutch admin. It now carries the admin user's language (the language switch's cookie, else the browser language), matched to an active site locale where one exists.
 - **Site links from network routes and jobs keep the dev port.** `ctx.network.site()` gave `http://shop.localhost` without `:3000` when called from a network route, a cross-workspace plugin call or a job on a local install, so plugin-built links to local sites did not open.
