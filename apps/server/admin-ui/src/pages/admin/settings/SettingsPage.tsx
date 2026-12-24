@@ -66,6 +66,8 @@ type GeneralState = {
   adminEmail: string;
   usersCanRegister: boolean;
   membersConfirmEmail: boolean;
+  /** Days before an unconfirmed account is removed; "0" is off. */
+  membersRemoveUnconfirmedDays: string;
   defaultRole: string;
   siteLanguage: string;
   timezone: string;
@@ -111,6 +113,7 @@ const EMPTY: GeneralState = {
   adminEmail: "",
   usersCanRegister: false,
   membersConfirmEmail: false,
+  membersRemoveUnconfirmedDays: "0",
   defaultRole: "subscriber",
   siteLanguage: "en-US",
   timezone: "UTC",
@@ -166,6 +169,7 @@ function generalFromPayload(data: SettingsPayload, fallbackName: string): Genera
     adminEmail: typeof data.admin_email === "string" ? data.admin_email : "",
     usersCanRegister: data.users_can_register === true,
     membersConfirmEmail: data.members_confirm_email === true,
+    membersRemoveUnconfirmedDays: String(data.members_remove_unconfirmed_days ?? 0),
     defaultRole: typeof data.default_role === "string" ? data.default_role : "subscriber",
     siteLanguage: typeof data.site_language === "string" ? data.site_language : "en-US",
     timezone: typeof data.timezone === "string" ? data.timezone : "UTC",
@@ -372,6 +376,7 @@ export default function SettingsPage() {
           admin_email: general.adminEmail,
           users_can_register: general.usersCanRegister,
           members_confirm_email: general.membersConfirmEmail,
+          members_remove_unconfirmed_days: Math.min(365, Math.max(0, Math.trunc(Number(general.membersRemoveUnconfirmedDays)) || 0)),
           default_role: general.defaultRole,
           site_language: general.siteLanguage,
           timezone: general.timezone,
@@ -862,6 +867,24 @@ export default function SettingsPage() {
             <span>{t("settings.membership.confirmEmail")}</span>
           </label>
           <p className="jf-field__hint">{t("settings.membership.confirmEmailHint")}</p>
+          {general.membersConfirmEmail && (
+            <div className="jf-field" style={{ maxWidth: 280 }}>
+              <label className="jf-field__label" htmlFor="jf-remove-unconfirmed">
+                {t("settings.membership.removeUnconfirmedLabel")}
+              </label>
+              <input
+                id="jf-remove-unconfirmed"
+                className="jf-input"
+                type="number"
+                min={0}
+                max={365}
+                step={1}
+                value={general.membersRemoveUnconfirmedDays}
+                onChange={(e) => patch({ membersRemoveUnconfirmedDays: e.target.value })}
+              />
+              <p className="jf-field__hint">{t("settings.membership.removeUnconfirmedHint")}</p>
+            </div>
+          )}
           <div className="jf-field" style={{ maxWidth: 280 }}>
             <label className="jf-field__label" htmlFor="jf-default-role">
               {t("settings.membership.defaultRoleLabel")}

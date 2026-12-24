@@ -4403,6 +4403,8 @@
       "registrationHintAfter": ". Las cuentas nuevas reciben el rol predeterminado de abajo. Un CAPTCHA activado en Comentarios también se exige en este formulario.",
       "confirmEmail": "Los miembros confirman su correo electrónico antes de poder iniciar sesión",
       "confirmEmailHint": "Las cuentas nuevas reciben un correo con un enlace. Pueden iniciar sesión en cuanto lo abran. Las cuentas existentes y las que crees tú no se ven afectadas.",
+      "removeUnconfirmedLabel": "Eliminar cuentas sin confirmar después de (días)",
+      "removeUnconfirmedHint": "Las cuentas que nunca abrieron su enlace de confirmación se eliminan tantos días después del registro. Con 0 se conservan. Nunca se eliminan las cuentas que iniciaron sesión, el personal ni las cuentas que creas tú.",
       "defaultRoleLabel": "Rol predeterminado de los usuarios nuevos",
       "roles": {
         "subscriber": "Suscriptor",
@@ -4607,6 +4609,7 @@
       "adminEmail": "correo, dirección de contacto, notificaciones, propietario",
       "outgoingMail": "smtp, servidor de correo, remitente, dirección de envío, envío de correo",
       "incomingMail": "imap, bandeja de entrada, respuestas, buzón",
+      "removeUnconfirmed": "sin confirmar, cuentas antiguas, limpiar, eliminar, confirmar correo",
       "defaultRole": "registro, nuevos usuarios, miembros",
       "siteLanguage": "idioma, configuración regional",
       "timezone": "zona horaria, hora local",

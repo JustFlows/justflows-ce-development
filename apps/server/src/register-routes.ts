@@ -82,6 +82,8 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
     }
     const { startCommentSpamPurgeJob } = await import("./lib/comments/comments-spam-purge.js");
     startCommentSpamPurgeJob();
+    const { startUnconfirmedPurgeJob } = await import("./lib/auth/unconfirmed-purge.js");
+    startUnconfirmedPurgeJob();
     const { startCachePurgeJob } = await import("./lib/cache/cache-purge-job.js");
     startCachePurgeJob();
     const { startDomainCheckJob } = await import("./lib/domains/custom-domains.js");

@@ -114,6 +114,7 @@ export const SETTING_ENTRIES: readonly SettingEntry[] = [
   { id: "adminEmail", path: "/admin/settings", field: "jf-admin-email", titleKey: "settings.general.adminEmailLabel" },
   { id: "outgoingMail", path: "/admin/settings", field: "jf-mail-transport", titleKey: "settings.mail.title" },
   { id: "incomingMail", path: "/admin/settings", titleKey: "settings.mail.incomingTitle" },
+  { id: "removeUnconfirmed", path: "/admin/settings", field: "jf-remove-unconfirmed", titleKey: "settings.membership.removeUnconfirmedLabel" },
   { id: "defaultRole", path: "/admin/settings", field: "jf-default-role", titleKey: "settings.membership.defaultRoleLabel" },
   { id: "siteLanguage", path: "/admin/settings", field: "jf-site-language", titleKey: "settings.locale.siteLanguageLabel" },
   { id: "timezone", path: "/admin/settings", field: "jf-tz", titleKey: "settings.locale.timezoneLabel" },

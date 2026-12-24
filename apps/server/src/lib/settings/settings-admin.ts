@@ -55,6 +55,7 @@ export const SettingsSchema = z.object({
   admin_email: z.string().email().optional(),
   users_can_register: z.boolean().optional(),
   members_confirm_email: z.boolean().optional(),
+  members_remove_unconfirmed_days: z.number().int().min(0).max(365).optional(),
   default_role: z.string().regex(STORED_ROLE_ID).optional(),
   password_reset_enabled: z.boolean().optional(),
   password_reset_roles: z.array(z.string().regex(STORED_ROLE_ID)).max(32).optional(),
@@ -187,6 +188,7 @@ export async function getSettingsPayload(opts: { isAdmin: boolean }): Promise<Re
     admin_email: general.adminEmail,
     users_can_register: general.usersCanRegister,
     members_confirm_email: general.membersConfirmEmail,
+    members_remove_unconfirmed_days: general.membersRemoveUnconfirmedDays,
     default_role: general.defaultRole,
     assignable_roles: (await listAssignableRoles()).map(({ id, label }) => ({ id, label })),
     password_reset_enabled: general.passwordResetEnabled,
@@ -318,6 +320,8 @@ export async function applySettingsChange(
     settingsToUpdate.push(["users_can_register", body.users_can_register]);
   if (body.members_confirm_email !== undefined)
     settingsToUpdate.push(["members_confirm_email", body.members_confirm_email]);
+  if (body.members_remove_unconfirmed_days !== undefined)
+    settingsToUpdate.push(["members_remove_unconfirmed_days", body.members_remove_unconfirmed_days]);
   if (body.default_role !== undefined) settingsToUpdate.push(["default_role", body.default_role]);
   if (body.password_reset_enabled !== undefined)
     settingsToUpdate.push(["password_reset_enabled", body.password_reset_enabled]);

@@ -4844,6 +4844,8 @@
       "registrationHintAfter": ". New accounts receive the default role below. A CAPTCHA turned on under Discussion is required on this form too.",
       "confirmEmail": "Members confirm their email before they can sign in",
       "confirmEmailHint": "New accounts get an email with a link. They can sign in once they open it. Accounts that already exist, and accounts you create yourself, are not affected.",
+      "removeUnconfirmedLabel": "Remove unconfirmed accounts after (days)",
+      "removeUnconfirmedHint": "Accounts that never opened their confirmation link are removed this many days after they signed up. 0 keeps them. Accounts that signed in, staff and accounts you create are never removed.",
       "defaultRoleLabel": "New User Default Role",
       "roles": {
         "subscriber": "Subscriber",
@@ -5051,6 +5053,7 @@
       "adminEmail": "email, contact address, notifications, owner",
       "outgoingMail": "smtp, mail server, sender, from address, email delivery",
       "incomingMail": "imap, inbox, replies, mailbox",
+      "removeUnconfirmed": "unconfirmed, stale accounts, clean up, remove, verify email",
       "defaultRole": "sign up, registration, new users, members, join",
       "siteLanguage": "language, locale",
       "timezone": "time zone, clock, local time",
