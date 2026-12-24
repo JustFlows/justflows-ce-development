@@ -28,6 +28,7 @@ interface UserRow {
   role: string;
   password_hash: string;
   token_version: number;
+  email_confirmed_at?: string;
 }
 
 interface ResetRow {
@@ -52,6 +53,8 @@ let users: UserRow[];
 let resets: ResetRow[];
 let confirmations: ConfirmRow[] = [];
 let sentMail: { to: string; subject: string; text: string; key?: string }[];
+/** When true, template mail fails the way an unreachable mail server does. */
+let mailDown = false;
 let deviceSessions: Array<{ id: string; user_id: string; site_id: string }> = [];
 
 let settings = {
@@ -131,8 +134,13 @@ const fakeDb = {
       return;
     }
     if (/^DELETE FROM email_confirmations WHERE user_id/i.test(sql)) {
-      const [userId] = params as string[];
-      confirmations = confirmations.filter((c) => c.user_id !== userId);
+      await this.execute(sql, params);
+      return;
+    }
+    if (/^UPDATE users SET email_confirmed_at/i.test(sql)) {
+      const [at, userId] = params as string[];
+      const row = users.find((user) => user.id === userId);
+      if (row) row.email_confirmed_at = at;
       return;
     }
     if (/^INSERT INTO password_resets/i.test(sql)) {
@@ -187,6 +195,12 @@ const fakeDb = {
     // audit_log inserts and anything else: no-op.
   },
   async execute(sql: string, params: unknown[] = []): Promise<number> {
+    if (/^DELETE FROM email_confirmations WHERE user_id/i.test(sql)) {
+      const [userId] = params as string[];
+      const before = confirmations.length;
+      confirmations = confirmations.filter((c) => c.user_id !== userId);
+      return before - confirmations.length;
+    }
     if (/^DELETE FROM email_confirmations WHERE token_hash/i.test(sql)) {
       const [tokenHash] = params as string[];
       const before = confirmations.length;
@@ -232,6 +246,7 @@ vi.mock("../../../../src/lib/email/mail.js", () => ({
     return { ok: true };
   },
   sendTemplateMail: async (msg: { to: string; key: string; values: Record<string, string> }) => {
+    if (mailDown) return { ok: false, error: "connect ECONNREFUSED" };
     sentMail.push({
       to: msg.to,
       key: msg.key,
@@ -379,6 +394,7 @@ afterAll(() => {
 beforeEach(async () => {
   quota.full = false;
   resetRateLimits();
+  mailDown = false;
   sentMail = [];
   resets = [];
   confirmations = [];
@@ -943,6 +959,18 @@ describe("member email confirmation", () => {
     expect(confirmations).toEqual([expect.objectContaining({ user_id: user.id, token_hash: createHash("sha256").update(token).digest("hex") })]);
   });
 
+  it("keeps the account pending when the confirm email cannot be sent, and says so with a code", async () => {
+    mailDown = true;
+    const res = await register();
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe("confirmation_not_sent");
+    expect(res.setCookie.some((c) => c.startsWith("jf_session="))).toBe(false);
+    expect(users.some((u) => u.email === "new@example.com")).toBe(true);
+    /** Signing in later with the right password leads to a new link. */
+    mailDown = false;
+    expect((await signIn("new@example.com")).body.code).toBe("email_unconfirmed");
+  });
+
   it("answers a new account the same way as a guest's address", async () => {
     users.push({ id: "44444444-4444-4444-8444-444444444444", site_id: SITE_ID, email: "guest@example.com", display_name: "Guest", role: "guest", password_hash: "!guest", token_version: 0 });
     const fresh = await register("new@example.com");
@@ -968,6 +996,7 @@ describe("member email confirmation", () => {
     expect(res.body).toEqual({ ok: true });
     expect(res.setCookie.some((c) => c.startsWith("jf_session="))).toBe(false);
     expect(confirmations).toHaveLength(0);
+    expect(users.find((user) => user.email === "new@example.com")?.email_confirmed_at).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     await flush();
     expect(sentMail.some((m) => m.key === "core.account-created" && m.to === "new@example.com")).toBe(true);
     const signedIn = await signIn("new@example.com");
@@ -1032,7 +1061,17 @@ describe("member email confirmation", () => {
     const reset = await post("/api/auth/password/reset", { token: tokenFromMail(), newPassword: "a-brand-new-password-9" }, await (async () => { const jar = new Jar(); await get("/api/auth/csrf", jar); return jar; })());
     expect(reset.status).toBe(200);
     expect(confirmations).toHaveLength(0);
+    expect(users.find((user) => user.email === "new@example.com")?.email_confirmed_at).toBeTruthy();
     expect((await signIn("new@example.com", "a-brand-new-password-9")).status).toBe(200);
+  });
+
+  it("leaves an account that never had to confirm unmarked after a password reset", async () => {
+    await requestReset("person@example.com");
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    const reset = await post("/api/auth/password/reset", { token: tokenFromMail(), newPassword: "a-brand-new-password-9" }, jar);
+    expect(reset.status).toBe(200);
+    expect(users.find((user) => user.email === "person@example.com")?.email_confirmed_at).toBeUndefined();
   });
 
   it("never holds back an account that has no pending confirmation", async () => {

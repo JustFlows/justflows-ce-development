@@ -232,3 +232,39 @@ describe("UsersPage paging and search", () => {
     expect(await screen.findByText("Member on page 1")).toBeInTheDocument();
   });
 });
+
+describe("UsersPage with unconfirmed accounts", () => {
+  const PENDING = { id: "pending-1", email: "new@example.com", username: "new", display_name: "New Member", role: "subscriber", created_at: "2026-01-04T00:00:00.000Z" };
+  const asked: string[] = [];
+
+  beforeEach(() => {
+    asked.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const path = String(input);
+        if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role: "administrator" });
+        if (path.startsWith("/api/users?")) {
+          asked.push(path);
+          const only = new URL(path, "http://x").searchParams.get("unconfirmed") === "1";
+          const pending = { ...PENDING, emailUnconfirmed: true } as unknown as Record<string, string>;
+          return jsonResponse(usersAnswer(only ? [pending] : [...USERS, pending], { unconfirmed: 1 }));
+        }
+        return jsonResponse({});
+      }),
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("marks an unconfirmed account and filters the list down to them", async () => {
+    renderPage();
+    const row = (await screen.findByText("New Member")).closest("tr")!;
+    expect(within(row).getByText("Unconfirmed")).toBeInTheDocument();
+    expect(within(screen.getByText("Member One").closest("tr")!).queryByText("Unconfirmed")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("switch", { name: /Only unconfirmed accounts \(1\)/ }));
+    await waitFor(() => expect(screen.queryByText("Member One")).not.toBeInTheDocument());
+    expect(screen.getByText("New Member")).toBeInTheDocument();
+    expect(asked.at(-1)).toContain("unconfirmed=1");
+  });
+});

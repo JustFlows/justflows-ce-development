@@ -100,8 +100,8 @@ describe("Platform → Site users list", () => {
     await fetch(`${base}/sites/site-a/users?page=1&guests=0`);
     await fetch(`${base}/sites/site-a/users`);
     expect(mocks.siteUsers).toEqual([
-      ["site-a", { page: 2, pageSize: 25, guests: true, search: "ada" }],
-      ["site-a", { page: 1, pageSize: 50, guests: false, search: "" }],
+      ["site-a", { page: 2, pageSize: 25, guests: true, unconfirmed: false, search: "ada" }],
+      ["site-a", { page: 1, pageSize: 50, guests: false, unconfirmed: false, search: "" }],
       ["site-a", null],
     ]);
   });

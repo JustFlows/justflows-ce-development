@@ -116,14 +116,27 @@ export async function redeemEmailConfirmation(token: string, siteId: string): Pr
   /** Only the request that removes the row confirms, so a link used twice at once confirms once. */
   const removed = await db.execute("DELETE FROM email_confirmations WHERE token_hash = ?", [hash]);
   if (removed === 0) return null;
+  await markEmailConfirmed(db, String(row.user_id));
   return { userId: String(row.user_id), siteId: String(row.site_id) };
 }
 
-/** The address was proven another way (a password reset link reached the mailbox). */
+/**
+ * Record when the address was proven, for the Users screen. A missing column
+ * (migration 0078 not run) must not undo a confirmation that already happened.
+ */
+async function markEmailConfirmed(db: Awaited<ReturnType<typeof getDb>>, userId: string): Promise<void> {
+  await db.run("UPDATE users SET email_confirmed_at = ? WHERE id = ?", [sqlTime(new Date()), userId]).catch(() => undefined);
+}
+
+/**
+ * The address was proven another way (a password reset link reached the
+ * mailbox). A pending account becomes confirmed; others are left as they are.
+ */
 export async function clearEmailConfirmation(userId: string): Promise<void> {
   try {
     const db = await getDb();
-    await db.run("DELETE FROM email_confirmations WHERE user_id = ?", [userId]);
+    const removed = await db.execute("DELETE FROM email_confirmations WHERE user_id = ?", [userId]);
+    if (removed > 0) await markEmailConfirmed(db, userId);
   } catch {
     /** No table yet means nothing is pending. */
   }

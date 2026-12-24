@@ -229,6 +229,40 @@ describe("EditUserPage detail sections", () => {
   });
 });
 
+describe("EditUserPage email confirmation", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function withConfirmation(emailConfirmation: Record<string, unknown> | undefined) {
+    mockFetch("administrator", (input) =>
+      String(input) === "/api/users/member-1" ? jsonResponse({ user: { ...USER, emailConfirmation } }) : undefined,
+    );
+  }
+
+  it("shows an account that waits for its link as unconfirmed, with when the link was sent", async () => {
+    withConfirmation({ status: "unconfirmed", confirmedAt: null, linkSentAt: "2026-01-02T00:00:00.000Z", linkExpiresAt: "2026-01-05T00:00:00.000Z" });
+    renderPage();
+    expect(await screen.findByText("member-1")).toBeInTheDocument();
+    const row = screen.getByText("Email confirmation").closest(".jf-meta__row")!;
+    expect(row).toHaveTextContent("Unconfirmed");
+    expect(row).toHaveTextContent(/link sent .+, valid until .+/);
+  });
+
+  it("shows when a confirmed account confirmed", async () => {
+    withConfirmation({ status: "confirmed", confirmedAt: "2026-01-03T00:00:00.000Z", linkSentAt: null, linkExpiresAt: null });
+    renderPage();
+    expect(await screen.findByText("member-1")).toBeInTheDocument();
+    expect(screen.getByText("Email confirmation").closest(".jf-meta__row")).toHaveTextContent(/Confirmed on .+/);
+    expect(screen.queryByText("Unconfirmed")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing for an account that never had to confirm", async () => {
+    withConfirmation(undefined);
+    renderPage();
+    expect(await screen.findByText("member-1")).toBeInTheDocument();
+    expect(screen.queryByText("Email confirmation")).not.toBeInTheDocument();
+  });
+});
+
 describe("EditUserPage email and username", () => {
   afterEach(() => vi.unstubAllGlobals());
 
