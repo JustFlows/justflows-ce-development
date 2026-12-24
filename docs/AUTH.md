@@ -59,6 +59,18 @@ Unauthenticated visits to the admin redirect to `<admin path>/login`, never to
 `/login`. Signing out of the admin returns to the same page. Staff invitation
 emails link to `<admin path>/login`; member invitations link to `/login`.
 
+
+## Sign-in limits
+
+Only failed sign-ins count ([#416](https://github.com/JustFlows/justflows-ce/issues/416)): an unknown account, a wrong password, a staff account outside the admin sign-in, a wrong second-factor code or recovery code, and a refused passkey. People who share an address (an office, a mobile carrier's NAT, the shoppers of a frontend client) never use up each other's limit by signing in correctly.
+
+- **Per address:** 50 failed sign-ins in 15 minutes, across accounts. Password and passkey sign-ins share it.
+- **Per account:** 10 failed sign-ins in 15 minutes, from any address. A successful sign-in clears the account's count.
+- Each window that is used up makes the next one longer (up to 8 times), and the answer carries `Retry-After`.
+- An attempt takes its slot before the password is checked and gives it back when it did not fail (a second-factor prompt, an unconfirmed email, a server error), so a burst of parallel guesses cannot pass the check together.
+- A coarse ceiling of 100 sign-in requests per address in 15 minutes stays in front of both.
+
+For a frontend client the address is the shopper's (`X-Justflows-Shopper-IP`), so each shopper has their own per-address limit.
 ## While the site is offline or in maintenance
 
 When the site is in maintenance mode or not yet public (Settings → Site

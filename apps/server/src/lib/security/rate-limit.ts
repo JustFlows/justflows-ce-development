@@ -109,6 +109,24 @@ export function consumeRateLimit(key: string, maxAttempts: number, windowMs: num
   return true;
 }
 
+/**
+ * Give back one attempt that `consumeRateLimit` counted, for limits that only
+ * mean to count failures: the attempt is counted first, so parallel requests
+ * cannot all slip past the check, and returned once it did not fail. A window
+ * that is no longer at its limit is no longer exhausted, so it adds no strike.
+ */
+export function refundRateLimit(key: string): void {
+  const bucket = buckets.get(key);
+  if (!bucket || Date.now() >= bucket.resetAt || bucket.count === 0) return;
+  bucket.count -= 1;
+  bucket.exhausted = false;
+}
+
+/** Forget one key's count and back-off, for example an account's failures after it signs in. */
+export function clearRateLimit(key: string): void {
+  buckets.delete(key);
+}
+
 /** Seconds until this key may try again, for a Retry-After header. */
 export function rateLimitRetryAfter(key: string): number {
   const bucket = buckets.get(key);
