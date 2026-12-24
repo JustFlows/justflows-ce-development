@@ -186,7 +186,8 @@ export async function processForgotPassword(
     const result = await sendTemplateMail({
       to: user.email,
       key: "core.password-reset",
-      values: { display_name: user.display_name || user.email, action_url: link, expiration: `${minutes} minutes` },
+      values: { display_name: user.display_name || user.email, action_url: link },
+      durations: { expiration: minutes },
     });
 
     void auditLog({
@@ -241,7 +242,8 @@ export async function sendPasswordSetup(
   const result = await sendTemplateMail({
     to: user.email,
     key: "core.account-invite",
-    values: { display_name: user.display_name || user.email, action_url: link, expiration: "3 days", username: user.username },
+    values: { display_name: user.display_name || user.email, action_url: link, username: user.username },
+    durations: { expiration: PASSWORD_SETUP_TTL_MINUTES },
   });
   void auditLog({
     siteId,

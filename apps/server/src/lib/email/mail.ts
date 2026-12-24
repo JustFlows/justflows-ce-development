@@ -795,6 +795,9 @@ export async function sendTemplateMail(input: {
   to: string;
   key: string;
   values: Record<string, string>;
+  /** Durations in minutes, written in the email's language (see `formatDuration`). */
+  durations?: Record<string, number>;
+  /** The email's language. Without it, an email to a member during a frontend client's request uses the shopper's language (#417), else the site default. */
   locale?: string;
   replyTo?: string;
   /** Replaces the saved template for this send. Still wrapped in the site design. */
@@ -806,7 +809,8 @@ export async function sendTemplateMail(input: {
   if (!siteId) return { ok: false, error: "No site found" };
   const general = await getGeneralSettings();
   const content = clampTemplateContent(input.content);
-  const { checkEmailDesignOverride, renderEmailTemplate } = await import("./email-templates.js");
+  const { checkEmailDesignOverride, renderEmailTemplate, templateMailLocale } = await import("./email-templates.js");
+  const locale = templateMailLocale(input.key, input.locale);
   let design: ReturnType<typeof checkEmailDesignOverride>;
   try {
     design = checkEmailDesignOverride(input.content?.design);
@@ -816,7 +820,8 @@ export async function sendTemplateMail(input: {
   const rendered = await renderEmailTemplate({
     siteId,
     key: input.key,
-    locale: input.locale,
+    locale,
+    ...(input.durations ? { durations: input.durations } : {}),
     values: {
       site_name: await siteName(),
       support_email: general.adminEmail,

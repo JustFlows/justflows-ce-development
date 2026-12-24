@@ -77,6 +77,7 @@ const fakeDb = {
     return [] as T[];
   },
   async run(sql: string, params: unknown[] = []): Promise<void> {
+    if (/^INSERT INTO users\b/i.test(sql)) insertedUsers.push(params);
     if (/^INSERT INTO user_sessions/i.test(sql)) {
       const [id, userId, siteId, , , , , expiresAt] = params as string[];
       deviceSessions.push({
@@ -111,6 +112,8 @@ const fakeDb = {
   async close(): Promise<void> {},
 };
 
+/** The parameters of each account a test registered: id, site, email, username, display name, ... */
+const insertedUsers: unknown[][] = [];
 vi.mock("../../../../src/lib/database/db.js", () => ({
   getDb: async () => fakeDb,
   getControlDb: async () => fakeDb,
@@ -298,8 +301,8 @@ beforeAll(async () => {
     res.json({ userId: req.session?.userId ?? null, ip: req.ip, client: req.frontendClient?.name ?? null }),
   );
   app.get("/api/probe/link", async (_req, res) => {
-    const { frontendAccountLink } = await import("../../../../src/lib/auth/frontend-shoppers.js");
-    res.json({ link: frontendAccountLink("sign-in") });
+    const { frontendAccountLink, frontendShopperLocale } = await import("../../../../src/lib/auth/frontend-shoppers.js");
+    res.json({ link: frontendAccountLink("sign-in"), locale: frontendShopperLocale() });
   });
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((r) => server.once("listening", r));
@@ -419,6 +422,8 @@ describe("member capabilities from plugins (justflows-ce#412)", () => {
     expect(res.status).toBe(201);
     expect(res.body.shopperToken).toMatch(/^jfs_/);
     expect(res.cookies).toEqual([]);
+    /** No name given: none stored, rather than the username the frontend made up (#417). */
+    expect(insertedUsers.at(-1)?.[4]).toBe("");
   });
 
   it("keeps registration closed to a frontend client when the default role holds a staff capability", async () => {
@@ -503,6 +508,15 @@ describe("guests and the frontend client key", () => {
     expect((await call("GET", "/api/probe/link", frontend())).body.link).toBe("https://shop.example/account?action=sign-in");
     expect((await call("GET", "/api/probe/link")).body.link).toBeNull();
     expect((await call("GET", "/api/probe/link", { authorization: `Bearer ${MANAGEMENT}` })).body.link).toBeNull();
+  });
+
+  it("carries the shopper's language for the rest of the request and on its links (#417)", async () => {
+    const english = await call("GET", "/api/probe/link", frontend(undefined, STOREFRONT, { "x-justflows-shopper-locale": "en-nl" }));
+    expect(english.body).toEqual({ link: "https://shop.example/account?action=sign-in&locale=en-NL", locale: "en-NL" });
+    const junk = await call("GET", "/api/probe/link", frontend(undefined, STOREFRONT, { "x-justflows-shopper-locale": "en-NL\"><x" }));
+    expect(junk.body).toEqual({ link: "https://shop.example/account?action=sign-in", locale: null });
+    expect((await call("GET", "/api/probe/link", { "x-justflows-shopper-locale": "en-NL" })).body).toEqual({ link: null, locale: null });
+    expect((await call("GET", "/api/probe/link", { authorization: `Bearer ${MANAGEMENT}`, "x-justflows-shopper-locale": "en-NL" })).body.locale).toBeNull();
   });
 
   it("leaves a management key to the routes' own checks", async () => {

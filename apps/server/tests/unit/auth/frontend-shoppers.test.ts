@@ -11,6 +11,9 @@ const {
   forwardedShopperIp,
   frontendAccountLink,
   frontendAccountUrl,
+  frontendShopperLocale,
+  forwardedShopperLocale,
+  memberMailNames,
   normalizeFrontendAccountUrl,
   runWithFrontendLinks,
   shopperTokenExpiry,
@@ -66,7 +69,7 @@ describe("forwarded shopper details", () => {
   });
 
   it("are all kept away from plugin code", () => {
-    expect(FRONTEND_CLIENT_HEADERS).toEqual(["x-justflows-shopper", "x-justflows-shopper-ip", "x-justflows-shopper-agent"]);
+    expect(FRONTEND_CLIENT_HEADERS).toEqual(["x-justflows-shopper", "x-justflows-shopper-ip", "x-justflows-shopper-agent", "x-justflows-shopper-locale"]);
   });
 });
 
@@ -99,5 +102,52 @@ describe("the frontend's account page", () => {
     });
     expect(url).toBe("https://shop.example/account");
     expect(runWithFrontendLinks(null, () => frontendAccountUrl())).toBeNull();
+  });
+});
+
+describe("the shopper's language (#417)", () => {
+  it("takes a well-formed BCP 47 tag in canonical case, and nothing else", () => {
+    expect(forwardedShopperLocale(" en-nl ")).toBe("en-NL");
+    expect(forwardedShopperLocale("nl")).toBe("nl");
+    expect(forwardedShopperLocale("zh-Hant-TW")).toBe("zh-Hant-TW");
+    for (const bad of [undefined, 5, "", "e", "en_NL", "en-NL;q=1", "x".repeat(40), "<script>", "en--NL"]) {
+      expect(forwardedShopperLocale(bad)).toBeNull();
+    }
+  });
+
+  it("is known for the rest of the request and carried on account links", () => {
+    expect(frontendShopperLocale()).toBeNull();
+    runWithFrontendLinks("https://shop.example/account", () => {
+      expect(frontendShopperLocale()).toBe("en-NL");
+      const link = new URL(frontendAccountLink("confirm-email", "tok")!);
+      expect(link.origin + link.pathname).toBe("https://shop.example/account");
+      expect(Object.fromEntries(link.searchParams)).toEqual({ action: "confirm-email", token: "tok", locale: "en-NL" });
+    }, "en-NL");
+    runWithFrontendLinks("https://shop.example/account", () => {
+      expect(frontendAccountLink("sign-in")).toBe("https://shop.example/account?action=sign-in");
+    });
+  });
+
+  it("works without an account page: emails use the language, links stay on this site", () => {
+    runWithFrontendLinks(null, () => {
+      expect(frontendShopperLocale()).toBe("nl-NL");
+      expect(frontendAccountUrl()).toBeNull();
+      expect(frontendAccountLink("sign-in")).toBeNull();
+    }, "nl-NL");
+    expect(runWithFrontendLinks(null, () => frontendShopperLocale())).toBeNull();
+  });
+});
+
+describe("memberMailNames (#417)", () => {
+  it("leaves a frontend client's made-up username out of member emails", () => {
+    expect(memberMailNames({ display_name: "shopper-0123abcd456789ef", username: "shopper-0123abcd456789ef" }, true)).toEqual({ displayName: "", username: "" });
+    expect(memberMailNames({ display_name: " Sanne ", username: "shopper-1" }, true)).toEqual({ displayName: "Sanne", username: "" });
+    expect(memberMailNames({ display_name: "", username: "shopper-1" }, true)).toEqual({ displayName: "", username: "" });
+  });
+
+  it("keeps the site's own behaviour: the name, else the username", () => {
+    expect(memberMailNames({ display_name: "Sam", username: "sam" }, false)).toEqual({ displayName: "Sam", username: "sam" });
+    expect(memberMailNames({ display_name: "", username: "sam" }, false)).toEqual({ displayName: "sam", username: "sam" });
+    expect(memberMailNames({}, false)).toEqual({ displayName: "", username: "" });
   });
 });

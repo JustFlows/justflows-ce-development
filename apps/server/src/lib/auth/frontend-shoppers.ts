@@ -31,7 +31,9 @@ export const SHOPPER_IP_HEADER = "x-justflows-shopper-ip";
 export const SHOPPER_AGENT_HEADER = "x-justflows-shopper-agent";
 
 /** Request headers that belong to the frontend client exchange and never reach plugin code. */
-export const FRONTEND_CLIENT_HEADERS: readonly string[] = [SHOPPER_TOKEN_HEADER, SHOPPER_IP_HEADER, SHOPPER_AGENT_HEADER];
+/** The shopper's language as a BCP 47 tag, for the emails sent during the request and their links (#417). */
+export const SHOPPER_LOCALE_HEADER = "x-justflows-shopper-locale";
+export const FRONTEND_CLIENT_HEADERS: readonly string[] = [SHOPPER_TOKEN_HEADER, SHOPPER_IP_HEADER, SHOPPER_AGENT_HEADER, SHOPPER_LOCALE_HEADER];
 
 /** Issue a shopper token for a device session opened by frontend client `keyId`. */
 export function createShopperToken(payload: Omit<SessionPayload, "iat" | "fc">, keyId: string): string {
@@ -60,6 +62,21 @@ export function forwardedShopperIp(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const ip = value.trim();
   return ip.length <= 64 && isIP(ip) ? ip : null;
+}
+
+/**
+ * A forwarded shopper language: a well-formed BCP 47 tag such as `en-NL`, in
+ * its canonical case, or null for anything else.
+ */
+export function forwardedShopperLocale(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const tag = value.trim();
+  if (tag.length > 35 || !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(tag)) return null;
+  try {
+    return Intl.getCanonicalLocales(tag)[0] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** A forwarded shopper user agent, trimmed to what the device session stores. */
@@ -94,11 +111,22 @@ export function normalizeFrontendAccountUrl(value: unknown): string | null {
 /** What a link from an email asks the frontend's account page to do. */
 export type FrontendAccountAction = "reset-password" | "set-password" | "sign-in" | "confirm-email";
 
-const frontendLinks = new AsyncLocalStorage<{ accountUrl: string }>();
+const frontendLinks = new AsyncLocalStorage<{ accountUrl: string | null; locale: string | null }>();
 
-/** Run the rest of a frontend client's request with its account page as the target of email links. */
-export function runWithFrontendLinks<T>(accountUrl: string | null, fn: () => T): T {
-  return accountUrl ? frontendLinks.run({ accountUrl }, fn) : fn();
+/**
+ * Run the rest of a frontend client's request with its account page as the
+ * target of email links, and the shopper's language for the emails to them.
+ * @param accountUrl the client's account page, or null when it has none
+ * @param fn the rest of the request
+ * @param locale the shopper's language (`X-Justflows-Shopper-Locale`), or null
+ */
+export function runWithFrontendLinks<T>(accountUrl: string | null, fn: () => T, locale: string | null = null): T {
+  return accountUrl || locale ? frontendLinks.run({ accountUrl, locale }, fn) : fn();
+}
+
+/** The shopper's language for this frontend client request, or null (#417). */
+export function frontendShopperLocale(): string | null {
+  return frontendLinks.getStore()?.locale ?? null;
 }
 
 /** The account page of the frontend client that made this request, or null outside such a request. */
@@ -108,14 +136,31 @@ export function frontendAccountUrl(): string | null {
 
 /**
  * The link an email sent during this request uses for a member, when a
- * frontend client made the request: its account page with `action` and, for a
- * password or confirm link, `token`. Null outside such a request.
+ * frontend client made the request: its account page with `action`, for a
+ * password or confirm link `token`, and the shopper's `locale` when the client
+ * sent one. Null outside such a request.
  */
 export function frontendAccountLink(action: FrontendAccountAction, token?: string): string | null {
   const store = frontendLinks.getStore();
-  if (!store) return null;
+  if (!store?.accountUrl) return null;
   const url = new URL(store.accountUrl);
   url.searchParams.set("action", action);
   if (token) url.searchParams.set("token", token);
+  /** The shopper's language, so the frontend opens its account page in it (#417). */
+  if (store.locale) url.searchParams.set("locale", store.locale);
   return url.toString();
+}
+
+/**
+ * The name and username a member email shows. A frontend client makes up
+ * the username and its members never see it, so for its requests the email
+ * leaves the username out, and the name too unless the member gave one (#417).
+ * @param user the account's stored name and username
+ * @param frontend whether a frontend client made the request
+ */
+export function memberMailNames(user: { display_name?: unknown; username?: unknown }, frontend: boolean): { displayName: string; username: string } {
+  const username = typeof user.username === "string" ? user.username : "";
+  const name = typeof user.display_name === "string" ? user.display_name.trim() : "";
+  if (frontend) return { displayName: name === username ? "" : name, username: "" };
+  return { displayName: name || username, username };
 }

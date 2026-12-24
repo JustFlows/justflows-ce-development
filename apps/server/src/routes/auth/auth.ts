@@ -32,7 +32,7 @@ import {
 } from "../../lib/auth/password-reset.js";
 import { clearUserResets, hashResetToken } from "../../lib/auth/password-reset-db.js";
 import { emitAuthEvent, finishFrontendSignIn, finishSignIn } from "../../lib/auth/sign-in.js";
-import { frontendAccountLink } from "../../lib/auth/frontend-shoppers.js";
+import { frontendAccountLink, memberMailNames } from "../../lib/auth/frontend-shoppers.js";
 
 /** Whether `role` lands an account in the admin app: the staff side. */
 async function isStaffRole(role: string, siteId: string): Promise<boolean> {
@@ -580,7 +580,8 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
 
   const email = parsed.data.email.toLowerCase().trim();
   const username = parsed.data.username.trim();
-  const displayName = (parsed.data.displayName ?? username).trim();
+  /** A frontend client's member without a name gets none, rather than the username it made up (#417). */
+  const displayName = (parsed.data.displayName ?? (req.frontendClient ? "" : username)).trim();
 
   if (!consumeRateLimit(`register:email:${email}`, 5, 15 * 60 * 1000)) {
     res.status(429).json({ error: "Too many registration attempts. Try again later." });
@@ -741,7 +742,7 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
     }
 
     const welcomeLink = welcomeLoginUrl(origin);
-    void notifyAdmin().then(() => sendWelcomeMail({ email, displayName, username }, welcomeLink));
+    void notifyAdmin().then(() => sendWelcomeMail({ email, ...memberMailNames({ display_name: displayName, username }, Boolean(req.frontendClient)) }, welcomeLink));
 
     if (issued) {
       res.status(201).json({ ok: true, role: general.defaultRole, ...issued });
@@ -925,7 +926,7 @@ router.post("/email/confirm", emailConfirmRequestLimit, closedToMembers, async (
       ...auditContext(req),
       detail: "confirmed via emailed link",
     });
-    if (user) sendWelcomeMail({ email: String(user.email), displayName: String(user.display_name || user.username), username: String(user.username) });
+    if (user) sendWelcomeMail({ email: String(user.email), ...memberMailNames(user, Boolean(req.frontendClient)) });
     res.json({ ok: true });
   } catch (err) {
     console.error("Email confirm error", err);
@@ -971,7 +972,7 @@ router.post("/email/confirm/resend", emailConfirmRequestLimit, closedToMembers, 
     const user = rows[0];
     if (!user) return;
     const { sendEmailConfirmation } = await import("../../lib/auth/email-confirmation.js");
-    await sendEmailConfirmation({ id: String(user.id), siteId, email: String(user.email), displayName: String(user.display_name || user.username) });
+    await sendEmailConfirmation({ id: String(user.id), siteId, email: String(user.email), displayName: memberMailNames(user, Boolean(req.frontendClient)).displayName });
   })().catch((err) => console.error("Confirm link resend failed:", err));
   res.json({ ok: true });
 });
