@@ -1160,6 +1160,12 @@ sees the header `x-jf-plugin-caller` (set only on in-process calls; the host
 strips it from HTTP requests) and still decides who may read what. See
 [Multisite](MULTISITE.md) for the full rules.
 
+When the target site needs its own database and that database is not ready
+or cannot be opened, the call answers `503` with code `site_unavailable`, and
+`ctx.databases.forSite(siteId)` throws: the work never runs on the caller's
+database or the installation database instead. Treat it as a temporary
+failure and retry later.
+
 ```ts
 const response = await ctx.plugins?.call("justflows.shop", {
   method: "GET",
