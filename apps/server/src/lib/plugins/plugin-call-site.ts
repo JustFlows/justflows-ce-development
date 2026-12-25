@@ -5,7 +5,7 @@ import { getControlDb, getDb, runWithDatabase } from "../database/db.js";
 import { getTenantContext, runWithTenant, type TenantRequestContext } from "../tenancy/context.js";
 import { installationRootSiteId } from "../tenancy/registry.js";
 import { pluginsTurnedOff } from "../tenancy/site-features.js";
-import { runWithSiteDatabase } from "../tenancy/provision.js";
+import { runWithSiteDatabase, SiteDatabaseUnavailableError } from "../tenancy/provision.js";
 import { auditLog } from "../security/audit-log.js";
 import { currentDelegate } from "../security/delegated-call.js";
 import type { PluginCallingSite, PluginSiteCall } from "@justflows/plugin-api";
@@ -47,6 +47,11 @@ export function crossWorkspaceCallAllowed(
 
 function refused(): PluginHttpResponse {
   return { status: 403, body: { error: { code: "forbidden", message: "That site is not in this workspace." } } };
+}
+
+/** The target site needs its own database and that cannot be opened now. */
+function siteUnavailable(): PluginHttpResponse {
+  return { status: 503, body: { error: { code: "site_unavailable", message: "That site is not available right now." } } };
 }
 
 /**
@@ -132,6 +137,9 @@ export async function runPluginCallForSite(
       context.activePluginIds = null;
     }
     return runWithTenant(context, fn);
+  }).catch((err: unknown) => {
+    if (err instanceof SiteDatabaseUnavailableError) return siteUnavailable();
+    throw err;
   });
 }
 

@@ -41,6 +41,8 @@ The connection uses the same driver as the installation (PostgreSQL, MySQL, or M
 
 Creating the database uses the account you enter. That account needs permission to connect, and to `CREATE DATABASE` when the database does not exist yet. A failure is stored on that workspace only.
 
+A site that needs its own database never falls back to another one. When that database is not ready or cannot be opened, requests to the site answer as unavailable, work the installation does for the site (such as a plugin on the main site calling it, `ctx.databases.forSite`, background jobs, or adding a site to that workspace) is refused, and nothing is read from or written to the installation database or the caller's database instead. A plugin call to such a site answers `503` with code `site_unavailable`.
+
 ## Users
 
 ### Owner account

@@ -15,7 +15,10 @@ vi.mock("../../../src/lib/database/db.js", () => ({
   runWithDatabase: (_db: unknown, fn: () => unknown) => fn(),
 }));
 vi.mock("../../../src/lib/tenancy/registry.js", () => ({ installationRootSiteId: async () => ROOT }));
-vi.mock("../../../src/lib/tenancy/provision.js", () => ({ runWithSiteDatabase: (_id: string, fn: () => unknown) => fn() }));
+vi.mock("../../../src/lib/tenancy/provision.js", () => ({
+  runWithSiteDatabase: (_id: string, fn: () => unknown) => fn(),
+  SiteDatabaseUnavailableError: class SiteDatabaseUnavailableError extends Error {},
+}));
 
 import { runPluginCallOnMainSite } from "../../../src/lib/plugins/plugin-call-site.js";
 import { getTenantContext, runWithTenant } from "../../../src/lib/tenancy/context.js";

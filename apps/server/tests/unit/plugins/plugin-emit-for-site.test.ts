@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   site: { id: "shop-site", tenant_id: "shop-ws", status: "active", tenant_status: "active", name: "Shop", hostname: "shop.example.test", user_mode: "isolated", database_mode: "current" } as Record<string, unknown> | null,
   audits: [] as unknown[],
   ranAs: [] as string[],
+  databaseDown: false,
 }));
 
 vi.mock("../../../src/lib/tenancy/context.js", () => ({
@@ -20,7 +21,16 @@ vi.mock("../../../src/lib/tenancy/context.js", () => ({
 }));
 vi.mock("../../../src/lib/tenancy/registry.js", () => ({ installationRootSiteId: async () => state.root }));
 vi.mock("../../../src/lib/tenancy/site-features.js", () => ({ pluginsTurnedOff: async () => new Set<string>() }));
-vi.mock("../../../src/lib/tenancy/provision.js", () => ({ runWithSiteDatabase: (_siteId: string, fn: () => Promise<unknown>) => fn() }));
+vi.mock("../../../src/lib/tenancy/provision.js", () => {
+  class SiteDatabaseUnavailableError extends Error {}
+  return {
+    SiteDatabaseUnavailableError,
+    runWithSiteDatabase: async (_siteId: string, fn: () => Promise<unknown>) => {
+      if (state.databaseDown) throw new SiteDatabaseUnavailableError("down");
+      return fn();
+    },
+  };
+});
 vi.mock("../../../src/lib/security/audit-log.js", () => ({ auditLog: async (entry: unknown) => void state.audits.push(entry) }));
 vi.mock("../../../src/lib/security/delegated-call.js", () => ({ currentDelegate: () => undefined }));
 vi.mock("../../../src/lib/database/db.js", () => ({
@@ -29,7 +39,7 @@ vi.mock("../../../src/lib/database/db.js", () => ({
   runWithDatabase: (_db: unknown, fn: () => unknown) => fn(),
 }));
 
-const { runPluginEmitForSite } = await import("../../../src/lib/plugins/plugin-call-site.js");
+const { runPluginCallForSite, runPluginEmitForSite } = await import("../../../src/lib/plugins/plugin-call-site.js");
 
 const call = { callerId: "acme.market", targetId: "acme.market", method: "EMIT", path: "acme.market.alert" };
 
@@ -39,6 +49,7 @@ beforeEach(() => {
   state.site = { id: "shop-site", tenant_id: "shop-ws", status: "active", tenant_status: "active", name: "Shop", hostname: "shop.example.test", user_mode: "isolated", database_mode: "current" };
   state.audits = [];
   state.ranAs = [];
+  state.databaseDown = false;
 });
 
 describe("emitting on another site", () => {
@@ -64,5 +75,21 @@ describe("emitting on another site", () => {
     state.site = { id: "shop-site", tenant_id: "shop-ws", status: "suspended", tenant_status: "active", name: "Shop", hostname: null, user_mode: "isolated", database_mode: "current" };
     expect(await runPluginEmitForSite("shop-site", emit, call)).toBe(false);
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("answers 503 when the target site's own database cannot be opened, and never runs the call elsewhere", async () => {
+    state.databaseDown = true;
+    const fn = vi.fn(async () => ({ status: 200 }));
+    expect(await runPluginCallForSite("shop-site", fn, call)).toEqual({
+      status: 503,
+      body: { error: { code: "site_unavailable", message: "That site is not available right now." } },
+    });
+    expect(fn).not.toHaveBeenCalled();
+    expect(await runPluginEmitForSite("shop-site", async () => undefined, call)).toBe(false);
+  });
+
+  it("passes other errors from the call through", async () => {
+    const boom = new Error("boom");
+    await expect(runPluginCallForSite("shop-site", async () => { throw boom; }, call)).rejects.toBe(boom);
   });
 });

@@ -97,3 +97,22 @@ describe("adding an isolated site with an existing administrator", () => {
     expect(m.run).not.toHaveBeenCalled();
   });
 });
+
+describe("adding a site to a workspace on its own database (#418)", () => {
+  it("refuses with 502 and leaves the site offline when the workspace database cannot be opened", async () => {
+    m.query.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM sites s JOIN tenants")) return [{ tenant_id: TENANT, database_choice: "inherit", database_mode: "separate" }];
+      if (sql.includes("FROM tenants")) {
+        return [{ id: TENANT, user_mode: "shared", database_mode: "separate", status: "active", name: "Workspace", slug: "workspace" }];
+      }
+      return [];
+    });
+
+    const result = await createAdditionalSite(input({ databaseChoice: "inherit", adminFrom: undefined }));
+
+    expect(result).toEqual({ ok: false, status: 502, error: "The workspace database is not available. Other sites were not changed." });
+    expect(m.run.mock.calls.some(([sql]) => String(sql).startsWith("UPDATE sites SET status = 'provisioning'"))).toBe(true);
+    /** Only the control database got the domain: nothing was written to the caller's database instead. */
+    expect(m.run.mock.calls.filter(([sql]) => String(sql).startsWith("INSERT INTO site_domains"))).toHaveLength(1);
+  });
+});
