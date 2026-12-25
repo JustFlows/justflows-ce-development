@@ -242,6 +242,8 @@ Before `analytics.head`, the host asks `analytics.consentGate` whether this site
 
 `ctx.network.mainSiteSettings.get(key)` reads the plugin's settings on the main site from any site, including one with its own database. `ctx.network.sites()` lists every live site, main site first, and works only on the main site. `ctx.network.site(siteId?)` returns one live site with its public origin (`url`) from any site, the main site when `siteId` is omitted, so a network handler can link to it. Writing stays on the main site, through its own `ctx.settings`, so another site's admins cannot change it. See [Hooks](HOOKS.md#network-handlers).
 
+**Sending a site's visitors elsewhere (SDK 1.12.0).** A `{ network: true }` filter on `site.publicRedirect` can return an absolute address for a site, and its visitors are sent there with a 301 before any public page is served, for example when a site is only an admin and its products are sold elsewhere. The admin, the APIs, uploads, assets and previews stay as they are, and signed-in administrators and editors still see the site. Because the filter is a network hook, the site's own staff cannot switch it off by deactivating the plugin there. See [Hooks](HOOKS.md#filters).
+
 ### Workspace plugin holds
 
 A **hold** keeps one plugin off in a workspace, on every site in it, until it is lifted. It is a separate switch from the plugin's `<plugin id>.enabled` limit, and both must allow the plugin, so a plan can include a plugin that a hold still stops. While a plugin is held:

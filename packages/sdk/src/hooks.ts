@@ -963,6 +963,16 @@ export interface QuotaLimitContext {
   storedLimit: number | null;
 }
 
+/** The site a `site.publicRedirect` filter decides for, as the host resolved the request. */
+export interface PublicRedirectContext {
+  siteId: string;
+  tenantId: string;
+  /** True on the installation's main site. */
+  rootSite: boolean;
+  /** The request path, without the query. */
+  path: string;
+}
+
 export interface SiteCreateGateEvent {
   tenantId: string;
   name: string;
@@ -1152,6 +1162,14 @@ export interface FilterValueMap {
   "search.results": [SearchResultGroup[], SearchResultsQuery];
   /** Event names administrators may subscribe to. Plugins append their names. */
   "webhook.eventTypes": [string[], Record<string, never>];
+  /**
+   * Send a site's visitors to another address before its public pages are served (#419). Seeded
+   * with `null`; return an absolute http(s) address for a 301. Only GET and HEAD of public pages:
+   * never the APIs, the admin, `/ext`, `/.well-known`, uploads, assets, account pages or a
+   * preview, and signed-in administrators and editors still see the site. Register it as
+   * `{ network: true }` from the main site to decide for every site (SDK 1.12.0).
+   */
+  "site.publicRedirect": [string | null, PublicRedirectContext];
   /** Shape JSON-safe event data before the host builds and signs its envelope. */
   "webhook.payload": [unknown, { event: string; siteId: string }];
   "content.input": [Record<string, unknown>, { siteId: string }];

@@ -414,6 +414,8 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
     });
   }
 
+  /** A plugin can send a site's visitors elsewhere before any public page is served (#419). */
+  app.use(requireInstalled, (await import("./middleware/public-redirect.js")).publicRedirect);
   app.use(requireInstalled, pwaPublicRoutes);
 
   app.get("/sitemap.xml", requireInstalled, async (_req, res, next) => {

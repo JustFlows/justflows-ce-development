@@ -74,6 +74,7 @@ export type {
   WorkspaceCreateGateEvent,
   SiteCreateEvent,
   SiteCreateGateEvent,
+  PublicRedirectContext,
   DomainEvent,
   LanguageContentMovedEvent,
   DomainAddGateEvent,
