@@ -46,6 +46,15 @@ vi.mock("../../../../src/lib/i18n/languages-db.js", async (original) => ({
   ...(await original<typeof import("../../../../src/lib/i18n/languages-db.js")>()),
   resolveContentLocale: async (code: string) => code,
 }));
+/** A site with visibility rules: the scope's SQL stands for "what this viewer may see". */
+vi.mock("../../../../src/lib/content/visibility-scope.js", async (original) => ({
+  ...(await original<typeof import("../../../../src/lib/content/visibility-scope.js")>()),
+  getVisibilityScope: async () => ({ restricted: true, allows: () => false, sql: (alias?: string) => ({ sql: `${alias}.visible_to_viewer = ?`, params: ["viewer"] }) }),
+}));
+vi.mock("../../../../src/lib/content/visibility-viewer.js", async (original) => ({
+  ...(await original<typeof import("../../../../src/lib/content/visibility-viewer.js")>()),
+  visibilityViewerFor: async (userId: string) => ({ userId, roles: ["subscriber"], authenticated: true }),
+}));
 vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
   getRuntimeHooks: () => ({
     dispatchAction: async () => {},
@@ -107,7 +116,9 @@ describe("GET /api/content/counts", () => {
     expect(sql).toContain("c.author_id = ?");
     /** No update rights: published entries only. */
     expect(sql).toContain("c.status = 'published'");
-    expect(params).toEqual([SITE, "post", "nl-NL", "user-1"]);
+    /** Nor what the visibility rules hide from them. */
+    expect(sql).toContain("c.visible_to_viewer = ?");
+    expect(params).toEqual([SITE, "post", "nl-NL", "user-1", "viewer"]);
   });
 
   it("refuses users who cannot read content", async () => {

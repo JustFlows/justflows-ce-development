@@ -4,6 +4,8 @@ import { rateLimit } from "express-rate-limit";
 import { SearchQuerySchema } from "@justflows/content";
 import { requireCapability, requireSession } from "../../middleware/auth.js";
 import { getEffectiveAccess } from "../../lib/auth/access-policy.js";
+import { canCreateHere, capabilityReach, draftReach, editorialListFilter } from "../../lib/content/content-visibility.js";
+import { readerVisibilityFilter } from "../../lib/content/reader-visibility.js";
 import {
   getSearchSettings,
   saveSearchSettings,
@@ -46,6 +48,26 @@ router.get(
         res.status(400).json({ error: "Invalid status" });
         return;
       }
+      /**
+       * The same reach as the content list: drafts and other unpublished rows
+       * only for whoever may update them or wrote them, and the visibility
+       * rules for anyone who cannot update every entry.
+       */
+      const visibilityRequest = { siteId: session.siteId, contentType: parsed.data.type, locale: parsed.data.locale };
+      const reach = draftReach(
+        capabilityReach(access, "content:update", visibilityRequest),
+        canCreateHere(access, visibilityRequest),
+      );
+      const listed = editorialListFilter({
+        reach,
+        status: typeof status === "string" ? status : undefined,
+        actorId: session.userId,
+      });
+      if ("error" in listed) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+      const reader = await readerVisibilityFilter({ access, request: visibilityRequest, reader: session, reach });
       res.json(
         await searchContent(session.siteId, parsed.data, {
           admin: {
@@ -53,6 +75,7 @@ router.get(
             ...(scope?.contentTypes?.length ? { types: scope.contentTypes } : {}),
             ...(scope?.locales?.length ? { locales: scope.locales } : {}),
             ...(typeof status === "string" ? { status } : {}),
+            editorial: { sql: listed.sql + reader.sql, params: [...listed.params, ...reader.params] },
           },
         }),
       );
