@@ -76,6 +76,10 @@ and this project uses [Semantic Versioning](https://semver.org/).
 - **Adding or inviting a user with a taken email or username** now answers "Another account on this site already uses that email/username" (`409`) instead of a server error.
 - **Plugin screens no longer keep empty space below them.** Going from a long plugin page to a short one (a contact's tabs, Shop lists) left the frame at the old height, with empty space at the bottom that only went away on a reload. Plugin pages measured the whole document, which never reports less than the frame's current height. `@justflows/admin-bridge` 0.3.1 measures the content instead, so `autoResize()` shrinks the frame as well as growing it. Customers, Shop, Bookings, Helpdesk and Messages measure the same way without waiting for the new bridge.
 
+### Security
+
+- **Dependency updates for four high-severity advisories.** `mysql2` 3.27.0 (SQL injection under the `NO_BACKSLASH_ESCAPES` SQL mode); `domutils` 4.1.2 (CPU and stack use on large documents) through `htmlparser2` 12.0.0 for the WordPress importer and `sanitize-html` 2.19.0 for HTML blocks, and forced under `mailparser` for inbound mail; `parse5` 8.1.1 under `jsdom` in tests. `pnpm audit --audit-level high` passes again.
+
 ## [1.4.0]
 
 ### Added
