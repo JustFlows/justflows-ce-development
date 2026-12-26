@@ -18,6 +18,7 @@ vi.mock("../../../src/lib/navigation/permalinks-db.js", () => ({
 }));
 vi.mock("../../../src/lib/content/visibility-viewer.js", () => ({
   currentVisibilityViewer: async () => viewer.current,
+  visibilityViewerFor: async () => viewer.current,
   visibilityRequestMemo: () => undefined,
 }));
 
@@ -29,6 +30,8 @@ import { getVisibilityScope } from "../../../src/lib/content/visibility-scope.js
 import { saveVisibilityOverride } from "../../../src/lib/content/visibility-policies.js";
 import { createPluginContentApi } from "../../../src/lib/plugins/plugin-content.js";
 import { indexSearchContent, saveSearchSettings, searchContent } from "../../../src/lib/search/search-db.js";
+import { editorialListFilter } from "../../../src/lib/content/content-visibility.js";
+import { readerVisibilityFilter } from "../../../src/lib/content/reader-visibility.js";
 
 /** Opt in only with a disposable database; never uses the developer's installed site. */
 const enabled = process.env.VISIBILITY_TEST_DATABASE === "1" && process.env.DB_NAME === "visibility_test";
@@ -158,6 +161,26 @@ describe.skipIf(!enabled)("content visibility on a real database", () => {
     expect(anonymous.total).toBe(1);
     const signedIn = await asViewer(member, () => searchContent(siteId, search));
     expect(signedIn.total).toBe(3);
+  });
+
+  it("keeps admin search for a member to published entries the rules let them see", async () => {
+    const db = await getDb();
+    const draftId = await addContent(siteId, "Draft");
+    await db.run("UPDATE content SET status = 'draft' WHERE id = ?", [draftId]);
+    await indexSearchContent(siteId, draftId, true);
+    const search = SearchQuerySchema.parse({ q: "needle", locale: "en-US" });
+    /** Staff reach: every entry, drafts included. */
+    const staff = await searchContent(siteId, search, { admin: {} });
+    expect(titles(staff.items)).toContain("Draft");
+    const reader = { userId: memberId, siteId, role: "subscriber" };
+    const access = { capabilities: ["content:read"], policy: { scopes: {} } };
+    const listed = editorialListFilter({ reach: "none", status: undefined, actorId: memberId });
+    if ("error" in listed) throw new Error("unexpected");
+    const visible = await asViewer(member, () => readerVisibilityFilter({ access, request: { siteId }, reader, reach: "none" }));
+    const result = await asViewer(member, () => searchContent(siteId, search, { admin: { editorial: { sql: listed.sql + visible.sql, params: [...listed.params, ...visible.params] } } }));
+    expect(titles(result.items)).toEqual(["Members", "Open", "Translated"]);
+    expect(result.total).toBe(3);
+    await db.run("DELETE FROM content WHERE id = ?", [draftId]);
   });
 
   it("keeps shared output anonymous even during a signed-in request", async () => {

@@ -75,6 +75,12 @@ and a signed preview link, show the entry whatever its rules say, because
 editors have to be able to check their work. The rules still apply to what
 that page lists.
 
+The admin content API (`/api/content`, its counts) and admin search follow the
+same rules for anyone who cannot update the entry: a member who holds only
+`content:read` gets a `404` for an entry the rules hide from them, and lists
+leave it out. Their own entries stay readable to their author. Whoever can
+update an entry still opens it in the editor whatever its rules say.
+
 The public API uses the visitor's session cookie when there is one. A read
 token of the [restricted public API](PUBLIC-API.md#restricted-mode) is not a
 visitor: it sees what an anonymous visitor sees. Other API keys belong to the

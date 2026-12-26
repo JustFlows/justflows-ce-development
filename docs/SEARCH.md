@@ -41,6 +41,13 @@ works independently of the headless API setting and uses the same limit.
 The session-authenticated admin endpoint is `GET /api/search` (120/minute/IP).
 Both respond with `Cache-Control: private, no-store`.
 
+The admin endpoint needs `content:read` and returns what the content list
+would show the same caller. Unpublished entries (`status=draft`, `private`,
+`scheduled`, `archived`) are for whoever can update them, or for their author;
+anyone else asking for one gets `403`. A caller who cannot update every entry,
+such as a member or an author, gets only what the site's
+[visibility rules](CONTENT_VISIBILITY.md) show them, plus their own entries.
+
 | Parameter          | Meaning                                                               |
 | ------------------ | --------------------------------------------------------------------- |
 | `q`                | At most 200 characters; up to 12 distinct Unicode word/number tokens  |

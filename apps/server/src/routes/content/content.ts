@@ -42,6 +42,7 @@ import {
   editorialListFilter,
   isPubliclyPublished,
 } from "../../lib/content/content-visibility.js";
+import { readerMaySee, readerVisibilityFilter } from "../../lib/content/reader-visibility.js";
 import { param } from "../../lib/http/params.js";
 import { auditLog } from "../../lib/security/audit-log.js";
 import { sendServerError } from "../../lib/http/send-error.js";
@@ -80,7 +81,9 @@ function contentResource(row: { type?: unknown; locale?: unknown; author_id?: un
 }
 
 /**
- * Published rows need content:read. Unpublished rows need content:update, or
+ * Published rows need content:read, and for a caller who cannot update the row
+ * and did not write it, the visibility rules must also let them see it, as they
+ * would on the public site. Unpublished rows need content:update, or
  * content:create when the caller wrote the row. Anything else is hidden so a
  * read-only caller does not learn that the id exists.
  */
@@ -89,12 +92,14 @@ async function openContent(
   row: Record<string, unknown>,
 ): Promise<"open" | "hidden" | "forbidden"> {
   const resource = contentResource(row);
+  const canUpdate = await userCan(session, "content:update", resource);
+  const ownRow = String(row.author_id ?? "") === session.userId;
   if (!isPubliclyPublished(row)) {
-    const canUpdate = await userCan(session, "content:update", resource);
     const canCreateOwn =
-      String(row.author_id ?? "") === session.userId &&
-      (await userCan(session, "content:create", { ...resource, ownerId: session.userId }));
+      ownRow && (await userCan(session, "content:create", { ...resource, ownerId: session.userId }));
     if (!canUpdate && !canCreateOwn) return "hidden";
+  } else if (!canUpdate && !ownRow && !(await readerMaySee(session, row))) {
+    return "hidden";
   }
   if (!(await userCan(session, "content:read", resource))) return "forbidden";
   return "open";
@@ -176,6 +181,8 @@ router.get("/", requireSession, async (req, res) => {
       res.status(403).json({ error: "Forbidden" });
       return;
     }
+    /** Members and authors get the visibility rules too (`readerVisibilityFilter`). */
+    const reader = await readerVisibilityFilter({ access, request: visibilityRequest, reader: session, reach });
     const revisionReach = capabilityReach(access, "content:revisions:read", visibilityRequest);
     const revisionSelect =
       revisionReach === "none"
@@ -226,7 +233,7 @@ router.get("/", requireSession, async (req, res) => {
         scopeLocales,
         ownOnly: readScope?.ownership === "self",
         hiddenTypes,
-        editorial: visible,
+        editorial: { sql: visible.sql + reader.sql, params: [...visible.params, ...reader.params] },
         revisionSelect,
         revisionJoin,
         revisionParams: revisionReach === "own" ? [session.userId] : [],
@@ -297,8 +304,8 @@ router.get("/", requireSession, async (req, res) => {
       sql += " AND c.author_id = ?";
       params.push(session.userId);
     }
-    sql += listed.sql;
-    params.push(...listed.params);
+    sql += listed.sql + reader.sql;
+    params.push(...listed.params, ...reader.params);
 
     sql += status === "scheduled" ? " ORDER BY c.id ASC LIMIT ?" : " ORDER BY c.updated_at DESC, c.id DESC LIMIT ?";
     params.push(limit + 1);
@@ -359,8 +366,9 @@ router.get("/counts", requireSession, async (req, res) => {
       sql += " AND c.author_id = ?";
       params.push(session.userId);
     }
-    sql += listed.sql;
-    params.push(...listed.params);
+    const reader = await readerVisibilityFilter({ access, request: visibilityRequest, reader: session, reach });
+    sql += listed.sql + reader.sql;
+    params.push(...listed.params, ...reader.params);
     sql += " GROUP BY c.type";
 
     const rows = await db.query<{ type: string; n: number | string }>(sql, params);

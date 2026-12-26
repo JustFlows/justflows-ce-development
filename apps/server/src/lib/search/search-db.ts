@@ -367,6 +367,11 @@ export interface SearchAccess {
     types?: readonly string[];
     locales?: readonly string[];
     status?: string;
+    /**
+     * The caller's editorial reach and visibility as SQL on alias `c`, with its
+     * leading AND (`editorialListFilter` plus `readerVisibilityFilter`).
+     */
+    editorial?: { sql: string; params: readonly string[] };
   };
 }
 
@@ -415,6 +420,10 @@ export async function searchContent(siteId: string, query: SearchQuery, access: 
     if (access.admin.types) inList("c.type", access.admin.types);
     if (access.admin.locales) inList("c.locale", access.admin.locales);
     if (access.admin.status) add("c.status = ?", access.admin.status);
+    if (access.admin.editorial) {
+      where += access.admin.editorial.sql;
+      params.push(...access.admin.editorial.params);
+    }
   }
   if (query.locale) add("c.locale = ?", query.locale);
   if (query.type) add("c.type = ?", query.type);

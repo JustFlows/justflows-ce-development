@@ -16,9 +16,17 @@ vi.mock("../../../../src/lib/auth/session.js", async (original) => ({
   ...(await original<typeof import("../../../../src/lib/auth/session.js")>()),
   syncCsrfCookie: vi.fn(),
 }));
+/** What each test role holds: editors update everything, authors create, members only read. */
+const ROLE_CAPABILITIES: Record<string, string[]> = {
+  administrator: ["content:read", "content:update"],
+  editor: ["content:read", "content:update"],
+  author: ["content:read", "content:create"],
+  subscriber: ["content:read"],
+  blocked: [],
+};
 vi.mock("../../../../src/lib/auth/access-policy.js", () => ({
   getEffectiveAccess: async () => ({
-    capabilities: role === "blocked" ? [] : ["content:read"],
+    capabilities: ROLE_CAPABILITIES[role ?? "blocked"] ?? [],
     policy: { scopes: { "content:read": scope } },
   }),
   userCan: async (_session: unknown, cap: string) =>
@@ -45,6 +53,15 @@ vi.mock("../../../../src/lib/i18n/languages-db.js", () => ({
   getDefaultLocale: async () => "en-US",
   resolveContentLocale: async (value: string) => value,
   getActiveLocaleCodes: async () => ["en-US", "nl-NL"],
+}));
+/** A site with visibility rules: the scope's SQL stands for "what this viewer may see". */
+vi.mock("../../../../src/lib/content/visibility-scope.js", async (original) => ({
+  ...(await original<typeof import("../../../../src/lib/content/visibility-scope.js")>()),
+  getVisibilityScope: async () => ({ restricted: true, allows: () => false, sql: (alias?: string) => ({ sql: `${alias}.visible_to_viewer = ?`, params: ["viewer"] }) }),
+}));
+vi.mock("../../../../src/lib/content/visibility-viewer.js", async (original) => ({
+  ...(await original<typeof import("../../../../src/lib/content/visibility-viewer.js")>()),
+  visibilityViewerFor: async (userId: string) => ({ userId, roles: ["subscriber"], authenticated: true }),
 }));
 vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({ getRuntimeHooks: () => ({ has: () => false }) }));
 const { default: adminRouter } = await import("../../../../src/routes/public/search.js");
@@ -80,10 +97,40 @@ describe("search HTTP boundaries", () => {
     scope = { ownership: "self", contentTypes: ["post"], locales: ["nl-NL"] };
     expect((await fetch(`${endpoint}/api/search?q=test`)).status).toBe(200);
     expect(search).toHaveBeenCalledWith("site-1", expect.objectContaining({ q: "test" }), {
-      admin: { ownerId: "user-1", types: ["post"], locales: ["nl-NL"] },
+      admin: { ownerId: "user-1", types: ["post"], locales: ["nl-NL"], editorial: { sql: "", params: [] } },
     });
     scope = { siteIds: ["other-site"] };
     expect((await fetch(`${endpoint}/api/search?q=test`)).status).toBe(403);
+  });
+  it("gives members only published entries the visibility rules let them see", async () => {
+    role = "subscriber";
+    expect((await fetch(`${endpoint}/api/search?q=test`)).status).toBe(200);
+    const [, , access] = search.mock.calls[0] as unknown as [string, unknown, { admin: { editorial: { sql: string; params: string[] } } }];
+    expect(access.admin.editorial.sql).toContain("c.status = 'published'");
+    expect(access.admin.editorial.sql).toContain("c.visible_to_viewer = ?");
+    expect(access.admin.editorial.sql).toContain("c.type NOT IN ('account', 'auth')");
+    expect(access.admin.editorial.params).toEqual(["viewer"]);
+  });
+  it("refuses unpublished statuses to members before searching", async () => {
+    role = "subscriber";
+    for (const status of ["draft", "private", "scheduled", "archived"]) {
+      expect((await fetch(`${endpoint}/api/search?q=test&status=${status}`)).status).toBe(403);
+    }
+    expect(search).not.toHaveBeenCalled();
+  });
+  it("limits an author's drafts to their own entries", async () => {
+    role = "author";
+    expect((await fetch(`${endpoint}/api/search?q=test&status=draft`)).status).toBe(200);
+    const [, , access] = search.mock.calls[0] as unknown as [string, unknown, { admin: { editorial: { sql: string; params: string[] } } }];
+    expect(access.admin.editorial.sql).toContain("c.author_id = ?");
+    expect(access.admin.editorial.params).toContain("user-1");
+  });
+  it("leaves editors' search unrestricted", async () => {
+    role = "editor";
+    expect((await fetch(`${endpoint}/api/search?q=test&status=draft`)).status).toBe(200);
+    expect(search).toHaveBeenCalledWith("site-1", expect.anything(), {
+      admin: { status: "draft", editorial: { sql: "", params: [] } },
+    });
   });
   it("validates parameters before any expensive search", async () => {
     for (const query of ["q=x&page=NaN", "q=x&q=y", "q=x&limit=999", "q=x&after=bad"]) {
