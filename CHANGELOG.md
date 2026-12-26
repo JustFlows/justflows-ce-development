@@ -79,6 +79,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Security
 
 - **Dependency updates for four high-severity advisories.** `mysql2` 3.27.0 (SQL injection under the `NO_BACKSLASH_ESCAPES` SQL mode); `domutils` 4.1.2 (CPU and stack use on large documents) through `htmlparser2` 12.0.0 for the WordPress importer and `sanitize-html` 2.19.0 for HTML blocks, and forced under `mailparser` for inbound mail; `parse5` 8.1.1 under `jsdom` in tests. `pnpm audit --audit-level high` passes again.
+- **MySQL 8 without TLS still signs in after the mysql2 update.** mysql2 3.27 no longer fetches a MySQL 8 server's RSA public key, which `caching_sha2_password` needs to encrypt the password over a connection without TLS, so a local server, a private Docker network or `DB_SSL=0` refused the first login after the server restarted. Connections without TLS (the installation and tenant databases, plugin databases, the installer's check and the CLI) now fetch the key, as before the update; a connection over TLS never does. Use TLS to avoid it.
+- **Code scanning fixes in new 1.5.0 code.** The development-only log line with an email confirmation link strips line breaks from the address and link, so they cannot forge log lines. A queued WordPress import no longer checks that its file exists before opening it, so the file cannot change between the check and the read: the open itself reports a missing file, with the same "not on this server" message.
 
 ## [1.4.0]
 

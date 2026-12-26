@@ -10,6 +10,7 @@ import path from "node:path";
 import { envFilePath } from "../runtime/jf-root.js";
 import { notifyTableWrite, notifyTransaction } from "./table-writes.js";
 import { recordDatabaseTiming } from "../runtime/diagnostics.js";
+import { mysqlTransport } from "./mysql-transport.js";
 
 /** Load .env from repo root (survives Plesk restarts). */
 function ensureEnvLoaded() {
@@ -285,7 +286,7 @@ export async function createDbClient(config: DbConnectionConfig): Promise<DbClie
       connectionLimit: config.poolMax ?? SECONDARY_POOL_MAX,
       // The application writes UTC DATETIME values, including content deadlines.
       timezone: "Z",
-      ...(useSsl ? { ssl: { minVersion: "TLSv1.2", rejectUnauthorized } } : {}),
+      ...mysqlTransport(useSsl, rejectUnauthorized),
     });
 
     return instrumentClient({

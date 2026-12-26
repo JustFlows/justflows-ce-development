@@ -11,6 +11,7 @@ import type {
 import { PG_UTC_TIMESTAMP, type DbClient } from "../database/db.js";
 import { isIgnorableMigrationError } from "../database/run-migrations.js";
 import { isLocalDatabaseHost, sanitizeProbeError } from "../database/db-probe.js";
+import { mysqlTransport } from "../database/mysql-transport.js";
 
 const IDENT = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -468,7 +469,7 @@ export async function openTargetDatabase(target: PluginDatabaseTarget): Promise<
     password: target.password,
     database: target.database,
     timezone: "Z",
-    ...(useSsl ? { ssl: { minVersion: "TLSv1.2" as const, rejectUnauthorized } } : {}),
+    ...mysqlTransport(useSsl, rejectUnauthorized),
   });
   return {
     run: async (query, params = []) => {

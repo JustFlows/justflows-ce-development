@@ -27,8 +27,8 @@ export interface UploadsArchive {
 }
 
 export class UploadsArchiveError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "UploadsArchiveError";
   }
 }
@@ -69,7 +69,7 @@ export async function openZipIndex(zipPath: string, what: string): Promise<ZipIn
   try {
     zip = await yauzl.openPromise(zipPath, { lazyEntries: true, autoClose: false, decodeStrings: true, validateEntrySizes: true, strictFileNames: false });
   } catch (err) {
-    throw new UploadsArchiveError(`${what} is not a readable .zip (${err instanceof Error ? err.message : String(err)})`);
+    throw new UploadsArchiveError(`${what} is not a readable .zip (${err instanceof Error ? err.message : String(err)})`, { cause: err });
   }
   if (zip.entryCount > MAX_ARCHIVE_ENTRIES) {
     zip.close();

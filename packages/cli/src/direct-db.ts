@@ -105,7 +105,11 @@ export async function connectDirect(): Promise<{ db: DirectDb; driver: DbDriver 
     user,
     password,
     database,
-    ...(useSsl ? { ssl: { minVersion: "TLSv1.2", rejectUnauthorized } } : {}),
+    /**
+     * Without TLS, MySQL 8 logins need the server's RSA key, which mysql2 3.27
+     * no longer fetches by default; the server's mysql-transport.ts explains why.
+     */
+    ...(useSsl ? { ssl: { minVersion: "TLSv1.2" as const, rejectUnauthorized } } : { allowPublicKeyRetrieval: true }),
   });
   return {
     driver,
