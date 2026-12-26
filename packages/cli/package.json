@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@justflows/check": "workspace:*",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.27.0",
     "postgres": "^3.4.9"
   },
   "devDependencies": {

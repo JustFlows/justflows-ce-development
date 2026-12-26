@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { randomUUID } from "node:crypto";
-import { DomUtils, parseDocument } from "htmlparser2";
+import { DomUtils, ElementType, parseDocument } from "htmlparser2";
 import { sanitizeHtmlBlock, sanitizeRichText } from "@justflows/blocks";
 import { STYLED_BLOCKS, wpBlockStyle, type PresetColor } from "./block-style-map.js";
 
@@ -159,8 +159,9 @@ function inner(el: DomElement): string {
   return DomUtils.getInnerHTML(el);
 }
 
+/** An element node (a tag, script or style). domutils 4 no longer has `isTag`. */
 function isTag(n: DomNode): n is DomElement {
-  return DomUtils.isTag(n);
+  return ElementType.isTag(n);
 }
 
 function elementChildren(el: DomElement): DomElement[] {

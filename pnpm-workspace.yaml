@@ -36,6 +36,13 @@ overrides:
   # minimatch ReDoS (GHSA-g3hv-75wg-m249) under eslint and typescript-eslint:
   # their ranges stop at 10.x, and 11 keeps the same API.
   "minimatch@>=7.0.0 <11.0.1": ^11.0.1
+  # parse5 denial of service (GHSA-wp8c-jm64-5g84) under jsdom.
+  "parse5@>=7.0.0 <8.1.1": ^8.1.1
+  # domutils CPU and stack use on large documents (GHSA-42h4-gpjh-8xhf,
+  # GHSA-67qx-9g9r-35qr and others): mailparser's html-to-text still asks for
+  # htmlparser2 10 with domutils 3, and turns inbound mail, which is untrusted
+  # HTML, into text.
+  "domutils@<4.1.0": ^4.1.2
 
 # picomatch ReDoS (GHSA-fc5q-39xc-vjpf): no fixed release exists yet (latest
 # 4.0.7 is affected). It only reaches build and test tools (vite, vitest,
