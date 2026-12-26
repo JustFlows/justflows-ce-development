@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-import { readFile, rm, stat } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { getDurableJobQueue, siteJobContext } from "../../plugins/plugin-jobs.js";
 import { eachActiveSite } from "../../tenancy/connections.js";
 import { runWithTenant } from "../../tenancy/context.js";
@@ -57,20 +57,34 @@ function payloadOf(value: unknown): QueuedWordPressImport | null {
   };
 }
 
+/**
+ * Whether opening a queued file failed because it is not there. The open
+ * itself is the check, so the file cannot change between a check and its use;
+ * a .zip error carries the file system error as its `cause`.
+ */
+function isMissingFile(error: unknown): boolean {
+  const code = (value: unknown) => (value as NodeJS.ErrnoException | null)?.code;
+  return code(error) === "ENOENT" || code((error as Error | null)?.cause) === "ENOENT";
+}
+
 /** Open the queued files, run the import and remove the files, whatever happens. */
 export async function runQueuedWordPressImport(input: QueuedWordPressImport, job: ImportJobContext): Promise<unknown> {
   let pkg: WordPressPackage | null = null;
   let archive: UploadsArchive | null = null;
   try {
-    if (!(await stat(input.filePath).catch(() => null))) {
-      throw new Error("The uploaded file is not on this server. Run the jobs process on the same machine as the web processes, with the same temp folder.");
-    }
     let xml: Buffer;
-    if (input.isPackage) {
-      pkg = await openWordPressPackage(input.filePath, { maxFileBytes: maxUploadBytes() });
-      xml = pkg.xml;
-    } else {
-      xml = await readFile(input.filePath);
+    try {
+      if (input.isPackage) {
+        pkg = await openWordPressPackage(input.filePath, { maxFileBytes: maxUploadBytes() });
+        xml = pkg.xml;
+      } else {
+        xml = await readFile(input.filePath);
+      }
+    } catch (error) {
+      if (isMissingFile(error)) {
+        throw new Error("The uploaded file is not on this server. Run the jobs process on the same machine as the web processes, with the same temp folder.");
+      }
+      throw error;
     }
     const parsed = parseWxr(xml);
     if (input.options.importMedia && !pkg?.uploads && input.zipPath) {

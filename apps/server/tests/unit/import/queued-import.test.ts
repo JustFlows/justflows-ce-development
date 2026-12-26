@@ -110,4 +110,14 @@ describe("queued WordPress import", () => {
   it("says so when the upload is not on this machine", async () => {
     await expect(queued.runQueuedWordPressImport({ ...base, filePath: path.join(dir, "gone.xml") }, { jobId: "job-1", progress: () => undefined, signal: new AbortController().signal })).rejects.toThrow("same machine");
   });
+
+  it("says so when a queued package is not on this machine", async () => {
+    await expect(queued.runQueuedWordPressImport({ ...base, isPackage: true, filePath: path.join(dir, "gone.zip") }, { jobId: "job-1", progress: () => undefined, signal: new AbortController().signal })).rejects.toThrow("same machine");
+  });
+
+  it("keeps the real error for a queued file that is there but unreadable", async () => {
+    const filePath = upload("broken.zip", "not a zip");
+    await expect(queued.runQueuedWordPressImport({ ...base, isPackage: true, filePath }, { jobId: "job-1", progress: () => undefined, signal: new AbortController().signal })).rejects.toThrow("not a readable .zip");
+    expect(existsSync(filePath)).toBe(false);
+  });
 });

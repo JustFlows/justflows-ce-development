@@ -6,6 +6,7 @@ import { sqlTimestamp as sqlTime } from "../database/sql-time.js";
 import { primarySiteOrigin } from "../email/email-asset-url.js";
 import { sendTemplateMail } from "../email/mail.js";
 import { auditLog } from "../security/audit-log.js";
+import { logSafe } from "../security/log-safe.js";
 import { frontendAccountLink } from "./frontend-shoppers.js";
 import { hashResetToken } from "./password-reset-db.js";
 
@@ -68,7 +69,7 @@ export async function sendEmailConfirmation(user: ConfirmRecipient): Promise<boo
   const token = await mintConfirmation(user.id, user.siteId);
   const link = confirmLinkFor(token, (await primarySiteOrigin(user.siteId)) ?? appOrigin());
   if (process.env.NODE_ENV === "development") {
-    console.log(`\n[dev] email confirmation for ${user.email}:\n      ${link}\n`);
+    console.log(`\n[dev] email confirmation for ${logSafe(user.email)}:\n      ${logSafe(link, 2048)}\n`);
   }
   const result = await sendTemplateMail({
     to: user.email,
