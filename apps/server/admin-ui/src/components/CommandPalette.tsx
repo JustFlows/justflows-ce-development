@@ -8,6 +8,7 @@ import type { PluginAdminAction, PluginSettingEntry } from "./PluginMenuProvider
 import type { ContentTypeMenu } from "../lib/content-type-navigation";
 import { NavGlyph } from "./Icon";
 import { matchesWords } from "../lib/match-words";
+import { useDisabledFeatures } from "./SessionProvider";
 
 /** Whether every query word starts a word of the row's label, hint or keywords. */
 export function matchesQuery(query: string, item: Pick<PaletteItem, "label" | "hint" | "keywords">): boolean {
@@ -36,6 +37,7 @@ export function pageItems(
   t: (key: string, vars?: Record<string, string | number>) => string,
   locale: string,
   go: (to: string) => void,
+  disabledFeatures: readonly string[] = [],
 ): PaletteItem[] {
   const items: PaletteItem[] = [
     { id: "page:home", group: "pages", label: t(ADMIN_DASHBOARD.key), icon: ADMIN_DASHBOARD.icon, run: () => go(ADMIN_DASHBOARD.to) },
@@ -62,7 +64,7 @@ export function pageItems(
   }
   for (const entry of SETTING_ENTRIES) {
     const page = settingsPages.get(entry.path);
-    if (!page) continue;
+    if (!page || (entry.feature && disabledFeatures.includes(entry.feature))) continue;
     const label = t(entry.titleKey);
     if (label === page.label) continue;
     items.push({
@@ -153,6 +155,7 @@ export function CommandPalette({
     };
   }, [open, query]);
 
+  const disabledFeatures = useDisabledFeatures();
   const items = useMemo(() => {
     const go = (to: string) => {
       onClose();
@@ -187,7 +190,7 @@ export function CommandPalette({
       },
     ];
     const pages = [
-      ...pageItems(domains, t, locale, go),
+      ...pageItems(domains, t, locale, go, disabledFeatures),
       ...pluginSettings.map((entry): PaletteItem => {
         const hit = pluginSettingHit(entry, t("shell.groups.plugins"));
         return {
@@ -227,7 +230,7 @@ export function CommandPalette({
     const matchedActions = actions.filter((item) => matchesQuery(q, item));
     const matchedPages = pages.filter((item) => matchesQuery(q, item)).slice(0, q ? MAX_PAGES : 6);
     return [...(q ? matchedActions : matchedActions.slice(0, 3)), ...matchedPages, ...content, ...ask];
-  }, [assistant, contentTypes, domains, hits, locale, navigate, onClose, pluginActions, pluginSettings, query, t]);
+  }, [assistant, contentTypes, disabledFeatures, domains, hits, locale, navigate, onClose, pluginActions, pluginSettings, query, t]);
 
   useEffect(() => {
     setActive((index) => Math.min(index, Math.max(items.length - 1, 0)));

@@ -175,8 +175,18 @@ import { themeCssVersion, themeScriptsVersion } from "../../lib/themes/theme-ass
 import { activeThemeBlockAssets, themeBlockAssetTags } from "../../lib/themes/theme-block-assets.js";
 import { EXPORT_DEPS_HEADER, exportDepsFor, isOnDemandRenderRequest } from "../../lib/static-export/render-request.js";
 
+import { publicThemeGate } from "../../lib/tenancy/public-theme.js";
+
 const templateDir = viewsDir();
 const router = Router();
+
+/**
+ * The public website switch (#408): with it off, visitors get the 404 page for
+ * every themed page, preview links included. Plugin routes run before this
+ * router, so a plugin's own pages stay open; staff who may browse an
+ * unpublished site still see it, so the builder preview keeps working.
+ */
+router.use(publicThemeGate({ canView: canViewUnpublishedSite, notFound: (req, res) => sendPublicNotFound(req, res) }));
 
 router.get("/preview/:token", rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, identifier: "preview" }), async (req, res) => {
   res.setHeader("Cache-Control", "private, no-store");

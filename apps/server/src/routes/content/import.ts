@@ -26,11 +26,16 @@ import {
   getImportJob,
   requestImportJobCancel,
   runningImportJob,
+  queueImportJob,
   startImportJob,
   type ImportJob,
 } from "../../lib/import/import-jobs.js";
+import { enqueueWordPressImport, registerQueuedWordPressImport } from "../../lib/import/wordpress/queued-import.js";
+import { runsJobs } from "../../lib/jobs/process-role.js";
 
 const router = Router();
+/** Queued imports are run by whichever process runs jobs, this one included. */
+registerQueuedWordPressImport();
 /**
  * The export (`file`) and, optionally, the uploads folder as a .zip
  * (`uploads`) are written to a private temp folder rather than kept in
@@ -218,6 +223,33 @@ router.post(
       const running = await runningImportJob(session.siteId);
       if (running) {
         res.status(409).json({ error: "An import is already running", jobId: running.id });
+        return;
+      }
+      /**
+       * A web-only process (`JF_PROCESS_ROLE=web`) hands the import to the
+       * jobs process: the files stay in the temp folder and the job owns them.
+       */
+      if (!runsJobs()) {
+        const jobOptions = { ...options, uploadsArchive: !!uploads, package: !!pkg };
+        const importId = await queueImportJob({ siteId: session.siteId, kind: "wordpress", startedBy: session.userId ?? null, options: jobOptions });
+        const usesZip = !!archive;
+        archive?.close();
+        pkg?.close();
+        archive = null;
+        pkg = null;
+        await enqueueWordPressImport({
+          importId,
+          siteId: session.siteId,
+          userId: session.userId,
+          role: session.role,
+          filePath,
+          isPackage,
+          zipPath: usesZip ? zipPath : null,
+          options,
+        });
+        for (const path of [filePath, usesZip ? zipPath : null]) if (path && leftovers.includes(path)) leftovers.splice(leftovers.indexOf(path), 1);
+        const job = await getImportJob(importId, session.siteId);
+        res.status(202).json({ ok: true, jobId: importId, job: job ? jobView(job) : undefined });
         return;
       }
       /** The files the job still reads, removed when it ends. */

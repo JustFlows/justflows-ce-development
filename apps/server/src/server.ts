@@ -33,6 +33,9 @@ import { rejectForeignSiteId, tenantContext, uploadsSiteGuard } from "./middlewa
 import { getPluginLoader, getRuntimeHooks } from "./lib/plugins/plugin-runtime.js";
 /** Read by the root `server.js` wrapper to answer `/api/updates/status` while plugins start. */
 export { pluginBootProgress } from "./lib/plugins/boot-progress.js";
+import { processRole } from "./lib/jobs/process-role.js";
+import { startJobsProcess } from "./lib/jobs/job-process.js";
+export { processRole, startJobsProcess };
 import { trustedProxyValue } from "./lib/security/trusted-proxy.js";
 import { mcpHub } from "./routes/ai/hub.js";
 
@@ -389,6 +392,13 @@ export async function startServer(): Promise<void> {
 
   if (!process.env.JF_ROOT) {
     process.env.JF_ROOT = getJfRoot();
+  }
+
+  /** `JF_PROCESS_ROLE=jobs`: load everything, run jobs, listen on no port. */
+  if (processRole() === "jobs") {
+    if (!isInstalled()) throw new Error("Install Justflows before starting a jobs process (JF_PROCESS_ROLE=jobs).");
+    await startJobsProcess({ load: () => createFullApp() });
+    return;
   }
 
   const app = createApp();

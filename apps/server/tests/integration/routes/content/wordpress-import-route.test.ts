@@ -111,7 +111,18 @@ const jobs = vi.hoisted(() => ({
   cancel: vi.fn(async () => true),
   remove: vi.fn(async () => true),
 }));
+const queued = vi.hoisted(() => ({ enqueued: [] as Array<Record<string, unknown>>, stored: [] as unknown[] }));
+vi.mock("../../../../src/lib/import/wordpress/queued-import.js", () => ({
+  registerQueuedWordPressImport: () => undefined,
+  enqueueWordPressImport: async (input: Record<string, unknown>) => {
+    queued.enqueued.push(input);
+  },
+}));
 vi.mock("../../../../src/lib/import/import-jobs.js", () => ({
+  queueImportJob: async (input: unknown) => {
+    queued.stored.push(input);
+    return "job-1";
+  },
   runningImportJob: async () => jobs.running,
   startImportJob: async (input: unknown, work: (context: { progress: unknown; signal: AbortSignal }) => Promise<unknown>) => {
     const context = { progress: () => undefined, signal: new AbortController().signal };
@@ -163,6 +174,9 @@ beforeEach(() => {
   packages.fail = "";
   packages.uploads = false;
   jobs.started.length = 0;
+  queued.enqueued.length = 0;
+  queued.stored.length = 0;
+  delete process.env.JF_PROCESS_ROLE;
   jobs.cancel.mockClear().mockResolvedValue(true);
   jobs.remove.mockClear().mockResolvedValue(true);
   runWordPressImport.mockReset();
@@ -389,3 +403,30 @@ describe("POST /api/import/wordpress with a Justflows Export package", () => {
     await vi.waitFor(() => expect(leftFiles()).toEqual([]));
   });
 });
+
+describe("POST /api/import/wordpress on a web-only process", () => {
+  it("queues the import for the jobs process and leaves the files to it", async () => {
+    process.env.JF_PROCESS_ROLE = "web";
+    const res = await upload(fixture, "export.xml", {}, { name: "uploads.zip", body: "zip" });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ ok: true, jobId: "job-1" });
+    expect(runWordPressImport).not.toHaveBeenCalled();
+    expect(jobs.started).toHaveLength(0);
+    expect(queued.stored[0]).toMatchObject({ siteId: "site-1", kind: "wordpress", startedBy: "user-1" });
+    const input = queued.enqueued[0]!;
+    expect(input).toMatchObject({ importId: "job-1", siteId: "site-1", userId: "user-1", role: "administrator", isPackage: false });
+    expect(input["options"]).toMatchObject({ dryRun: false, importMedia: true });
+    /** The upload and the uploads .zip stay for the job; the archive opened here is closed. */
+    expect(leftFiles().sort()).toEqual([path.basename(String(input["filePath"])), path.basename(String(input["zipPath"]))].sort());
+    expect(archives.opened.every((item) => item.closed)).toBe(true);
+    for (const file of leftFiles()) rmSync(path.join(testTmp, "justflows-import", file), { force: true });
+  });
+
+  it("still answers a dry run itself", async () => {
+    process.env.JF_PROCESS_ROLE = "web";
+    const res = await upload(fixture, "export.xml", { dryRun: "true" });
+    expect(res.status).toBe(200);
+    expect(queued.enqueued).toHaveLength(0);
+  });
+});
+

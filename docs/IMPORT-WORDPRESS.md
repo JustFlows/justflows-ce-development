@@ -443,6 +443,9 @@ background job and answers `202`:
 ```
 
 `409` with the running `jobId` means an import is already running for this site.
+On a web-only process (`JF_PROCESS_ROLE=web`) the import is queued for a jobs
+process on the same machine instead of running in the web process; see
+[Background jobs](BACKGROUND-JOBS.md#wordpress-imports).
 
 Job endpoints, administrator session:
 

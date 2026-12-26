@@ -37,6 +37,12 @@ const SHOPPER_HEADERS = [
     description: "The shopper's browser (User-Agent), to name the device session.",
     schema: { type: "string" },
   },
+  {
+    name: "X-Justflows-Shopper-Locale",
+    in: "header",
+    description: "The shopper's language as a BCP 47 tag, such as `en-NL`. Member emails sent during the request use the closest language the site has, and their links carry `locale=<tag>`. An invalid tag is ignored.",
+    schema: { type: "string", maxLength: 35 },
+  },
 ] as const;
 
 const PASSWORD = { type: "string", minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH } as const;
@@ -54,7 +60,7 @@ export const AUTH_API_OPENAPI = {
     title: "Justflows Auth API",
     version: "v1",
     description:
-      "Sign shoppers in, register them and reset their passwords from a headless frontend's server. Send a frontend client key (an API key with **Frontend client** ticked) as `Authorization: Bearer jfk_…`, only from the server; a browser sending it is refused. Sign-in and registration answer with a shopper token (`jfs_…`) instead of a cookie; send it back as `X-Justflows-Shopper` to act for that shopper. A token that has expired, was revoked or belongs to another key gets `401` with `code: \"shopper_token_invalid\"`: forget it and treat the shopper as signed out. Emails sent during these requests link to the key's account page with `?action=reset-password|set-password&token=…` or `?action=sign-in`.",
+      "Sign shoppers in, register them and reset their passwords from a headless frontend's server. Send a frontend client key (an API key with **Frontend client** ticked) as `Authorization: Bearer jfk_…`, only from the server; a browser sending it is refused. Sign-in and registration answer with a shopper token (`jfs_…`) instead of a cookie; send it back as `X-Justflows-Shopper` to act for that shopper. A token that has expired, was revoked or belongs to another key gets `401` with `code: \"shopper_token_invalid\"`: forget it and treat the shopper as signed out. Emails sent during these requests link to the key's account page with `?action=reset-password|set-password&token=…` or `?action=sign-in`, plus `&locale=<tag>` when `X-Justflows-Shopper-Locale` was sent.",
   },
   servers: [{ url: "/api/auth" }],
   security: [{ frontendClient: [] }],
@@ -138,6 +144,7 @@ export const AUTH_API_OPENAPI = {
             description: "Wrong email or password, or a second factor is needed",
             ...json({ oneOf: [ref("Error"), ref("SecondFactorRequired")] }),
           },
+          "403": { description: "The password is right, but the shopper has not confirmed their email yet (only while members must confirm). Offer `POST /email/confirm/resend`.", ...json({ type: "object", required: ["error", "code"], properties: { error: { type: "string" }, code: { type: "string", const: "email_unconfirmed" } } }) },
           "429": failure("Too many attempts"),
           "503": failure("Sign-in could not be completed"),
         },
@@ -195,7 +202,7 @@ export const AUTH_API_OPENAPI = {
     "/register": {
       post: {
         summary: "Register a shopper and sign them in",
-        description: "An email that belongs to a guest account answers 202 and mails the link to claim it; the password sent is not used.",
+        description: "An email that belongs to a guest account answers 202 and mails the link to claim it; the password sent is not used. While members must confirm their email (Settings → General → Membership), every new account answers 202 the same way: the confirm link goes to the client's account page with `action=confirm-email`, and nobody is signed in.",
         parameters: SHOPPER_HEADERS.slice(1),
         requestBody: {
           required: true,
@@ -215,7 +222,7 @@ export const AUTH_API_OPENAPI = {
         responses: {
           "201": { description: "Registered and signed in", ...json(ref("ShopperSignedIn")) },
           "202": {
-            description: "A guest account has this email; the claim link was mailed",
+            description: "A link was mailed: to confirm the new account's email, or to claim the guest account that has this email",
             ...json({ type: "object", required: ["ok", "emailed"], properties: { ok: { type: "boolean" }, emailed: { type: "boolean", const: true } } }),
           },
           "400": failure("Invalid details, form token or CAPTCHA; get a new form token"),
@@ -223,7 +230,11 @@ export const AUTH_API_OPENAPI = {
           "404": failure("Not installed"),
           "409": failure("That email or username is already registered"),
           "429": failure("Too many attempts"),
-          "503": failure("Registration could not be completed"),
+          "503": {
+            description:
+              "Registration could not be completed. With `code: confirmation_not_sent` the account was created but its confirm email could not be sent: it stays pending, and signing in with its password later answers 403 `email_unconfirmed`, which offers a new link.",
+            ...json({ type: "object", required: ["error"], properties: { error: { type: "string" }, code: { type: "string", enum: ["confirmation_not_sent"] } } }),
+          },
         },
       },
     },
@@ -263,6 +274,31 @@ export const AUTH_API_OPENAPI = {
           required: true,
           ...json({ type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }),
         },
+        responses: {
+          "200": { description: "Accepted", ...json(ref("Ok")) },
+          "400": failure("Not a valid email address"),
+          "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/email/confirm": {
+      post: {
+        summary: "Confirm a new shopper's email from the emailed link",
+        description: "Send the `token` from `action=confirm-email`. Confirms the address and sends the welcome email, but does not sign the shopper in; sign in afterwards.",
+        requestBody: { required: true, ...json({ type: "object", required: ["token"], properties: { token: RESET_TOKEN } }) },
+        responses: {
+          "200": { description: "Confirmed", ...json(ref("Ok")) },
+          "400": { description: "Invalid, used or expired link", ...json({ type: "object", required: ["error", "code"], properties: { error: { type: "string" }, code: { type: "string", const: "confirm_link_invalid" } } }) },
+          "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/email/confirm/resend": {
+      post: {
+        summary: "Mail a new confirm link",
+        description: "Always answers `{ ok: true }`, so it does not tell whether the email has an account or still needs confirming.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: { required: true, ...json({ type: "object", required: ["email"], properties: { email: { type: "string", format: "email" } } }) },
         responses: {
           "200": { description: "Accepted", ...json(ref("Ok")) },
           "400": failure("Not a valid email address"),

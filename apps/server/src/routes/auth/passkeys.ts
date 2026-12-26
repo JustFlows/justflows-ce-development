@@ -7,6 +7,7 @@ import { getDb } from "../../lib/database/db.js";
 import { requireSession } from "../../middleware/auth.js";
 import { closedToMembers } from "../../middleware/closed-to-members.js";
 import { clientIp, consumeRateLimit, rateLimitRetryAfter } from "../../lib/security/rate-limit.js";
+import { startLoginAttempt } from "../../lib/auth/login-limits.js";
 import { verifyPassword } from "../../lib/auth/password.js";
 import { getSiteId } from "../../lib/settings/site-settings.js";
 import { auditContext, auditFromRequest, auditLog } from "../../lib/security/audit-log.js";
@@ -377,16 +378,18 @@ router.post("/passkeys/login/options", signInOptionsLimit, closedToMembers, asyn
 const SignInSchema = PasskeyAnswerSchema.extend({ adminPath: z.string().max(128).optional() });
 
 router.post("/passkeys/login/verify", signInVerifyLimit, closedToMembers, async (req, res) => {
-  const ip = clientIp(req);
-  if (!consumeRateLimit(`login:ip:${ip}`, 20, 15 * 60 * 1000)) {
-    res.setHeader("Retry-After", String(rateLimitRetryAfter(`login:ip:${ip}`)));
+  /** The password sign-in's per-address limit, where only failures count (#416). */
+  const attempt = startLoginAttempt(clientIp(req));
+  if (attempt.retryAfter !== null) {
+    res.setHeader("Retry-After", String(attempt.retryAfter));
     res.status(429).json({ error: "Too many login attempts. Try again later." });
     return;
   }
   const body = SignInSchema.safeParse(req.body);
-  if (!body.success) { res.status(400).json({ error: "Invalid request" }); return; }
+  if (!body.success) { attempt.failed(); res.status(400).json({ error: "Invalid request" }); return; }
 
   const refuse = async (detail: string, actor?: { id: string; email: string; siteId: string }) => {
+    attempt.failed();
     if (actor) {
       void auditLog({ siteId: actor.siteId, action: "auth.login_failed", outcome: "failure", actorId: actor.id, actorEmail: actor.email, ...auditContext(req), detail: detail.slice(0, 200) });
     }
@@ -443,10 +446,13 @@ router.post("/passkeys/login/verify", signInVerifyLimit, closedToMembers, async 
       token_version: login.token_version,
     }, "passkey");
     if (!opened) { res.status(503).json({ error: "Sign-in could not be completed. Try again." }); return; }
+    attempt.succeeded();
     res.json({ ok: true, role: login.role, redirectTo });
   } catch (err) {
     console.error("Passkey sign-in error", err);
     res.status(500).json({ error: "Server error" });
+  } finally {
+    attempt.release();
   }
 });
 

@@ -101,6 +101,48 @@ import {
     else void post("/api/auth/password/reset/verify", { token }).then(({ data }) => { if (data.valid !== true) invalid(); }).catch(invalid);
   }
 
+  /**
+   * A confirm link from the registration email (#413) opens the sign-in page
+   * with `confirm`. The token is sent from here, never by opening the link, so
+   * a mail scanner confirms nothing, and it is removed from the address bar.
+   */
+  if (kind === "login") {
+    const params = new URLSearchParams(window.location.search);
+    const confirmToken = params.get("confirm");
+    if (confirmToken !== null) {
+      params.delete("confirm");
+      const rest = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+      void post("/api/auth/email/confirm", { token: confirmToken })
+        .then(({ ok, data }) => show(
+          ok ? "Your email address is confirmed. You can sign in now." : typeof data.error === "string" ? data.error : "This confirmation link is invalid or has expired. Sign in to get a new one.",
+          ok ? "success" : "error",
+        ))
+        .catch(() => show("Something went wrong. Please try again."));
+    }
+  }
+
+  /** Offered when sign-in was refused because the email is not confirmed yet. */
+  function offerResend(): void {
+    if (form.querySelector("[data-jf-auth-resend]")) return;
+    const resend = document.createElement("button");
+    resend.type = "button";
+    resend.className = "jf-auth-form__alt";
+    resend.dataset.jfAuthResend = "";
+    resend.textContent = "Send the link again";
+    resend.addEventListener("click", () => {
+      resend.disabled = true;
+      void post("/api/auth/email/confirm/resend", { email: value("email") })
+        .then(({ ok, data }) => show(
+          ok ? "If that account still needs confirming, a new link is on its way. Check your inbox." : typeof data.error === "string" ? data.error : "Something went wrong. Please try again.",
+          ok ? "success" : "error",
+        ))
+        .catch(() => show("Something went wrong. Please try again."))
+        .finally(() => { resend.disabled = false; });
+    });
+    message.after(resend);
+  }
+
   /** An AI connector's consent screen may have sent the visitor here; only that page may be returned to. */
   const signedIn = (data: Record<string, unknown>) => {
     const next = new URLSearchParams(window.location.search).get("next");
@@ -109,10 +151,37 @@ import {
 
   /** The challenge issued after the password, when the account's second factor can be a passkey. */
   let secondFactor: RequestOptionsJson | null = null;
+  /**
+   * Set when a social sign-in (#175) came back for an account with its own
+   * second factor: the form then asks only for that factor and finishes the
+   * pending provider sign-in.
+   */
+  let socialVerify = false;
+
+  /** Ask for the account's code or passkey; `totpAccepted: false` means a recovery code only. */
+  function askSecondFactor(data: Record<string, unknown>): void {
+    const totpBox = form.querySelector<HTMLElement>(".jf-auth-form__totp")!;
+    const passkeyBox = form.querySelector<HTMLElement>(".jf-auth-form__passkey");
+    const options = data.passkeyOptions as RequestOptionsJson | undefined;
+    secondFactor = options && passkeysSupported() ? options : null;
+    if (passkeyBox) passkeyBox.hidden = !secondFactor;
+    totpBox.hidden = false;
+    input("totp")!.required = !secondFactor;
+    const label = form.querySelector<HTMLLabelElement>('label[for="jf-auth-totp"]');
+    if (label) label.textContent = data.totpAccepted === false ? "Recovery code" : "Authentication code";
+    if (!secondFactor) input("totp")!.focus();
+  }
 
   async function login(passkey?: { ceremonyId: string; credential: CredentialJson }): Promise<void> {
     const totpBox = form.querySelector<HTMLElement>(".jf-auth-form__totp")!;
     const passkeyBox = form.querySelector<HTMLElement>(".jf-auth-form__passkey");
+    if (socialVerify) {
+      const answer: Record<string, unknown> = passkey ? { passkey } : { totp: value("totp") };
+      const { ok, data } = await post("/api/auth/oidc/complete", answer);
+      if (!ok) { show(typeof data.error === "string" ? data.error : "Sign-in failed. Please try again."); return; }
+      signedIn(data);
+      return;
+    }
     const body: Record<string, unknown> = { email: value("email"), password: value("password") };
     if (passkey) body.passkey = passkey;
     else if (!totpBox.hidden && value("totp")) body.totp = value("totp");
@@ -129,6 +198,7 @@ import {
         if (!secondFactor) input("totp")!.focus();
       }
       show(typeof data.error === "string" ? data.error : "Sign-in failed. Please try again.");
+      if (data.code === "email_unconfirmed") offerResend();
       return;
     }
     signedIn(data);
@@ -187,6 +257,62 @@ import {
     });
   }
 
+  /** "Continue with Google" and the like: the server answers with the provider's address. */
+  const social = document.querySelector<HTMLElement>("[data-jf-social]");
+  if (social && (kind === "login" || kind === "register")) {
+    social.hidden = false;
+    social.querySelectorAll<HTMLButtonElement>("[data-jf-social-provider]").forEach((providerButton) => {
+      providerButton.onclick = async () => {
+        providerButton.disabled = true;
+        show("");
+        try {
+          const next = new URLSearchParams(window.location.search).get("next");
+          const returnTo = next && next.startsWith("/oauth/consent?") ? safePath(next, "") : "";
+          const { ok, data } = await post(`/api/auth/oidc/social/${encodeURIComponent(providerButton.dataset.jfSocialProvider ?? "")}/start`, { intent: "signin", ...(returnTo ? { returnTo } : {}) });
+          if (!ok || typeof data.url !== "string") { show(typeof data.error === "string" ? data.error : "This sign-in option is not available right now."); return; }
+          window.location.assign(data.url);
+        } catch {
+          show("This sign-in option is not available right now.");
+        } finally {
+          providerButton.disabled = false;
+        }
+      };
+    });
+  }
+
+  /** The answer of a social sign-in, sent back here as `?social=`; read once and taken off the address bar. */
+  const SOCIAL_MESSAGES: Record<string, string> = {
+    error: "That sign-in did not work. Please try again.",
+    exists: "An account with this email already exists. Sign in with your password, then connect the account from your account page.",
+    noaccount: "There is no account for this sign-in, and new accounts cannot be created this way.",
+  };
+  const socialOutcome = new URLSearchParams(window.location.search).get("social");
+  if (socialOutcome && (kind === "login" || kind === "register")) {
+    const params = new URLSearchParams(window.location.search);
+    params.delete("social");
+    const rest = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+    if (socialOutcome === "verify" && kind === "login") {
+      void post("/api/auth/oidc/pending", {}).then(({ ok, data }) => {
+        if (!ok) { show(typeof data.error === "string" ? data.error : "The sign-in has expired. Start again."); return; }
+        socialVerify = true;
+        for (const name of ["email", "password"]) {
+          const field = input(name);
+          if (!field) continue;
+          field.required = false;
+          field.hidden = true;
+          const label = form.querySelector<HTMLElement>(`label[for="${field.id}"]`);
+          if (label) label.hidden = true;
+        }
+        form.querySelectorAll<HTMLElement>(".jf-auth-form__passkey-signin, [data-jf-social]").forEach((el) => { el.hidden = true; });
+        askSecondFactor(data);
+        show("Confirm it is you to finish signing in.", "success");
+      }).catch(() => show("The sign-in has expired. Start again."));
+    } else if (SOCIAL_MESSAGES[socialOutcome]) {
+      show(SOCIAL_MESSAGES[socialOutcome]!);
+    }
+  }
+
   async function submit(): Promise<void> {
     if (kind === "login") {
       await login();
@@ -204,10 +330,14 @@ import {
         captchaToken: await captchaToken(),
       });
       if (!ok) { show(typeof data.error === "string" ? data.error : "Registration failed. Please try again."); return; }
-      /** The email belongs to a guest account (an earlier booking or order): the emailed link finishes it. */
+      /**
+       * The emailed link finishes the account: the address must be confirmed
+       * first (#413), or it belongs to a guest account (an earlier booking or
+       * order). One message for both, as the server gives one answer.
+       */
       if (data.emailed === true) {
         form.reset();
-        show("We sent a link to that email address. Open it to choose your password and finish your account.", "success");
+        show("We sent a link to that email address. Open it to finish your account.", "success");
         return;
       }
       window.location.assign(safePath(data.redirectTo, "/"));

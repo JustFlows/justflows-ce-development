@@ -37,7 +37,17 @@ export async function selfServiceSettings(siteId: string): Promise<SelfServiceSe
     getSiteSetting<unknown>(siteId, SELF_DOWNLOAD_SETTING).catch(() => null),
     getSiteSetting<unknown>(siteId, SELF_ERASURE_SETTING).catch(() => null),
   ]);
-  return { download: download !== false, erasure: erasure !== false };
+  return { download: download !== false, erasure: erasure !== false && !(await dataRequestsOff(siteId)) };
+}
+
+/** True when the website switched off data requests (`feature.dataRequests`), so members cannot file one. */
+async function dataRequestsOff(siteId: string): Promise<boolean> {
+  try {
+    const { flagsTurnedOff } = await import("../tenancy/quotas.js");
+    return (await flagsTurnedOff(siteId, ["feature.dataRequests"])).has("feature.dataRequests");
+  } catch {
+    return false;
+  }
 }
 
 export async function saveSelfServiceSettings(siteId: string, next: Partial<SelfServiceSettings>): Promise<SelfServiceSettings> {
@@ -100,7 +110,7 @@ export async function sendAddressConfirmation(siteId: string, member: { userId: 
   const link = `${origin}${pageUrl}?confirm=${encodeURIComponent(addressConfirmationToken(siteId, member.userId, member.email))}`;
   if (process.env.NODE_ENV === "development") console.log(`\n[dev] data address confirmation for ${member.email}:\n      ${link}\n`);
   const { sendTemplateMail } = await import("../email/mail.js");
-  const result = await sendTemplateMail({ to: member.email, key: "core.data-address-confirmation", values: { display_name: member.displayName || member.email, action_url: link, expiration: "24 hours" } });
+  const result = await sendTemplateMail({ to: member.email, key: "core.data-address-confirmation", values: { display_name: member.displayName || member.email, action_url: link }, durations: { expiration: 24 * 60 } });
   return result.ok;
 }
 

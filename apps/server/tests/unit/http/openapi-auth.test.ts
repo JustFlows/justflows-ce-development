@@ -15,10 +15,17 @@ describe("auth OpenAPI document", () => {
     expect(AUTH_API_OPENAPI.openapi).toBe("3.1.0");
     expect(AUTH_API_OPENAPI.servers).toEqual([{ url: "/api/auth" }]);
     expect(Object.keys(AUTH_API_OPENAPI.paths).sort()).toEqual(
-      ["/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
+      ["/email/confirm", "/email/confirm/resend", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
     );
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].get).toBeDefined();
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].post).toBeDefined();
+  });
+
+  it("documents the email confirmation answers a frontend client acts on (#413)", () => {
+    const code = (schema: unknown) => (schema as { properties: { code: { const: string } } }).properties.code.const;
+    expect(code(AUTH_API_OPENAPI.paths["/login"].post.responses["403"].content["application/json"].schema)).toBe("email_unconfirmed");
+    expect(code(AUTH_API_OPENAPI.paths["/email/confirm"].post.responses["400"].content["application/json"].schema)).toBe("confirm_link_invalid");
+    expect(AUTH_API_OPENAPI.paths["/email/confirm/resend"].post.responses["200"]).toBeDefined();
   });
 
   it("requires the frontend client key everywhere but on itself", () => {
@@ -35,7 +42,7 @@ describe("auth OpenAPI document", () => {
 
   it("documents the shopper headers and the password policy", () => {
     const names = AUTH_API_OPENAPI.paths["/me"].get.parameters.map((parameter) => parameter.name);
-    expect(names).toEqual(["X-Justflows-Shopper", "X-Justflows-Shopper-IP", "X-Justflows-Shopper-Agent"]);
+    expect(names).toEqual(["X-Justflows-Shopper", "X-Justflows-Shopper-IP", "X-Justflows-Shopper-Agent", "X-Justflows-Shopper-Locale"]);
     expect(AUTH_API_OPENAPI.paths["/login"].post.parameters.map((parameter) => parameter.name)).not.toContain("X-Justflows-Shopper");
     const body = AUTH_API_OPENAPI.paths["/register"].post.requestBody.content["application/json"].schema as {
       properties: { password: { minLength: number } };

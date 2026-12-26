@@ -258,6 +258,10 @@
     "multisiteFailed": "De plugin kon niet beschikbaar worden gemaakt voor andere sites.",
     "removeFromSite": "Verwijderen van deze site",
     "removeFromSiteConfirm": "“{name}” van deze site verwijderen? De tabellen blijven. Alleen de gegevens van deze site worden verwijderd.",
+    "deleteOtherSitesData": {
+      "one": "{count} andere site gebruikt “{name}” ook. Ook de gegevens op die site verwijderen?\n\nOK verwijdert de gegevens en de tabellen. Annuleren bewaart de gegevens, zodat ze terugkomen als “{name}” opnieuw wordt geïnstalleerd. In beide gevallen wordt de plugin overal verwijderd.",
+      "other": "{count} andere sites gebruiken “{name}” ook. Ook de gegevens op die sites verwijderen?\n\nOK verwijdert hun gegevens en de tabellen. Annuleren bewaart hun gegevens, zodat ze terugkomen als “{name}” opnieuw wordt geïnstalleerd. In beide gevallen wordt de plugin overal verwijderd."
+    },
     "settingsLink": "Instellingen",
     "deactivate": "Deactiveren",
     "activate": "Activeren",
@@ -4214,6 +4218,19 @@
         "mfaHint": "Als AuthnContextClassRef hier een van is, telt de aanmelding als tweestaps. Anders wordt mensen die hier zelf een tweede factor hebben, die ook gevraagd.",
         "remove": "Provider verwijderen",
         "add": "Provider toevoegen"
+      },
+      "social": {
+        "title": "Inloggen met een sociaal account voor leden",
+        "hint": "Leden kunnen op de eigen pagina's van de site inloggen met een account dat ze al bij Google of Apple hebben. Alleen het lid zelf koppelt een account van een provider: een e-mailadres alleen logt nooit iemand in op een bestaand account. Medewerkersaccounts loggen nooit zo in.",
+        "createAccounts": "Maak een ledenaccount aan bij de eerste keer inloggen",
+        "createAccountsHint": "Staat dit uit, dan kunnen alleen leden die een provider al vanaf hun accountpagina hebben gekoppeld ermee inloggen. Nieuwe accounts krijgen de standaardrol uit Algemene instellingen.",
+        "enabled": "Tonen op de inlogpagina voor leden",
+        "redirectUri": "Redirect-URI voor de provider:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Privésleutel (.p8)",
+        "privateKeyHint": "De Sign in with Apple-sleutel uit je Apple-ontwikkelaarsaccount. Wordt versleuteld opgeslagen; laat leeg om de opgeslagen sleutel te houden."
       }
     },
     "summary": {
@@ -4398,6 +4415,10 @@
       "allowRegistration": "Iedereen kan zich registreren",
       "registrationHintBefore": "Als dit is aangevinkt, kunnen bezoekers een account aanmaken op",
       "registrationHintAfter": ". Nieuwe accounts krijgen de standaardrol hieronder. Een CAPTCHA die onder Reacties aanstaat, is op dit formulier ook verplicht.",
+      "confirmEmail": "Leden bevestigen hun e-mailadres voordat ze kunnen inloggen",
+      "confirmEmailHint": "Nieuwe accounts krijgen een e-mail met een link. Ze kunnen inloggen zodra ze die openen. Bestaande accounts en accounts die je zelf aanmaakt, merken hier niets van.",
+      "removeUnconfirmedLabel": "Niet-bevestigde accounts verwijderen na (dagen)",
+      "removeUnconfirmedHint": "Accounts die hun bevestigingslink nooit hebben geopend, worden zoveel dagen na de aanmelding verwijderd. Bij 0 blijven ze bestaan. Accounts die hebben ingelogd, medewerkers en accounts die je zelf aanmaakt, worden nooit verwijderd.",
       "defaultRoleLabel": "Standaardrol voor nieuwe gebruikers",
       "roles": {
         "subscriber": "Abonnee",
@@ -4602,6 +4623,7 @@
       "adminEmail": "e-mail, contactadres, meldingen, eigenaar",
       "outgoingMail": "smtp, mailserver, afzender, van-adres, e-mail verzenden",
       "incomingMail": "imap, inbox, antwoorden, mailbox",
+      "removeUnconfirmed": "onbevestigd, verouderde accounts, opschonen, verwijderen, e-mail bevestigen",
       "defaultRole": "aanmelden, registratie, nieuwe gebruikers, leden",
       "siteLanguage": "taal, landinstelling",
       "timezone": "tijdzone, klok, lokale tijd",
@@ -4717,6 +4739,7 @@
       "hint": "Achtergrondtaken van de core en van plugins; de payloads worden nooit getoond.",
       "running": "Actief",
       "stopped": "Gestopt",
+      "elsewhere": "In een jobs-proces",
       "noJobs": "Er zijn geen taken geregistreerd.",
       "colJob": "Taak",
       "colOwner": "Eigenaar",
@@ -5709,6 +5732,9 @@
       "userId": "Gebruikers-ID",
       "createdAt": "Aangemaakt",
       "updatedAt": "Laatst bijgewerkt",
+      "emailConfirmation": "E-mailbevestiging",
+      "emailConfirmedOn": "Bevestigd op {date}",
+      "emailLinkSent": "link verstuurd op {sent}, geldig tot {expires}",
       "twoFactor": "Tweestapsverificatie",
       "twoFactorEnabled": "Ingeschakeld",
       "twoFactorDisabled": "Niet ingeschakeld",
@@ -5807,6 +5833,9 @@
     "searchPlaceholder": "Gebruikers zoeken…",
     "showGuests": "Gasten tonen ({count})",
     "guestsHint": "Mensen die zonder account boekten, kochten of om hulp vroegen. Ze kunnen pas inloggen als ze hun account afmaken via een gemailde link.",
+    "unconfirmed": "Niet bevestigd",
+    "onlyUnconfirmed": "Alleen niet-bevestigde accounts ({count})",
+    "unconfirmedHint": "Mensen die zich hebben aangemeld maar de link in hun bevestigingsmail nog niet hebben geopend. Tot die tijd kunnen ze niet inloggen.",
     "editUser": "Bewerken",
     "removing": "Verwijderen…",
     "remove": "Verwijderen",
@@ -6083,7 +6112,11 @@
         "claude-ai": "Open in claude.ai Instellingen → Connectors → Aangepaste connector toevoegen en plak deze URL. Je logt in bij Justflows en kiest wat Claude mag doen.",
         "chatgpt": "Open in ChatGPT Instellingen → Apps en connectors → Geavanceerde instellingen, zet de ontwikkelaarsmodus aan, maak een connector met deze URL en kies OAuth. Je logt in bij Justflows en keurt het goed.",
         "vscode": "Maak een sleutel en voeg dit toe aan .vscode/mcp.json in je werkruimte."
-      }
+      },
+      "publicEnable": "Openbare tools om alleen te lezen aanbieden, zonder inloggen",
+      "publicEnableHint": "Plugins kunnen tools markeren die alleen lezen wat elke bezoeker kan zien, zoals zoeken in producten. AI-assistenten kunnen die dan via het openbare adres gebruiken zonder sleutel of account. Persoonlijke gegevens en wijzigingen blijven een sleutel of inloggen vereisen.",
+      "publicUrl": "URL van de openbare MCP-server",
+      "publicRateLimit": "Limiet voor openbare tools (verzoeken per minuut, per adres)"
     },
     "consent": {
       "heading": "Een AI-app koppelen",
@@ -6403,6 +6436,15 @@
       "released": "Vrijgegeven",
       "notYet": "Nog niet van kracht",
       "startsAt": "Vanaf {date}"
+    },
+    "featureHolds": {
+      "title": "Functieblokkades",
+      "intro": "Functies die hier geblokkeerd zijn, staan uit op elke site in deze werkruimte, wat het abonnement ook toestaat. De plugin die een blokkade zette, heft die ook op.",
+      "none": "Er is geen functie geblokkeerd in deze werkruimte.",
+      "feature": "Functie",
+      "plugin": "Gezet door",
+      "reason": "Reden",
+      "since": "Sinds"
     }
   },
   "signup": {

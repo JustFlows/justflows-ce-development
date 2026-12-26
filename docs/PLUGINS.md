@@ -896,6 +896,13 @@ JSON rows with `ctx.data.clear()`. Remove CMS types the plugin created with
   them with `pluginShouldDeleteData(ctx)` / `pluginShouldDeleteContent(ctx)`.
   Declare `contentTypes` on `justflows.json` so the
   host can delete those CMS types on uninstall even if the plugin hook fails.
+  A choice the site never saved counts as the field's `default`, the value
+  the settings screen shows: the host decides with it, and inside
+  `deleteData` the setting reads as that default. A declared field without a
+  `default` counts as off. Prefer `"default": false` for anything an operator
+  cannot rebuild, such as orders or customer records. The host runs
+  `deleteData` only when one of the two choices is on, or when the plugin
+  declares neither.
 
 ## Admin pages
 
@@ -1046,6 +1053,16 @@ does not stop it. `req.trustedOrigin` is `true` when the `Origin` header is this
 site or one of those vouched-for origins, `false` for any other origin, and
 absent when the request carried no `Origin`. Drop the call when it is `false`.
 
+### Emails to a headless frontend's shoppers (SDK 1.12.0)
+
+When a frontend client (an API key a headless frontend's server uses, see
+[Headless frontends](AUTH.md#headless-frontends-frontend-clients)) makes the
+request, `req.frontend.accountUrl` is that frontend's account page. Emails sent
+during the request already link there. An email sent later, from a job, does
+not: store the address with the record (a price alert, a reminder) and link to
+it when the job sends the email. `req.frontend` is absent for other requests and
+on older hosts.
+
 ### Keep a page out of the static export
 
 A page that differs per visitor (a cart, a checkout, an account page) or must
@@ -1143,6 +1160,12 @@ sees the header `x-jf-plugin-caller` (set only on in-process calls; the host
 strips it from HTTP requests) and still decides who may read what. See
 [Multisite](MULTISITE.md) for the full rules.
 
+When the target site needs its own database and that database is not ready
+or cannot be opened, the call answers `503` with code `site_unavailable`, and
+`ctx.databases.forSite(siteId)` throws: the work never runs on the caller's
+database or the installation database instead. Treat it as a temporary
+failure and retry later.
+
 ```ts
 const response = await ctx.plugins?.call("justflows.shop", {
   method: "GET",
@@ -1201,6 +1224,59 @@ enough for a route that runs on every page, such as a menu item's
 - `actionPath` must be a path on the same site. The host sends people there
   when they try to use the held plugin.
 - The main site's workspace is never held.
+
+#### Feature holds (SDK 1.12.0)
+
+`ctx.holds.setFeature` holds a website feature off for every site of a
+workspace, sites created later included. Use it when a plugin's policy needs a
+feature gone whatever the workspace's plan allows, such as the public website
+of a workspace that sells through a marketplace instead:
+
+```ts
+await ctx.holds?.setFeature?.({ tenantId: workspaceId, feature: "feature.publicTheme", reason: "Sells through the marketplace." });
+await ctx.holds?.clearFeature?.(workspaceId, "feature.publicTheme");
+const mine = await ctx.holds?.featureHolds?.({ tenantId: workspaceId });
+```
+
+- `feature` is a `feature.*` switch listed by `ctx.quotas.meters()` (with its
+  label, so a plugin can offer the switches as a setting) or a content type's
+  switch, `feature.contentType.<slug>` (`feature.pages` and `feature.posts`
+  for Pages and Posts). Anything else is refused.
+- A held feature is off everywhere a switched-off one is: the menu, the admin
+  and management APIs, MCP and, for `feature.publicTheme`, the public website.
+- A hold never changes the limits a plan stored. Lifting it gives the plan's
+  value back. Each plugin's hold is its own: lifting yours leaves another
+  plugin's hold on the same feature in place.
+- The main site's workspace is never held, and holds need multisite. Operators
+  see them under Platform → Workspaces with the plugin that set each.
+
+#### Activating plugins in a workspace (SDK 1.12.0)
+
+`ctx.holds.activateIn` activates another plugin on every active site of a
+workspace where it is not active yet, as the workspace's administrator would.
+Use it when every workspace your plugin manages needs a plugin, such as a
+marketplace giving each merchant workspace its shop:
+
+```ts
+const offered = await ctx.holds?.availablePlugins?.();
+const run = await ctx.holds?.activateIn?.({ tenantId: workspaceId, pluginId: "acme.store", exceptSiteIds: done });
+/** run.activated, run.alreadyActive: site ids; run.refused: [{ siteId, reason }] */
+```
+
+- Only a plugin from `availablePlugins()`: installed on the main site with
+  **Allow on other sites** on. Never your own plugin.
+- Each site goes through the same checks as an administrator's activation, run
+  as that site: the site's plugin quota, the plugin's own switch, workspace
+  holds and requirements. A site that refuses is reported in `refused`, never
+  thrown.
+- `exceptSiteIds` (at most 500) leaves sites alone, such as ones where a
+  workspace administrator already turned the plugin off once. The host does
+  not remember anything for you.
+- Sites created later are not covered: call it again, such as from an hourly
+  job. At most 200 sites of one workspace per call.
+- The main site's workspace is refused. Each activation is in that site's
+  audit log (`plugin.activated`, "activated by plugin <id>"), and the call in
+  the main site's (`plugin.hold_changed`).
 
 `ctx.audit.log` writes a `plugin.event` row to the host audit log. It never
 throws into the plugin:
@@ -1435,11 +1511,14 @@ that site's context: `ctx.databases`, `ctx.settings`, `ctx.secrets`, and
 site's failure does not stop the others; `handler` receives the site in
 `siteId`.
 
-Cron runs are planned in the server process and simply run again on their
-next slot after a restart. Enqueued runs are durable: `enqueue()` stores the
+Cron runs are planned in every process that runs jobs and simply run again
+on their next slot after a restart. Each slot is claimed in the control
+database first, so it runs on one process only; a `web` process
+(`JF_PROCESS_ROLE`) runs no jobs at all (see
+[Background jobs](BACKGROUND-JOBS.md)). Enqueued runs are durable: `enqueue()` stores the
 run in the control database's `job_queue` table (migration `0048_job_queue`)
 and resolves once it is stored, so it survives a restart. Each call is its
-own run with its own `payload` (JSON, up to 1 MB). Every server process polls
+own run with its own `payload` (JSON, up to 1 MB). Every process that runs jobs polls
 for due runs of the jobs it has registered, claims one with a conditional
 update, and holds a 5-minute lease that a heartbeat extends while the handler
 runs; when a process dies, its run is queued again after the lease ends and
@@ -1800,3 +1879,19 @@ queuing it again. Ordinary `emit(name, payload)` retains isolated-listener
 semantics. A runtime without a durable publisher rejects durable dispatch.
 Declare event names with `webhook.eventTypes`, document versioned JSON
 payloads, and require receivers to deduplicate on a stable event key.
+
+#### On another site (SDK 1.12.0)
+
+From the installation's main site, a plugin with `platform:tenancy` can emit
+a durable event on another active site, of any workspace, with
+`ctx.hooks.emit(name, payload, { durable: true, siteId })`. That site's
+webhook endpoints get it, with their own signing, retries and delivery log,
+and that site's listeners run. Use it for events a site's own owners
+subscribe to, such as alerts about their own data. Each emit to another
+workspace is written to the main site's audit log
+(`plugin.cross_workspace_call`). It throws without `durable: true` or
+`platform:tenancy`, from any other site, for a missing or suspended site, and
+on older hosts. So that site's owners can pick the event on their Webhooks
+screen, register the type with a network filter:
+`ctx.hooks.filter("webhook.eventTypes", add, { network: true })`
+(`platform:network`).

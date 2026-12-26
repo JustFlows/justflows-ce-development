@@ -22,6 +22,7 @@ export class PluginCapabilityRegistry {
       ...(definition.group ? { group: definition.group.trim().slice(0, 60) } : {}),
       ...(definition.description ? { description: definition.description.trim().slice(0, 300) } : {}),
       defaultRoles: definition.defaultRoles?.map(String) ?? ["administrator"],
+      ...(definition.member === true ? { member: true } : {}),
     });
   }
 

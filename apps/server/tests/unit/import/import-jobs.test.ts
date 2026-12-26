@@ -10,9 +10,12 @@ const db = vi.hoisted(() => {
   const whereMatches = (row: Row, sql: string, params: unknown[]) => {
     const where = sql.slice(sql.indexOf("WHERE"));
     let index = 0;
-    for (const [, column] of where.matchAll(/(\w+) (?:=|<) \?/g)) {
+    for (const [, column, op] of where.matchAll(/(\w+) (=|<>|<) \?/g)) {
       const value = params[index++];
-      if (where.includes(`${column} < ?`)) {
+      /** Only `(column IS NULL OR column <> ?)` is sent, so a missing value passes. */
+      if (op === "<>") {
+        if (row[column!] != null && row[column!] === value) return false;
+      } else if (op === "<") {
         if (!(String(row[column!]) < String(value))) return false;
       } else if (row[column!] !== value) return false;
     }
@@ -184,5 +187,40 @@ describe("import jobs", () => {
   it("does not delete a running job", async () => {
     const id = await jobs.startImportJob(input, () => new Promise(() => undefined));
     expect(await jobs.deleteImportJob(id, "site-1")).toBe(false);
+  });
+
+  it("keeps a queued import for a jobs process, then runs it there", async () => {
+    const id = await jobs.queueImportJob(input);
+    expect(db.rows.get(id)).toMatchObject({ status: "running", worker: jobs.QUEUED_WORKER });
+    /** Waiting is not a stopped worker: the heartbeat is old, the import stays. */
+    db.rows.get(id)!.heartbeat_at = new Date(Date.now() - 5 * 60_000).toISOString().replace("T", " ").replace("Z", "");
+    await jobs.cleanupImportJobs();
+    expect(db.rows.get(id)!.status).toBe("running");
+
+    await jobs.runImportJob(id, async (job) => {
+      job.progress("entries", 1, 2);
+      return { created: { posts: 1 } };
+    });
+    expect(db.rows.get(id)).toMatchObject({ status: "done", report_json: JSON.stringify({ created: { posts: 1 } }) });
+    expect(db.rows.get(id)!.worker).not.toBe(jobs.QUEUED_WORKER);
+  });
+
+  it("gives up a queued import no jobs process took within an hour", async () => {
+    const id = await jobs.queueImportJob(input);
+    db.rows.get(id)!.heartbeat_at = "2000-01-01 00:00:00.000";
+    await jobs.cleanupImportJobs();
+    expect(db.rows.get(id)).toMatchObject({ status: "failed", error: jobs.INTERRUPTED });
+    const work = vi.fn(async () => ({}));
+    await jobs.runImportJob(id, work);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it("does not start a queued import that was cancelled while it waited", async () => {
+    const id = await jobs.queueImportJob(input);
+    expect(await jobs.requestImportJobCancel(id, "site-1")).toBe(true);
+    const work = vi.fn(async () => ({}));
+    await jobs.runImportJob(id, work);
+    expect(work).not.toHaveBeenCalled();
+    expect(db.rows.get(id)!.status).toBe("cancelled");
   });
 });

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import ejs from "ejs";
 import { resolve } from "node:path";
 
-async function accountDom(workspaces: object[], sections: object[]) {
+async function accountDom(workspaces: object[], sections: object[], answer: (url: string) => unknown = () => ({ meters: [] })) {
   const data = { workspaces, siteDomain: "example.com" };
   const html = await ejs.renderFile(resolve("src/views/account-sections.ejs"), {
     ...data, initialAccount: JSON.stringify(data), workspace: workspaces[0] ?? null,
@@ -12,7 +12,7 @@ async function accountDom(workspaces: object[], sections: object[]) {
   });
   document.body.innerHTML = `<button id="sign-out">Sign out</button><p id="account-message"></p>${html}<script id="initial-account" type="application/json">${JSON.stringify(data)}</script>`;
   const dom = { window };
-  const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ meters: [] }) });
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => ({ ok: true, status: 200, json: async () => answer(String(url)) }));
   vi.stubGlobal("fetch", fetch);
   vi.resetModules();
   const accountScript = "../../../public-scripts/src/account.ts";
@@ -45,5 +45,22 @@ describe("account browser enhancement", () => {
     (dom.window.document.querySelector("[data-account-action]") as HTMLButtonElement).click();
     expect(confirm).toHaveBeenCalledWith("Pause?"); expect(fetch).not.toHaveBeenCalled();
 
+  });
+  it("lists connected accounts and starts a link with the account page as the way back", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign, search: "", pathname: "/account", hash: "" });
+    const { dom, fetch } = await accountDom([], [{ id: "connected-accounts", title: "Connected accounts", cards: [] }], (url) => url.endsWith("/start")
+      ? { url: "https://accounts.google.com/o/oauth2/v2/auth?x=1" }
+      : { providers: [{ id: "google", name: "Google", linked: null }, { id: "apple", name: "Apple", linked: { identityId: "i-1", email: "a@privaterelay.example", createdAt: "2026-12-22" } }] });
+    const host = dom.window.document.querySelector("[data-jf-connected]")!;
+    await vi.waitFor(() => expect(host.textContent).toContain("Connected as a@privaterelay.example"));
+    expect(host.textContent).toContain("Not connected");
+    const [connect, disconnect] = Array.from(host.querySelectorAll("button"));
+    expect(connect!.textContent).toBe("Connect");
+    expect(disconnect!.textContent).toBe("Disconnect");
+    connect!.click();
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith("https://accounts.google.com/o/oauth2/v2/auth?x=1"));
+    const start = fetch.mock.calls.find(([url]) => String(url).endsWith("/google/start"))!;
+    expect(JSON.parse(String(start[1]!.body))).toEqual({ intent: "link", returnTo: "/account#connected-accounts" });
   });
 });

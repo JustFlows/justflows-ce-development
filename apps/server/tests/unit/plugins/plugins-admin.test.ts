@@ -227,6 +227,14 @@ describe("activatePluginAdmin with a workspace hold", () => {
     expect((await activatePluginAdmin("shop", actor)).status).toBe(200);
     expect(mocks.runtimeActivate).toHaveBeenCalledWith("site-1", "shop");
   });
+
+  it("audits an activation a platform plugin asked for with no person as the actor, and names that plugin", async () => {
+    mocks.enforceQuota.mockResolvedValue(null);
+    mocks.hold.mockResolvedValue(null);
+    mocks.getPlugin.mockResolvedValue({ status: "inactive", manifest: {} });
+    expect((await activatePluginAdmin("shop", { siteId: "site-1", userId: null, role: "plugin", via: "justflows.marketplace" })).status).toBe(200);
+    expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "plugin.activated", actorId: null, actorRole: "plugin", target: "shop", detail: "activated by plugin justflows.marketplace" }));
+  });
 });
 
 describe("activatePluginAdmin on a site whose plugin rows were never read", () => {

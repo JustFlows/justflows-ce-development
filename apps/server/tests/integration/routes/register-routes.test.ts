@@ -57,6 +57,8 @@ describe("plan features on API routes", () => {
   it("puts the import API behind the Tools feature", async () => {
     const { readFileSync } = await import("node:fs");
     const source = readFileSync(new URL("../../../src/register-routes.ts", import.meta.url), "utf8");
-    expect(source).toMatch(/app\.use\("\/api\/import", requireInstalled, requireSiteFeature\("feature\.tools"\), importRoutes\)/);
+    expect(source).toMatch(/app\.use\("\/api", apiFeatureGate\)/);
+    const { apiFeature } = await import("../../../src/lib/tenancy/feature-registry.js");
+    expect(apiFeature("POST", "/import/wordpress")).toBe("feature.tools");
   });
 });

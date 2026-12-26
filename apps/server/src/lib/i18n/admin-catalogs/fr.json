@@ -258,6 +258,10 @@
     "multisiteFailed": "L'extension n'a pas pu être proposée aux autres sites.",
     "removeFromSite": "Retirer de ce site",
     "removeFromSiteConfirm": "Retirer « {name} » de ce site ? Les tables restent. Seules les données de ce site sont supprimées.",
+    "deleteOtherSitesData": {
+      "one": "{count} autre site utilise aussi « {name} ». Supprimer aussi ses données sur ce site ?\n\nOK supprime ses données et les tables. Annuler conserve ses données, qui reviennent quand « {name} » est réinstallé. Dans les deux cas, l’extension est retirée partout.",
+      "other": "{count} autres sites utilisent aussi « {name} ». Supprimer aussi ses données sur ces sites ?\n\nOK supprime leurs données et les tables. Annuler conserve leurs données, qui reviennent quand « {name} » est réinstallé. Dans les deux cas, l’extension est retirée partout."
+    },
     "settingsLink": "Paramètres",
     "deactivate": "Désactiver",
     "activate": "Activer",
@@ -4217,6 +4221,19 @@
         "mfaHint": "Quand AuthnContextClassRef est l'une de ces valeurs, la connexion compte comme un second facteur. Sinon, les personnes qui ont déjà leur propre second facteur ici doivent aussi le donner.",
         "remove": "Retirer le fournisseur",
         "add": "Ajouter un fournisseur"
+      },
+      "social": {
+        "title": "Connexion par compte social pour les membres",
+        "hint": "Les membres peuvent se connecter sur les pages du site avec un compte qu'ils ont déjà chez Google ou Apple. Seul le membre associe un compte de fournisseur : une adresse e-mail seule ne connecte jamais personne à un compte existant. Les comptes du personnel ne se connectent jamais de cette façon.",
+        "createAccounts": "Créer un compte membre à la première connexion",
+        "createAccountsHint": "Désactivé, seuls les membres ayant déjà associé un fournisseur depuis leur page de compte peuvent l'utiliser. Les nouveaux comptes reçoivent le rôle par défaut des réglages généraux.",
+        "enabled": "Afficher sur la page de connexion des membres",
+        "redirectUri": "URI de redirection à donner au fournisseur :",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Clé privée (.p8)",
+        "privateKeyHint": "La clé Sign in with Apple de votre compte développeur Apple. Stockée chiffrée ; laissez vide pour conserver la clé enregistrée."
       }
     },
     "summary": {
@@ -4401,6 +4418,10 @@
       "allowRegistration": "Tout le monde peut s’inscrire",
       "registrationHintBefore": "Si cette case est cochée, les visiteurs peuvent créer un compte sur",
       "registrationHintAfter": ". Les nouveaux comptes reçoivent le rôle par défaut ci-dessous. Un CAPTCHA activé sous Commentaires est aussi exigé sur ce formulaire.",
+      "confirmEmail": "Les membres confirment leur adresse e-mail avant de pouvoir se connecter",
+      "confirmEmailHint": "Les nouveaux comptes reçoivent un e-mail contenant un lien. Ils peuvent se connecter dès qu’ils l’ont ouvert. Les comptes existants et ceux que vous créez vous-même ne sont pas concernés.",
+      "removeUnconfirmedLabel": "Supprimer les comptes non confirmés après (jours)",
+      "removeUnconfirmedHint": "Les comptes qui n’ont jamais ouvert leur lien de confirmation sont supprimés ce nombre de jours après l’inscription. 0 les conserve. Les comptes qui se sont connectés, l’équipe et les comptes que vous créez ne sont jamais supprimés.",
       "defaultRoleLabel": "Rôle par défaut des nouveaux utilisateurs",
       "roles": {
         "subscriber": "Abonné",
@@ -4605,6 +4626,7 @@
       "adminEmail": "e-mail, adresse de contact, notifications, propriétaire",
       "outgoingMail": "smtp, serveur mail, expéditeur, adresse d’envoi, envoi d’e-mails",
       "incomingMail": "imap, boîte de réception, réponses",
+      "removeUnconfirmed": "non confirmé, comptes inactifs, nettoyer, supprimer, confirmer l’e-mail",
       "defaultRole": "inscription, nouveaux utilisateurs, membres",
       "siteLanguage": "langue, paramètres régionaux",
       "timezone": "fuseau horaire, heure locale",
@@ -4720,6 +4742,7 @@
       "hint": "Tâches de fond du cœur et des extensions ; les données utiles ne sont jamais affichées.",
       "running": "En cours",
       "stopped": "Arrêté",
+      "elsewhere": "Dans un processus de jobs",
       "noJobs": "Aucune tâche n’est enregistrée.",
       "colJob": "Tâche",
       "colOwner": "Origine",
@@ -5712,6 +5735,9 @@
       "userId": "ID utilisateur",
       "createdAt": "Créé",
       "updatedAt": "Dernière mise à jour",
+      "emailConfirmation": "Confirmation de l’e-mail",
+      "emailConfirmedOn": "Confirmée le {date}",
+      "emailLinkSent": "lien envoyé le {sent}, valable jusqu’au {expires}",
       "twoFactor": "Authentification à deux facteurs",
       "twoFactorEnabled": "Activée",
       "twoFactorDisabled": "Non activée",
@@ -5810,6 +5836,9 @@
     "searchPlaceholder": "Rechercher des utilisateurs…",
     "showGuests": "Afficher les invités ({count})",
     "guestsHint": "Personnes qui ont réservé, acheté ou demandé de l'aide sans s'inscrire. Elles ne peuvent se connecter qu'après avoir finalisé leur compte via un lien envoyé par e-mail.",
+    "unconfirmed": "Non confirmé",
+    "onlyUnconfirmed": "Comptes non confirmés uniquement ({count})",
+    "unconfirmedHint": "Personnes inscrites qui n’ont pas encore ouvert le lien de leur e-mail de confirmation. Elles ne peuvent pas se connecter avant de l’avoir fait.",
     "editUser": "Modifier",
     "removing": "Suppression…",
     "remove": "Supprimer",
@@ -6086,7 +6115,11 @@
         "claude-ai": "Dans claude.ai, ouvrez Réglages → Connecteurs → Ajouter un connecteur personnalisé et collez cette URL. Vous vous connecterez à Justflows et choisirez ce que Claude peut faire.",
         "chatgpt": "Dans ChatGPT, ouvrez Réglages → Applications et connecteurs → Réglages avancés, activez le mode développeur, créez un connecteur avec cette URL et choisissez OAuth. Vous vous connecterez à Justflows pour l’approuver.",
         "vscode": "Créez une clé, puis ajoutez ceci à .vscode/mcp.json dans votre espace de travail."
-      }
+      },
+      "publicEnable": "Proposer des outils publics en lecture seule, sans connexion",
+      "publicEnableHint": "Les plugins peuvent marquer des outils qui lisent seulement ce que tout visiteur peut voir, comme une recherche de produits. Les assistants IA peuvent alors les utiliser à l'adresse publique sans clé ni compte. Les données personnelles et les modifications exigent toujours une clé ou une connexion.",
+      "publicUrl": "URL du serveur MCP public",
+      "publicRateLimit": "Limite des outils publics (requêtes par minute, par adresse)"
     },
     "consent": {
       "heading": "Connecter une application d’IA",
@@ -6406,6 +6439,15 @@
       "released": "Libéré",
       "notYet": "Pas encore en vigueur",
       "startsAt": "À partir du {date}"
+    },
+    "featureHolds": {
+      "title": "Fonctions bloquées",
+      "intro": "Les fonctions bloquées ici sont désactivées sur tous les sites de cet espace de travail, quoi que permette l’offre. Le plugin qui a posé un blocage est celui qui le lève.",
+      "none": "Aucune fonction n’est bloquée dans cet espace de travail.",
+      "feature": "Fonction",
+      "plugin": "Posé par",
+      "reason": "Motif",
+      "since": "Depuis"
     }
   },
   "signup": {

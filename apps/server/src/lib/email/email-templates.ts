@@ -3,8 +3,9 @@
 import { randomUUID } from "node:crypto";
 import { sanitizeEmailHtml, sanitizePlainText } from "@justflows/blocks";
 import { getDb } from "../database/db.js";
-import { getDefaultLocale } from "../i18n/languages-db.js";
+import { getActiveLocaleCodes, getDefaultLocale } from "../i18n/languages-db.js";
 import { getSiteId } from "../settings/site-settings.js";
+import { frontendShopperLocale } from "../auth/frontend-shoppers.js";
 import { isInstallationRootRequest } from "../tenancy/access.js";
 import { emailSiteOrigin, withAbsoluteLogos } from "./email-asset-url.js";
 import { applyConditions, replaceVariables, templateTags } from "./template-tags.js";
@@ -39,7 +40,8 @@ export interface EmailTemplateDefinition {
 
 const commonVariables: EmailVariableDefinition[] = [
   { key: "site_name", label: "Site name", description: "The configured site name.", kind: "text", example: "Acme Studio", required: true },
-  { key: "display_name", label: "Display name", description: "The recipient's public display name.", kind: "text", example: "Alex", required: true },
+  /** Optional: a frontend client's member may have no name, and the templates greet them without one (#417). */
+  { key: "display_name", label: "Display name", description: "The recipient's public display name. Can be empty: use {{#if display_name}} around it.", kind: "text", example: "Alex" },
 ];
 
 const actionVariables: EmailVariableDefinition[] = [
@@ -57,11 +59,47 @@ function template(input: Omit<EmailTemplateDefinition, "owner">): EmailTemplateD
   return { owner: "core", ...input };
 }
 
+/** Subject, preheader and bodies of one built-in translation. */
+type LocalizedCopy = { subject: string; preheader: string; html: string; text: string };
+
+/**
+ * Built-in Dutch texts for the member account emails (#417), used when a site
+ * has not written its own version in that language. Other languages fall back
+ * to the English defaults.
+ */
+const DUTCH_ACCOUNT_EMAILS: Record<"core.registration-confirm" | "core.account-created" | "core.password-reset" | "core.password-changed", LocalizedCopy> = {
+  "core.registration-confirm": {
+    subject: "Bevestig je e-mailadres voor {{site_name}}",
+    preheader: "Nog één stap: bevestig je e-mailadres.",
+    html: "<h1>Bevestig je e-mailadres</h1><p>Hallo{{#if display_name}} {{display_name}}{{/if}},</p><p>Bedankt voor het aanmaken van een account bij <strong>{{site_name}}</strong>. Bevestig dat dit e-mailadres van jou is om je account af te maken.</p><p><a href=\"{{action_url}}\">Mijn e-mailadres bevestigen</a></p><p>{{#if expiration}}Deze link verloopt over {{expiration}}. Daarna kun je een nieuwe aanvragen als je inlogt.{{/if}}</p><p>Heb je dit account niet zelf aangemaakt? Dan kun je deze e-mail negeren. Het account werkt pas als het e-mailadres is bevestigd.</p>",
+    text: "Hallo{{#if display_name}} {{display_name}}{{/if}},\n\nBedankt voor het aanmaken van een account bij {{site_name}}. Bevestig dat dit e-mailadres van jou is om je account af te maken:\n\n{{action_url}}\n\n{{#if expiration}}Deze link verloopt over {{expiration}}. Daarna kun je een nieuwe aanvragen als je inlogt.\n\n{{/if}}Heb je dit account niet zelf aangemaakt? Dan kun je deze e-mail negeren. Het account werkt pas als het e-mailadres is bevestigd.",
+  },
+  "core.account-created": {
+    subject: "Je account bij {{site_name}} is klaar",
+    preheader: "Je account is aangemaakt.",
+    html: "<h1>Welkom{{#if display_name}}, {{display_name}}{{/if}}</h1><p>Je account bij <strong>{{site_name}}</strong> is klaar.</p><p><a href=\"{{action_url}}\">Inloggen op je account</a></p>{{#if username}}<p>Gebruikersnaam: <strong>{{username}}</strong></p>{{/if}}",
+    text: "Welkom{{#if display_name}}, {{display_name}}{{/if}}\n\nJe account bij {{site_name}} is klaar.\n\nInloggen: {{action_url}}{{#if username}}\nGebruikersnaam: {{username}}{{/if}}",
+  },
+  "core.password-reset": {
+    subject: "Stel een nieuw wachtwoord in voor {{site_name}}",
+    preheader: "Met deze link kies je een nieuw wachtwoord.",
+    html: "<h1>Nieuw wachtwoord</h1><p>Hallo{{#if display_name}} {{display_name}}{{/if}},</p><p>We kregen een verzoek om het wachtwoord van je account bij {{site_name}} opnieuw in te stellen.</p><p><a href=\"{{action_url}}\">Kies een nieuw wachtwoord</a></p><p>{{#if expiration}}Deze link verloopt over {{expiration}}.{{/if}}</p><p>Heb je dit niet zelf aangevraagd? Dan kun je deze e-mail negeren.</p>",
+    text: "Hallo{{#if display_name}} {{display_name}}{{/if}},\n\nKies een nieuw wachtwoord voor je account bij {{site_name}}: {{action_url}}\n\n{{#if expiration}}Deze link verloopt over {{expiration}}. {{/if}}Heb je dit niet zelf aangevraagd? Dan kun je deze e-mail negeren.",
+  },
+  "core.password-changed": {
+    subject: "Je wachtwoord voor {{site_name}} is gewijzigd",
+    preheader: "Er is een beveiligingswijziging gedaan in je account.",
+    html: "<h1>Wachtwoord gewijzigd</h1><p>Hallo{{#if display_name}} {{display_name}}{{/if}},</p><p>Het wachtwoord van je account bij {{site_name}} is zojuist gewijzigd.</p><p>Was jij dit niet? Neem dan direct contact op met {{support_email}}. Je bent op alle andere apparaten uitgelogd.</p>",
+    text: "Hallo{{#if display_name}} {{display_name}}{{/if}},\n\nHet wachtwoord van je account bij {{site_name}} is zojuist gewijzigd.\n\nWas jij dit niet? Neem dan direct contact op met {{support_email}}. Je bent op alle andere apparaten uitgelogd.",
+  },
+};
+
 const CORE_TEMPLATES: EmailTemplateDefinition[] = [
-  template({ key: "core.account-created", label: "Account created", description: "Welcomes a new account and links to sign in.", purpose: "account", recipient: "user", disableSafe: false, variables: [...actionVariables, { key: "username", label: "Username", description: "The account username.", kind: "text", example: "alex" }], defaults: { subject: "Your account at {{site_name}} is ready", preheader: "Your account has been created.", html: "<h1>Welcome, {{display_name}}</h1><p>Your account at <strong>{{site_name}}</strong> is ready.</p><p><a href=\"{{action_url}}\">Sign in to your account</a></p><p>Username: <strong>{{username}}</strong></p>", text: "Welcome, {{display_name}}\n\nYour account at {{site_name}} is ready.\n\nSign in: {{action_url}}\nUsername: {{username}}" } }),
+  template({ key: "core.registration-confirm", label: "Confirm your registration", description: "Sent when someone registers on the site and members must confirm their email (Settings → General → Membership). Its link confirms the address; they can sign in after that.", purpose: "account", recipient: "user", disableSafe: false, variables: actionVariables, localizedDefaults: { nl: DUTCH_ACCOUNT_EMAILS["core.registration-confirm"] }, defaults: { subject: "Confirm your email for {{site_name}}", preheader: "One step left: confirm your email address.", html: "<h1>Confirm your email</h1><p>Hello {{display_name}},</p><p>Thanks for creating an account at <strong>{{site_name}}</strong>. Confirm that this email address is yours to finish it.</p><p><a href=\"{{action_url}}\">Confirm my email address</a></p><p>{{#if expiration}}This link expires in {{expiration}}. After that you can ask for a new one when you sign in.{{/if}}</p><p>If you did not create this account, you can ignore this email. It cannot be used until the address is confirmed.</p>", text: "Hello {{display_name}},\n\nThanks for creating an account at {{site_name}}. Confirm that this email address is yours to finish it:\n\n{{action_url}}\n\nThis link expires in {{expiration}}. After that you can ask for a new one when you sign in.\n\nIf you did not create this account, you can ignore this email. It cannot be used until the address is confirmed." } }),
+  template({ key: "core.account-created", label: "Account created", description: "Welcomes someone who registered on the site and links to sign in. When members must confirm their email, it is sent once the address is confirmed.", purpose: "account", recipient: "user", disableSafe: false, variables: [...actionVariables, { key: "username", label: "Username", description: "The account username.", kind: "text", example: "alex" }], localizedDefaults: { nl: DUTCH_ACCOUNT_EMAILS["core.account-created"] }, defaults: { subject: "Your account at {{site_name}} is ready", preheader: "Your account has been created.", html: "<h1>Welcome{{#if display_name}}, {{display_name}}{{/if}}</h1><p>Your account at <strong>{{site_name}}</strong> is ready.</p><p><a href=\"{{action_url}}\">Sign in to your account</a></p>{{#if username}}<p>Username: <strong>{{username}}</strong></p>{{/if}}", text: "Welcome{{#if display_name}}, {{display_name}}{{/if}}\n\nYour account at {{site_name}} is ready.\n\nSign in: {{action_url}}{{#if username}}\nUsername: {{username}}{{/if}}" } }),
   template({ key: "core.account-invite", label: "Account invitation", description: "Lets a person an account was made for choose their password.", purpose: "account", recipient: "user", disableSafe: false, variables: [...actionVariables, { key: "username", label: "Username", description: "The account username.", kind: "text", example: "alex" }], defaults: { subject: "Your account at {{site_name}}", preheader: "Choose a password to sign in.", html: "<h1>Welcome, {{display_name}}</h1><p>An account at <strong>{{site_name}}</strong> was made for you.</p><p><a href=\"{{action_url}}\">Choose your password</a></p><p>Username: <strong>{{username}}</strong></p><p>{{#if expiration}}This link works once and expires in {{expiration}}.{{/if}}</p>", text: "Welcome, {{display_name}}\n\nAn account at {{site_name}} was made for you.\n\nChoose your password: {{action_url}}\nUsername: {{username}}\n\nThis link works once and expires in {{expiration}}." } }),
-  template({ key: "core.password-reset", label: "Password reset", description: "Delivers the single-use password reset link.", purpose: "security", recipient: "user", disableSafe: false, variables: actionVariables, defaults: { subject: "Reset your {{site_name}} password", preheader: "Use this link to choose a new password.", html: "<h1>Reset your password</h1><p>Hello {{display_name}},</p><p>We received a request to reset your {{site_name}} password.</p><p><a href=\"{{action_url}}\">Choose a new password</a></p><p>{{#if expiration}}This link expires in {{expiration}}.{{/if}}</p><p>If you did not request this, you can ignore this email.</p>", text: "Hello {{display_name}},\n\nReset your {{site_name}} password: {{action_url}}\n\nThis link expires in {{expiration}}. If you did not request this, ignore this email." } }),
-  template({ key: "core.password-changed", label: "Password changed", description: "Security notice after a password change.", purpose: "security", recipient: "user", disableSafe: false, variables: securityVariables, defaults: { subject: "Your {{site_name}} password was changed", preheader: "A security change was made to your account.", html: "<h1>Password changed</h1><p>Hello {{display_name}},</p><p>The password on your {{site_name}} account was just changed.</p><p>If this was not you, contact {{support_email}} immediately. All other sessions have been signed out.</p>", text: "Hello {{display_name}},\n\nThe password on your {{site_name}} account was just changed.\n\nIf this was not you, contact {{support_email}} immediately. All other sessions have been signed out." } }),
+  template({ key: "core.password-reset", label: "Password reset", description: "Delivers the single-use password reset link.", purpose: "security", recipient: "user", disableSafe: false, variables: actionVariables, localizedDefaults: { nl: DUTCH_ACCOUNT_EMAILS["core.password-reset"] }, defaults: { subject: "Reset your {{site_name}} password", preheader: "Use this link to choose a new password.", html: "<h1>Reset your password</h1><p>Hello {{display_name}},</p><p>We received a request to reset your {{site_name}} password.</p><p><a href=\"{{action_url}}\">Choose a new password</a></p><p>{{#if expiration}}This link expires in {{expiration}}.{{/if}}</p><p>If you did not request this, you can ignore this email.</p>", text: "Hello {{display_name}},\n\nReset your {{site_name}} password: {{action_url}}\n\nThis link expires in {{expiration}}. If you did not request this, ignore this email." } }),
+  template({ key: "core.password-changed", label: "Password changed", description: "Security notice after a password change.", purpose: "security", recipient: "user", disableSafe: false, variables: securityVariables, localizedDefaults: { nl: DUTCH_ACCOUNT_EMAILS["core.password-changed"] }, defaults: { subject: "Your {{site_name}} password was changed", preheader: "A security change was made to your account.", html: "<h1>Password changed</h1><p>Hello {{display_name}},</p><p>The password on your {{site_name}} account was just changed.</p><p>If this was not you, contact {{support_email}} immediately. All other sessions have been signed out.</p>", text: "Hello {{display_name}},\n\nThe password on your {{site_name}} account was just changed.\n\nIf this was not you, contact {{support_email}} immediately. All other sessions have been signed out." } }),
   template({ key: "core.email-verification", label: "Email verification", description: "Confirms ownership of a new email address.", purpose: "account", recipient: "user", disableSafe: false, variables: actionVariables, defaults: { subject: "Verify your email for {{site_name}}", preheader: "Confirm this email address.", html: "<h1>Verify your email</h1><p>Hello {{display_name}},</p><p><a href=\"{{action_url}}\">Verify this email address</a></p><p>{{#if expiration}}This link expires in {{expiration}}.{{/if}}</p>", text: "Hello {{display_name}},\n\nVerify your email for {{site_name}}: {{action_url}}\n\nThis link expires in {{expiration}}." } }),
   template({ key: "core.two-factor-enabled", label: "Two-factor enabled", description: "Security notice after two-factor authentication is enabled.", purpose: "security", recipient: "user", disableSafe: false, variables: securityVariables, defaults: { subject: "Two-factor authentication is on", preheader: "Your account security changed.", html: "<h1>Two-factor authentication is on</h1><p>Hello {{display_name}},</p><p>Two-factor authentication was enabled for your {{site_name}} account.</p><p>If this was not you, contact {{support_email}} immediately.</p>", text: "Hello {{display_name}},\n\nTwo-factor authentication was enabled for your {{site_name}} account. If this was not you, contact {{support_email}} immediately." } }),
   template({ key: "core.two-factor-disabled", label: "Two-factor disabled", description: "Security notice after two-factor authentication is disabled.", purpose: "security", recipient: "user", disableSafe: false, variables: securityVariables, defaults: { subject: "Two-factor authentication is off", preheader: "Your account security changed.", html: "<h1>Two-factor authentication is off</h1><p>Hello {{display_name}},</p><p>Two-factor authentication was disabled for your {{site_name}} account.</p><p>If this was not you, contact {{support_email}} immediately.</p>", text: "Hello {{display_name}},\n\nTwo-factor authentication was disabled for your {{site_name}} account. If this was not you, contact {{support_email}} immediately." } }),
@@ -90,11 +128,75 @@ export function listEmailTemplateDefinitions(): EmailTemplateDefinition[] {
   return [...definitions.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
 
+/** The built-in translation's key for a locale: the exact tag, else its language (`nl-NL` uses `nl`). */
+function localizedDefaultKey(definition: EmailTemplateDefinition, locale: string): string | null {
+  const translations = definition.localizedDefaults;
+  if (!translations) return null;
+  if (translations[locale]) return locale;
+  const language = primaryLanguage(locale);
+  return translations[language] ? language : null;
+}
+
 export function defaultEmailTemplateContent(
   definition: EmailTemplateDefinition,
   locale: string,
 ): EmailTemplateDefinition["defaults"] {
-  return definition.localizedDefaults?.[locale] ?? definition.defaults;
+  const key = localizedDefaultKey(definition, locale);
+  return key ? (definition.localizedDefaults?.[key] ?? definition.defaults) : definition.defaults;
+}
+
+/** The language part of a BCP 47 tag, lower case: `en` for `en-NL`. */
+function primaryLanguage(tag: string): string {
+  return (tag.split("-")[0] ?? tag).toLowerCase();
+}
+
+/**
+ * The site language closest to a requested one (#417): the same tag (any
+ * case), then a language with the same language part (`en-NL` finds `en` or
+ * `en-GB`). Null when the site has no such language.
+ * @param requested a BCP 47 tag, such as a frontend shopper's
+ * @param codes the site's active language codes
+ */
+export function closestSiteLocale(requested: string, codes: readonly string[]): string | null {
+  const exact = codes.find((code) => code.toLowerCase() === requested.toLowerCase());
+  if (exact) return exact;
+  const language = primaryLanguage(requested);
+  return codes.find((code) => code.toLowerCase() === language) ?? codes.find((code) => primaryLanguage(code) === language) ?? null;
+}
+
+/**
+ * A duration in minutes in words, in the largest whole unit: "3 days",
+ * "1 hour", "30 minutes", or the same in another language.
+ * @param minutes the duration
+ * @param locale the email's language; an unknown tag writes English
+ */
+export function formatDuration(minutes: number, locale: string): string {
+  const [unit, amount] = minutes % 1440 === 0 && minutes >= 1440 ? ["day", minutes / 1440] as const : minutes % 60 === 0 && minutes >= 60 ? ["hour", minutes / 60] as const : ["minute", minutes] as const;
+  let tag = "en";
+  try {
+    tag = Intl.getCanonicalLocales(locale)[0] ?? "en";
+  } catch {
+    /** Not a language tag: English. */
+  }
+  return new Intl.NumberFormat(tag, { style: "unit", unit, unitDisplay: "long" }).format(amount);
+}
+
+/** Whether a template is written to the member it concerns, rather than to staff. */
+export function isMemberTemplate(key: string): boolean {
+  return definitions.get(key)?.recipient === "user";
+}
+
+/**
+ * The language to send a template in: the one asked for; else, for an email
+ * to a member during a frontend client's request, the shopper's language
+ * (#417); else none, which is the site default. Staff emails never follow
+ * the shopper.
+ * @param key the template
+ * @param locale a language the caller asked for
+ */
+export function templateMailLocale(key: string, locale?: string): string | undefined {
+  if (locale) return locale;
+  return isMemberTemplate(key) ? frontendShopperLocale() ?? undefined : undefined;
 }
 
 export interface EmailDesign {
@@ -286,15 +388,18 @@ function applyTemplateSource(base: EmailTemplateSource, override?: Partial<Email
   return { source, override: replaced };
 }
 
-export async function renderEmailTemplate(input: { siteId?: string; key: string; locale?: string; values: Record<string, string>; mode?: "draft" | "published"; absoluteAssets?: boolean; source?: Partial<EmailTemplateSource>; design?: EmailDesignOverride }): Promise<{ subject: string; preheader: string; html: string; text: string; version: number; locale: string; fallback: boolean; enabled: boolean; senderName: string; replyToPolicy: string; errors: string[] }> {
+export async function renderEmailTemplate(input: { siteId?: string; key: string; locale?: string; values: Record<string, string>; durations?: Record<string, number>; mode?: "draft" | "published"; absoluteAssets?: boolean; source?: Partial<EmailTemplateSource>; design?: EmailDesignOverride }): Promise<{ subject: string; preheader: string; html: string; text: string; version: number; locale: string; fallback: boolean; enabled: boolean; senderName: string; replyToPolicy: string; errors: string[] }> {
   const definition = definitions.get(input.key);
   if (!definition) throw new Error("Unknown email template");
   const siteId = input.siteId ?? await getSiteId();
   if (!siteId) throw new Error("No site found");
-  const locale = input.locale || await getDefaultLocale();
+  /** A requested language uses the closest site language; one the site does not have stays as asked, for its built-in translation. */
+  const locale = input.locale ? (closestSiteLocale(input.locale, await getActiveLocaleCodes(siteId)) ?? input.locale) : await getDefaultLocale(siteId);
   const mode = input.mode ?? "published";
+  /** Durations are written in the email's language: `{ expiration: 4320 }` reads "3 days" or "3 dagen". */
+  const values = input.durations ? { ...input.values, ...Object.fromEntries(Object.entries(input.durations).map(([key, minutes]) => [key, formatDuration(minutes, locale)])) } : input.values;
   const row = await getTemplateRow(siteId, input.key, locale, mode);
-  const defaultLocale = await getDefaultLocale();
+  const defaultLocale = await getDefaultLocale(siteId);
   const fallbackRow = row ?? (locale !== defaultLocale ? await getTemplateRow(siteId, input.key, defaultLocale, mode) : null);
   const builtIn = defaultEmailTemplateContent(definition, locale);
   const stored = fallbackRow ? { subject: fallbackRow.subject, preheader: fallbackRow.preheader, html: fallbackRow.html_content, text: fallbackRow.text_content } : builtIn;
@@ -302,7 +407,7 @@ export async function renderEmailTemplate(input: { siteId?: string; key: string;
   /** A one-off design replaces only the fields it sets, for this render. */
   const storedDesign = { ...(await getEmailDesign(siteId, mode)).design, ...input.design };
   const design = input.absoluteAssets ? withAbsoluteLogos(storedDesign, await emailSiteOrigin(siteId)) : storedDesign;
-  const rendered = renderEmailSource({ key: input.key, values: input.values, source: applied.source, design });
+  const rendered = renderEmailSource({ key: input.key, values, source: applied.source, design });
   const errors = rendered.errors;
   /**
    * A published template with a broken customization falls back to the built-in
@@ -310,8 +415,9 @@ export async function renderEmailTemplate(input: { siteId?: string; key: string;
    * the errors tell them why it cannot be sent.
    */
   const fallback = !fallbackRow || (!applied.override && errors.length > 0);
-  const output = !applied.override && errors.length ? renderEmailSource({ key: input.key, values: input.values, source: builtIn, design }) : rendered;
-  return { ...output, version: fallbackRow?.version ?? 0, locale: fallbackRow?.locale ?? defaultLocale, fallback, enabled: fallbackRow ? Boolean(fallbackRow.enabled) : true, senderName: fallbackRow?.sender_name ?? "", replyToPolicy: fallbackRow?.reply_to_policy ?? "global", errors };
+  const output = !applied.override && errors.length ? renderEmailSource({ key: input.key, values, source: builtIn, design }) : rendered;
+  const builtInLocale = localizedDefaultKey(definition, locale) ?? defaultLocale;
+  return { ...output, version: fallbackRow?.version ?? 0, locale: fallbackRow?.locale ?? builtInLocale, fallback, enabled: fallbackRow ? Boolean(fallbackRow.enabled) : true, senderName: fallbackRow?.sender_name ?? "", replyToPolicy: fallbackRow?.reply_to_policy ?? "global", errors };
 }
 
 export function renderEmailSource(input: { key: string; values: Record<string, string>; source: { subject: string; preheader: string; html: string; text: string }; design: EmailDesign }): { subject: string; preheader: string; html: string; text: string; errors: string[] } {

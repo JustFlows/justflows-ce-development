@@ -121,7 +121,7 @@ Test files belong in the owning app or package's `tests/` directory; see
 example-plugin typechecks include their test suites (`pnpm typecheck:tests`
 runs those checks directly).
 
-`pnpm test` runs every workspace package that declares a `test` script (Turbo). Installer tests cover the `.jfpkg` manifest contract used by the plugin/theme installer. Server tests cover SEO helpers, the public OpenAPI document, and axe checks on login, install, content, media, and plugin admin routes.
+`pnpm test` runs every workspace package that declares a `test` script (Turbo), at most four at a time (`concurrency` in `turbo.json`): each test run already uses every CPU core, and more at once made timing-sensitive tests time out. Installer tests cover the `.jfpkg` manifest contract used by the plugin/theme installer. Server tests cover SEO helpers, the public OpenAPI document, and axe checks on login, install, content, media, and plugin admin routes.
 
 Pull requests into `develop` run the core package tests, installer contract tests, typechecks, dependency audit, and CodeQL in GitHub Actions (`.github/workflows/ci.yml`). A green PR means those packages built and tested on CI, not only on a laptop.
 

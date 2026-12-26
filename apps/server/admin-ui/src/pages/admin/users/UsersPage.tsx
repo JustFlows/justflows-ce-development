@@ -9,7 +9,7 @@ import { Pagination } from "@components/ui/Pagination";
 /** Users per page. Guests, search and paging all run on the server (`GET /api/users?page=`). */
 const PAGE_SIZE = 50;
 
-type UserRow = Record<string, string> & { additionalRoles?: string[] };
+type UserRow = Record<string, string> & { additionalRoles?: string[]; emailUnconfirmed?: boolean };
 
 interface UsersAnswer {
   users?: UserRow[];
@@ -18,6 +18,8 @@ interface UsersAnswer {
   pageSize?: number;
   /** Guest accounts matching the search, shown or not. */
   guests?: number;
+  /** Accounts still waiting for their confirm link, shown or not. */
+  unconfirmed?: number;
   error?: string;
 }
 
@@ -29,6 +31,8 @@ interface User {
   role: string;
   additionalRoles: string[];
   createdAt: string;
+  /** Registered but has not opened the confirm link yet. */
+  emailUnconfirmed: boolean;
 }
 
 const ROLES = ["administrator", "editor", "author", "contributor", "subscriber"];
@@ -46,6 +50,9 @@ export default function UsersPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [guestCount, setGuestCount] = useState(0);
+  const [unconfirmedCount, setUnconfirmedCount] = useState(0);
+  /** Only accounts that have not confirmed their email yet. */
+  const [onlyUnconfirmed, setOnlyUnconfirmed] = useState(false);
   const [search, setSearch] = useState("");
   /** Bumped to load the current page again after an invite or a removal. */
   const [reload, setReload] = useState(0);
@@ -76,6 +83,7 @@ export default function UsersPage() {
     let cancelled = false;
     const params = new URLSearchParams({ page: String(page), pageSize: String(PAGE_SIZE) });
     if (showGuests) params.set("guests", "1");
+    if (onlyUnconfirmed) params.set("unconfirmed", "1");
     if (search.trim()) params.set("q", search.trim());
     setLoading(true);
     /** A short pause while typing, so every keystroke is not a request. */
@@ -87,6 +95,7 @@ export default function UsersPage() {
           if (cancelled) return;
           setTotal(data.total ?? data.users?.length ?? 0);
           setGuestCount(data.guests ?? 0);
+          setUnconfirmedCount(data.unconfirmed ?? 0);
           if (data.page && data.page !== page) setPage(data.page);
           setUsers((data.users ?? []).map((user) => ({
             id: user.id,
@@ -96,6 +105,7 @@ export default function UsersPage() {
             role: user.role,
             additionalRoles: user.additionalRoles ?? [],
             createdAt: user.created_at,
+            emailUnconfirmed: user.emailUnconfirmed === true,
           })));
         })
         .catch((err: unknown) => {
@@ -110,7 +120,7 @@ export default function UsersPage() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, showGuests, search, reload]);
+  }, [page, showGuests, onlyUnconfirmed, search, reload]);
 
   function goTo(next: number) {
     setPage(next);
@@ -248,6 +258,18 @@ export default function UsersPage() {
         />
       )}
 
+      {(unconfirmedCount > 0 || onlyUnconfirmed) && (
+        <Switch
+          checked={onlyUnconfirmed}
+          onChange={(on) => {
+            setOnlyUnconfirmed(on);
+            setPage(1);
+          }}
+          label={t("users.onlyUnconfirmed", { count: unconfirmedCount })}
+          hint={t("users.unconfirmedHint")}
+        />
+      )}
+
       <div className="jf-card" ref={listRef}>
         <div className="jf-tablewrap">
           <table className="jf-table jf-table--cards">
@@ -278,7 +300,15 @@ export default function UsersPage() {
                   <td className="jf-td--strong">
                     <Link to={`/admin/users/${u.id}`}>{u.displayName || u.email}</Link>
                   </td>
-                  <td data-label={t("users.email")}>{u.email}</td>
+                  <td data-label={t("users.email")}>
+                    {u.email}
+                    {u.emailUnconfirmed && (
+                      <>
+                        {" "}
+                        <span className="jf-badge jf-badge--warn">{t("users.unconfirmed")}</span>
+                      </>
+                    )}
+                  </td>
                   <td className="jf-td--mono" data-label={t("users.username")}>@{u.username}</td>
                   <td data-label={t("users.role")}>
                     <div className="jf-row">

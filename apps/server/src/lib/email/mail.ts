@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { createHash, randomUUID } from "node:crypto";
 import { getControlDb, getDb } from "../database/db.js";
+import { sqlTimestamp } from "../database/sql-time.js";
 import { getGeneralSettings } from "../settings/general-settings.js";
 import {
   buildTransportOptions,
@@ -496,7 +497,7 @@ async function createDeliveryLog(
 ): Promise<string | undefined> {
   try {
     const id = randomUUID();
-    const now = new Date().toISOString();
+    const now = sqlTimestamp();
     await (
       await getDb()
     ).run(
@@ -535,7 +536,7 @@ async function updateDeliveryLog(
 ): Promise<void> {
   if (!id) return;
   try {
-    const now = new Date().toISOString();
+    const now = sqlTimestamp();
     await (
       await getDb()
     ).run(
@@ -749,7 +750,7 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
       const delay = [60_000, 300_000, 900_000][attempt - 1]!;
       await updateDeliveryLog(logId, "deferred", {
         error: detail,
-        nextAttemptAt: new Date(Date.now() + delay).toISOString(),
+        nextAttemptAt: sqlTimestamp(new Date(Date.now() + delay)),
       });
       const { getPluginJobScheduler } = await import("../plugins/plugin-jobs.js");
       const scheduler = getPluginJobScheduler();
@@ -794,6 +795,9 @@ export async function sendTemplateMail(input: {
   to: string;
   key: string;
   values: Record<string, string>;
+  /** Durations in minutes, written in the email's language (see `formatDuration`). */
+  durations?: Record<string, number>;
+  /** The email's language. Without it, an email to a member during a frontend client's request uses the shopper's language (#417), else the site default. */
   locale?: string;
   replyTo?: string;
   /** Replaces the saved template for this send. Still wrapped in the site design. */
@@ -805,7 +809,8 @@ export async function sendTemplateMail(input: {
   if (!siteId) return { ok: false, error: "No site found" };
   const general = await getGeneralSettings();
   const content = clampTemplateContent(input.content);
-  const { checkEmailDesignOverride, renderEmailTemplate } = await import("./email-templates.js");
+  const { checkEmailDesignOverride, renderEmailTemplate, templateMailLocale } = await import("./email-templates.js");
+  const locale = templateMailLocale(input.key, input.locale);
   let design: ReturnType<typeof checkEmailDesignOverride>;
   try {
     design = checkEmailDesignOverride(input.content?.design);
@@ -815,7 +820,8 @@ export async function sendTemplateMail(input: {
   const rendered = await renderEmailTemplate({
     siteId,
     key: input.key,
-    locale: input.locale,
+    locale,
+    ...(input.durations ? { durations: input.durations } : {}),
     values: {
       site_name: await siteName(),
       support_email: general.adminEmail,
@@ -935,7 +941,7 @@ export async function addEmailSuppression(
       maskRecipient(email),
       messageType,
       reason,
-      new Date().toISOString(),
+      sqlTimestamp(),
     ],
   );
 }

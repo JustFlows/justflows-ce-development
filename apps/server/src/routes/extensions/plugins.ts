@@ -406,20 +406,45 @@ router.delete("/:id", requireRole("administrator"), async (req, res) => {
     res.status(409).json({ error: dependents });
     return;
   }
-  const shouldPurge = await shouldPurgePluginData(session.siteId, pluginId);
-  const shouldPurgeContent = await shouldPurgePluginContent(session.siteId, pluginId);
+  const declared = row ? pluginToDto(row) : undefined;
+  const shouldPurge = await shouldPurgePluginData(session.siteId, pluginId, declared);
+  const shouldPurgeContent = await shouldPurgePluginContent(session.siteId, pluginId, declared);
+  const { countOtherSitesWithPlugin, otherSitesDataDecision, otherSitesHavePlugin } = await import(
+    "../../lib/plugins/plugin-multisite.js"
+  );
+  const otherSites = await countOtherSitesWithPlugin(pluginId, session.siteId);
+  const decision = otherSitesDataDecision({
+    otherSites,
+    purgeData: shouldPurge,
+    answer: req.query.otherSites,
+  });
+  if (decision === "ask") {
+    res.status(409).json({
+      error: `${otherSites} other site(s) use this plugin. Say whether their data is deleted too.`,
+      code: "other_sites_data",
+      otherSites,
+    });
+    return;
+  }
   const { getDb } = await import("../../lib/database/db.js");
   const db = await getDb();
-  await db.run("DELETE FROM plugins WHERE plugin_id = ? AND site_id <> ?", [pluginId, session.siteId]);
-  const { otherSitesHavePlugin } = await import("../../lib/plugins/plugin-multisite.js");
-  const others = await otherSitesHavePlugin(pluginId, session.siteId);
+  const removeFromOtherSites = () =>
+    db.run("DELETE FROM plugins WHERE plugin_id = ? AND site_id <> ?", [pluginId, session.siteId]);
+  /**
+   * Purging while the other sites still have the plugin keeps the shared
+   * tables and removes only this site's rows. Only an explicit `delete`
+   * removes the plugin elsewhere first, so its tables can be dropped.
+   */
+  if (decision === "delete") await removeFromOtherSites();
 
   let hookError: string | undefined;
-  try {
-    await runtimeDeletePluginData(session.siteId, pluginId);
-  } catch (err) {
-    const { sanitizeProbeError } = await import("../../lib/database/db-probe.js");
-    hookError = sanitizeProbeError(err);
+  if (shouldPurge || shouldPurgeContent) {
+    try {
+      await runtimeDeletePluginData(session.siteId, pluginId);
+    } catch (err) {
+      const { sanitizeProbeError } = await import("../../lib/database/db-probe.js");
+      hookError = sanitizeProbeError(err);
+    }
   }
 
   if (shouldPurgeContent) {
@@ -441,6 +466,9 @@ router.delete("/:id", requireRole("administrator"), async (req, res) => {
       return;
     }
   }
+
+  if (decision !== "delete") await removeFromOtherSites();
+  const others = await otherSitesHavePlugin(pluginId, session.siteId);
 
   // Deactivate unloads the process-wide module. Leave it running while another
   // site still has the plugin.

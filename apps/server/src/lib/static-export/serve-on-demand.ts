@@ -6,6 +6,7 @@ import { getAdminPathConfig } from "../admin/admin-path.js";
 import { getSession } from "../auth/session.js";
 import { getSiteId } from "../settings/site-settings.js";
 import { isSiteClosed } from "../settings/site-visibility.js";
+import { currentPublicThemeOff } from "../tenancy/public-theme.js";
 import { getTenantContext } from "../tenancy/context.js";
 import {
   getStaticExportConfig,
@@ -249,7 +250,7 @@ export async function serveOnDemandStaticExport(
       next();
       return;
     }
-    if (!(await isCurrentSiteStaticExportEnabled()) || (await isSiteClosed())) {
+    if (!(await isCurrentSiteStaticExportEnabled()) || (await isSiteClosed()) || (await currentPublicThemeOff())) {
       next();
       return;
     }

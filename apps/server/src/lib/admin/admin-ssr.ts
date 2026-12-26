@@ -548,6 +548,26 @@ export async function redirectToSettingsPath(req: Request, res: Response, intern
   res.redirect(301, `${toPublicAdminPath(internalPath, adminConfig.path)}${query}`);
 }
 
+/**
+ * A signed-in request for an admin screen the website switched off (#408)
+ * goes to the admin home, where the app would send it too, so the screen is
+ * never rendered by the server either. `pathname` is the internal path.
+ */
+export async function redirectSwitchedOffAdminPage(req: Request, res: Response, pathname: string): Promise<boolean> {
+  const siteId = req.session?.siteId;
+  if (!siteId) return false;
+  const [{ disabledAdminPaths }, { adminPathDisabled }] = await Promise.all([
+    import("../tenancy/site-features.js"),
+    import("../tenancy/feature-registry.js"),
+  ]);
+  const screen = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (!adminPathDisabled(screen, await disabledAdminPaths(siteId))) return false;
+  const { getAdminPathConfig, toPublicAdminPath } = await import("./admin-path.js");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.redirect(302, toPublicAdminPath("/admin", (await getAdminPathConfig()).path));
+  return true;
+}
+
 export async function renderAdminPage(req: Request, res: Response): Promise<void> {
   try {
     const [template, render, payload] = await Promise.all([

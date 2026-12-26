@@ -61,6 +61,11 @@ export async function accountSections(context: AccountSectionContext): Promise<A
   core.push({ id: "personal", title: "Personal details", description: "Optional. Your date of birth lets this site check age limits, such as for classes, without asking each time. Only you and the site's administrators see it.", cards: [] });
   /** Filled in by /js/account.js from /api/auth/passkeys; the server renders only its frame. */
   core.push({ id: "passkeys", title: "Passkeys", description: "Sign in with your fingerprint, face, screen lock or a security key instead of a password. A passkey only works on this site, so it cannot be phished.", cards: [] });
+  /** Filled in by /js/account.js from /api/auth/oidc/social/connected; only when the site offers social sign-in (#175). */
+  const { readySocialProviders } = await import("../auth/social-login.js");
+  if ((await readySocialProviders(claims.siteId).catch(() => [])).length > 0) {
+    core.push({ id: "connected-accounts", title: "Connected accounts", description: "Sign in with an account you already have elsewhere. Connecting one does not share anything else from it.", cards: [] });
+  }
   if (claims.installationRoot) core.push({ id: "workspaces", title: "Your workspaces", cards: [] });
   const raw = await getRuntimeHooks().applyFilter("account.sections", core, claims, Object.freeze({
     siteId: claims.siteId, source: "http", actor: Object.freeze({ userId: claims.userId, role: claims.role }),

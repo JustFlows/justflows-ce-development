@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 import { JobScheduler, type JobDefinition, type JobResult } from "@justflows/jobs";
+import { getControlDb } from "../database/db.js";
+import { createCronClaim } from "./cron-claims.js";
+import { PROCESS_WORKER_ID, runsJobs } from "./process-role.js";
 
 /**
  * The one scheduler for the host's own background work (trash purge, scheduled
@@ -11,6 +14,10 @@ import { JobScheduler, type JobDefinition, type JobResult } from "@justflows/job
  * a failed result and runs again at its next slot instead of being retried a
  * few times and then stopping for good, which would silently end a purge or
  * update check until someone pressed Retry.
+ *
+ * Each cron slot is claimed in the control database first, so it runs on one
+ * process only. A `web` process (`JF_PROCESS_ROLE`) lists the jobs but does
+ * not start the scheduler: a `jobs` process runs them.
  */
 
 let scheduler: JobScheduler | null = null;
@@ -18,8 +25,8 @@ const registered = new Set<string>();
 
 export function getCoreJobScheduler(): JobScheduler {
   if (!scheduler) {
-    scheduler = new JobScheduler(console);
-    scheduler.start();
+    scheduler = new JobScheduler(console, { claim: createCronClaim({ db: () => getControlDb(), workerId: PROCESS_WORKER_ID }) });
+    if (runsJobs()) scheduler.start();
   }
   return scheduler;
 }

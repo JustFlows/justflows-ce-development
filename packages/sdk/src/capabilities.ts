@@ -70,6 +70,15 @@ export interface UserCapabilityDefinition {
   readonly description?: string;
   /** Built-in roles receiving this capability by default. Defaults to administrator. */
   readonly defaultRoles?: readonly string[];
+  /**
+   * A member capability: ordinary accounts hold it for their own use, such as
+   * a shopper feature on their own account. Like `content:read` it never makes
+   * an account staff, so it never opens the admin app, and frontend clients
+   * may still sign the account in. Only for capabilities that act for the
+   * account holder alone, never on other people's data. Since SDK 1.12.0;
+   * older hosts ignore it. Defaults to false.
+   */
+  readonly member?: boolean;
 }
 
 export const ACCESS_SCOPE_DOMAINS = ["site", "contentType", "locale", "owner"] as const;

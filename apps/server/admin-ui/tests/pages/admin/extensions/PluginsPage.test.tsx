@@ -99,6 +99,39 @@ describe("PluginsPage as an administrator", () => {
     confirm.mockRestore();
   });
 
+  it.each([
+    [true, "delete"],
+    [false, "keep"],
+  ])("asks about other sites' data when they use the plugin (OK %s sends %s)", async (answer, choice) => {
+    const deletes: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role: "administrator" });
+        if (path === "/api/plugins/admin-menu") return jsonResponse({ items: [] });
+        if (path.startsWith("/api/plugins?")) return jsonResponse({ plugins: PLUGINS });
+        if (init?.method === "DELETE") {
+          deletes.push(path);
+          return path.includes("?otherSites=")
+            ? jsonResponse({ ok: true })
+            : jsonResponse({ error: "ask", code: "other_sites_data", otherSites: 3 }, 409);
+        }
+        return jsonResponse({});
+      }),
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(answer);
+    renderPage();
+    const user = userEvent.setup();
+    expect(await screen.findByText("SEO Kit")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("No plugins installed")).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(String(confirm.mock.calls[1]?.[0])).toMatch(/3 other site/);
+    expect(deletes).toEqual(["/api/plugins/seo-kit", `/api/plugins/seo-kit?otherSites=${choice}`]);
+    confirm.mockRestore();
+  });
+
   it("opens setupPath after activating a plugin", async () => {
     vi.stubGlobal(
       "fetch",

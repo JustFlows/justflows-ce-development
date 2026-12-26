@@ -32,13 +32,13 @@ const SETTINGS = {
 
 const saved: unknown[] = [];
 
-function mockFetch(role: string, installationRoot?: boolean): void {
+function mockFetch(role: string, installationRoot?: boolean, disabledFeatures?: string[]): void {
   saved.length = 0;
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input);
-      if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role, installationRoot });
+      if (path === "/api/auth/me") return jsonResponse({ id: "self", email: "self@example.com", role, installationRoot, disabledFeatures });
       if (path === "/api/settings" && init?.method && init.method !== "GET") {
         saved.push(JSON.parse(String(init.body)));
         return jsonResponse(SETTINGS);
@@ -121,5 +121,69 @@ describe("News from Justflows switch", () => {
     for (const key of ["justflows_news", "justflows_news_subsites", "marketplace_allow_beta"]) {
       expect(saved.every((body) => !(key in (body as object))), key).toBe(true);
     }
+  });
+});
+
+describe("SettingsPage sections a website switched off (#408)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const SECTIONS = ["Outgoing mail", "Membership", "Site visibility", "Search engines", "Reading", "Discussion", "Delete website"];
+
+  it("shows every section while its switch is on", async () => {
+    mockFetch("administrator", false);
+    renderPage();
+    expect(await screen.findByDisplayValue("My Site")).toBeInTheDocument();
+    for (const title of SECTIONS) expect(await screen.findByRole("heading", { name: title }), title).toBeInTheDocument();
+  });
+
+  it("hides each switched-off section and keeps the rest", async () => {
+    mockFetch("administrator", false, [
+      "feature.mail", "feature.mailLog", "feature.membership", "feature.siteVisibility",
+      "feature.searchEngines", "feature.reading", "feature.comments", "feature.deleteWebsite",
+    ]);
+    renderPage();
+    expect(await screen.findByDisplayValue("My Site")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Membership" })).not.toBeInTheDocument());
+    for (const title of [...SECTIONS, "Email delivery log", "Spam protection"]) {
+      expect(screen.queryByRole("heading", { name: title }), title).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+  });
+});
+
+/** The "Remove unconfirmed accounts after (days)" field under Membership (#415). */
+describe("Remove unconfirmed accounts field", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.assign(SETTINGS, { members_confirm_email: undefined, members_remove_unconfirmed_days: undefined });
+  });
+
+  it("is hidden while members do not confirm their email", async () => {
+    mockFetch("administrator");
+    renderPage();
+    await screen.findByDisplayValue("My Site");
+    expect(screen.queryByLabelText("Remove unconfirmed accounts after (days)")).toBeNull();
+  });
+
+  it("shows the stored value once confirmation is on, and saves a clamped whole number", async () => {
+    Object.assign(SETTINGS, { members_confirm_email: true, members_remove_unconfirmed_days: 30 });
+    mockFetch("administrator");
+    renderPage();
+    const field = await screen.findByLabelText("Remove unconfirmed accounts after (days)");
+    expect(field).toHaveValue(30);
+    fireEvent.change(field, { target: { value: "900" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    expect((saved.at(-1) as { members_remove_unconfirmed_days?: number }).members_remove_unconfirmed_days).toBe(365);
+  });
+
+  it("appears when confirmation is switched on, and sends 0 by default", async () => {
+    mockFetch("administrator");
+    renderPage();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Members confirm their email before they can sign in" }));
+    expect(screen.getByLabelText("Remove unconfirmed accounts after (days)")).toHaveValue(0);
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
+    expect((saved.at(-1) as { members_remove_unconfirmed_days?: number }).members_remove_unconfirmed_days).toBe(0);
   });
 });

@@ -100,11 +100,21 @@ export function useSessionRole(): string | null {
   return useSession().session?.role ?? null;
 }
 
-/** True unless this website stored the feature as off. Missing session data stays allowed. */
+/**
+ * True unless this website stored the feature as off. Missing session data
+ * stays allowed, also outside a SessionProvider (an editor panel on its own).
+ */
 export function useFeatureEnabled(key: string): boolean {
-  const features = useSession().session?.disabledFeatures;
+  const features = useContext(SessionContext)?.session?.disabledFeatures;
   if (!features) return true;
   return !features.includes(key);
+}
+
+const NO_FEATURES_OFF: readonly string[] = [];
+
+/** The website switches that are off, for lists that leave their entries out; none outside a SessionProvider. */
+export function useDisabledFeatures(): readonly string[] {
+  return useContext(SessionContext)?.session?.disabledFeatures ?? NO_FEATURES_OFF;
 }
 
 /** Whether a session holds a capability. Older hosts without capability lists fall back to the administrator role. */

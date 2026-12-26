@@ -8,6 +8,7 @@ import { hashPassword } from "../auth/password.js";
 import { freshInstallSiteSettings, siteSettingsInsertSql } from "../installation/install-defaults.js";
 import { encryptSecret, decryptSecret } from "../security/secret-box.js";
 import {
+  effectiveDatabaseMode,
   quoteDatabaseIdent,
   sanitizeDatabaseError,
   validateDatabaseChoice,
@@ -565,9 +566,24 @@ export async function finishInstallTenancy(
 }
 
 /**
+ * A site's own database could not be opened, or the site is unknown. Raised
+ * by {@link runWithSiteDatabase} instead of running on another database.
+ */
+export class SiteDatabaseUnavailableError extends Error {
+  constructor(readonly siteId: string, readonly reason: "unknown_site" | "database_unavailable") {
+    super(reason === "unknown_site" ? "Unknown site." : "The site's database is not available.");
+    this.name = "SiteDatabaseUnavailableError";
+  }
+}
+
+/**
  * Run `fn` on `siteId`'s database: its own one when it has one, else the
  * installation database. The latter matters when the caller is already on
  * another site's own database, such as a subsite request reading the root.
+ * Throws {@link SiteDatabaseUnavailableError} when the site is unknown, or
+ * needs its own database and that is not ready or cannot be opened: `fn`
+ * then never runs, so it can never read or write the installation's or the
+ * caller's database by mistake.
  */
 export async function runWithSiteDatabase<T>(siteId: string, fn: () => Promise<T>): Promise<T> {
   const db = await getControlDb();
@@ -576,14 +592,14 @@ export async function runWithSiteDatabase<T>(siteId: string, fn: () => Promise<T
     [siteId],
   );
   const row = rows[0];
-  if (!row) return fn();
+  if (!row) throw new SiteDatabaseUnavailableError(siteId, "unknown_site");
   const choice = row.database_choice === "current" || row.database_choice === "separate" ? row.database_choice : "inherit";
   const mode = row.database_mode === "separate" ? "separate" : "current";
+  if (effectiveDatabaseMode(mode, choice) !== "separate") return runWithDatabase(db, fn);
   const { separateDatabaseForSite, borrowSeparateDatabase } = await import("./connections.js");
-  const separate = await separateDatabaseForSite(row.tenant_id, siteId, choice, mode);
-  if (!separate) return runWithDatabase(db, fn);
-  const client = await borrowSeparateDatabase(separate);
-  if (!client) return fn();
+  const separate = await separateDatabaseForSite(row.tenant_id, siteId, choice, mode).catch(() => null);
+  const client = separate ? await borrowSeparateDatabase(separate).catch(() => null) : null;
+  if (!client) throw new SiteDatabaseUnavailableError(siteId, "database_unavailable");
   return runWithDatabase(client, fn);
 }
 
@@ -721,7 +737,7 @@ export async function createAdditionalSite(input: {
       return { ok: false, status: 502, error: "The separate database could not be migrated. Other sites were not changed." };
     }
   } else {
-    await runWithSiteDatabase(siteId, async () => {
+    const placed = await runWithSiteDatabase(siteId, async () => {
       const { getDb } = await import("../database/db.js");
       const data = await getDb();
       await data.run(
@@ -747,7 +763,15 @@ export async function createAdditionalSite(input: {
         });
       }
       await ensureSiteTheme(siteId);
+      return true;
+    }).catch((err: unknown) => {
+      if (err instanceof SiteDatabaseUnavailableError) return false;
+      throw err;
     });
+    if (!placed) {
+      await db.run("UPDATE sites SET status = 'provisioning', active = ? WHERE id = ?", [false, siteId]);
+      return { ok: false, status: 502, error: "The workspace database is not available. Other sites were not changed." };
+    }
   }
   await copyQuotaDefaults("site", siteId);
   await audit(input.actorId, "site.created", siteId, `database=${input.databaseChoice}`);

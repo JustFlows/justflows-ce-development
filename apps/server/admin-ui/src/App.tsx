@@ -134,14 +134,14 @@ export default function App() {
             <Route
               path={`${admin}/themes/customize`}
               element={
-                <RequireNavAccess path="/admin/themes">
+                <RequireNavAccess path="/admin/themes/customize">
                   <ThemeCustomizePage />
                 </RequireNavAccess>
               }
             />
             {/** The entry editor runs outside the admin shell, so it brings the assistant along for its AI actions. */}
             <Route path={`${admin}/content/:id/builder`} element={<AssistantProvider><PageBuilderPage /></AssistantProvider>} />
-            <Route path={`${admin}/reusable/:id`} element={<ReusableBuilderPage />} />
+            <Route path={`${admin}/reusable/:id`} element={<RequireNavAccess path="/admin/reusable"><ReusableBuilderPage /></RequireNavAccess>} />
             <Route path={admin} element={<AdminShell />}>
               <Route index element={<DashboardPage />} />
               <Route path="content" element={<ContentListPage />} />

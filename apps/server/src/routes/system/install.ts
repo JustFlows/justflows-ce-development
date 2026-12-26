@@ -107,6 +107,8 @@ async function connectDb(driver: "postgres" | "mysql" | "mariadb", url: string):
     password: decodeURIComponent(parsed.password),
     database: parsed.pathname.slice(1),
     connectTimeout: 8000,
+    /** No TLS here, so the RSA key is needed for MySQL 8 logins (see mysql-transport.ts). */
+    allowPublicKeyRetrieval: true,
   });
   await conn.query("SELECT 1");
   return {

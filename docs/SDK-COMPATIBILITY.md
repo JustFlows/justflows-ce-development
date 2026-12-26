@@ -19,7 +19,7 @@ version, separate from the Justflows version. See
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
 | —      | 0.4.0        | next release (bridge: `busy`, `track` for the admin's global loader) |
-| 1.12.0 | —            | next release (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site) |
+| 1.12.0 | —            | next release (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site; `UserCapabilityDefinition.member`: a capability for ordinary accounts that never makes an account staff; `site.publicRedirect`: send a site's visitors to another address) |
 | 1.11.0 | 0.3.1        | next release (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
 | 1.9.0  | —            | 1.3.0 (mail thread headers)                                        |
@@ -166,6 +166,13 @@ site, and the handler reads the calling site from `req.site`. Older hosts
 refuse a plugin calling itself (404), so treat that answer as "not available"
 and fail closed. See [Plugins](PLUGINS.md#calling-a-plugin-on-another-site-sdk-1120).
 
+### SDK 1.12.0 — sending a site's visitors elsewhere
+
+Additive and optional. The filter `site.publicRedirect` takes an absolute
+http(s) address for the request's site, and the host answers its public pages
+with a 301 there. Older hosts never apply the filter, so the site's pages stay
+open: do not rely on it to hide anything. See [Hooks](HOOKS.md#filters).
+
 ### SDK 1.12.0 — workspace restrictions
 
 Additive and optional. `ctx.holds` gains `restrict?`, `unrestrict?` and
@@ -193,6 +200,15 @@ Older hosts ignore the field and run the check for the main site only, so a
 plugin built against an older SDK can still set it (pass the check as a
 variable typed `PluginDiagnosticCheck & { allSites: boolean }`). See
 [Diagnostics](DIAGNOSTICS.md#publish-a-plugin-health-check).
+
+### SDK 1.12.0 — member capabilities
+
+Additive and optional. `UserCapabilityDefinition.member: true` marks a plugin
+capability that ordinary accounts hold for their own use. It never makes an
+account staff, so its holders keep the member sign-in, land on their account
+page, and can be signed in by frontend clients. Older hosts ignore the field
+and count the capability as staff, as before. See
+[Permissions](PERMISSIONS.md#member-capabilities-sdk-1120).
 
 ### SDK 1.12.0 — pages built from plugin data
 

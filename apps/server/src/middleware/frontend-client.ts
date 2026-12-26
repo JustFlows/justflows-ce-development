@@ -5,9 +5,11 @@ import { rateLimit } from "express-rate-limit";
 import { API_KEY_TOKEN_PREFIX, recordApiKeyUse } from "../lib/auth/api-keys.js";
 import {
   SHOPPER_AGENT_HEADER,
+  SHOPPER_LOCALE_HEADER,
   SHOPPER_IP_HEADER,
   SHOPPER_TOKEN_HEADER,
   forwardedShopperAgent,
+  forwardedShopperLocale,
   forwardedShopperIp,
   runWithFrontendLinks,
   verifyShopperToken,
@@ -125,12 +127,15 @@ export async function resolveFrontendClient(req: Request, res: Response): Promis
 /**
  * Everything after this runs with the frontend's account page as the target
  * of email links (frontendAccountLink), including mail a plugin sends while
- * handling the request.
+ * handling the request, and with the shopper's language
+ * (`X-Justflows-Shopper-Locale`) for the emails to them (#417).
  */
 export function frontendClientAuth(req: Request, res: Response, next: NextFunction): void {
   resolveFrontendClient(req, res)
     .then((proceed) => {
-      if (proceed) runWithFrontendLinks(req.frontendClient?.accountUrl ?? null, () => { next(); });
+      if (!proceed) return;
+      const locale = req.frontendClient ? forwardedShopperLocale(req.get(SHOPPER_LOCALE_HEADER)) : null;
+      runWithFrontendLinks(req.frontendClient?.accountUrl ?? null, () => { next(); }, locale);
     })
     .catch(next);
 }

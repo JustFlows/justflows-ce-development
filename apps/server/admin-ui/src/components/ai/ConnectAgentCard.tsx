@@ -51,7 +51,7 @@ export default function ConnectAgentCard({
     try {
       const saved = await aiJson<AiSettings>(
         "/api/ai/settings",
-        { method: "PUT", body: JSON.stringify({ mcpEnabled: settings.mcpEnabled, mcpRateLimit: settings.mcpRateLimit }) },
+        { method: "PUT", body: JSON.stringify({ mcpEnabled: settings.mcpEnabled, mcpRateLimit: settings.mcpRateLimit, mcpPublicEnabled: settings.mcpPublicEnabled, mcpPublicRateLimit: settings.mcpPublicRateLimit }) },
         t("common.requestFailed"),
       );
       setSettings({ ...settings, ...saved });
@@ -146,6 +146,38 @@ export default function ConnectAgentCard({
               onChange={(e) => setSettings({ ...settings, mcpRateLimit: e.target.value ? Number(e.target.value) : null })}
             />
           </div>
+          <label className="jf-checkrow">
+            <input type="checkbox" checked={settings.mcpPublicEnabled} onChange={(e) => setSettings({ ...settings, mcpPublicEnabled: e.target.checked })} />
+            <span>{t("ai.connect.publicEnable")}</span>
+          </label>
+          <p className="jf-field__hint">{t("ai.connect.publicEnableHint")}</p>
+          {settings.mcpPublicEnabled && (
+            <>
+              <div className="jf-field">
+                <span className="jf-field__label">{t("ai.connect.publicUrl")}</span>
+                <div className="jf-inputgroup">
+                  <input className="jf-input" readOnly value={settings.mcpPublicUrl} aria-label={t("ai.connect.publicUrl")} />
+                  <button className="jf-btn" type="button" onClick={() => copy(settings.mcpPublicUrl, "publicUrl")}>
+                    {copied === "publicUrl" ? t("ai.connect.copied") : t("apiKeys.copy")}
+                  </button>
+                </div>
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-mcp-public-rate">
+                  {t("ai.connect.publicRateLimit")}
+                </label>
+                <input
+                  id="jf-mcp-public-rate"
+                  className="jf-input"
+                  type="number"
+                  min={1}
+                  value={settings.mcpPublicRateLimit ?? ""}
+                  placeholder="30"
+                  onChange={(e) => setSettings({ ...settings, mcpPublicRateLimit: e.target.value ? Number(e.target.value) : null })}
+                />
+              </div>
+            </>
+          )}
           <div>
             <button className="jf-btn jf-btn--primary" type="submit" disabled={busy}>
               {busy ? t("common.saving") : t("common.save")}

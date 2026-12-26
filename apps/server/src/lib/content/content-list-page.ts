@@ -55,6 +55,8 @@ export interface ContentListPageInput {
   scopeLocales?: string[];
   /** The read scope only covers the caller's own entries. */
   ownOnly?: boolean;
+  /** Content types switched off for the site (#408): their entries are left out. */
+  hiddenTypes?: string[];
   /** `editorialListFilter()` for no status: SQL on alias `c`, with its leading AND. */
   editorial: { sql: string; params: SqlParam[] };
   /** The working-revision column, its join, and the select's parameters (see the cursor list). */
@@ -102,6 +104,10 @@ function visibleWhere(input: ContentListPageInput, alias: string): { sql: string
   if (input.type) {
     sql += ` AND ${alias}.type = ?`;
     params.push(input.type);
+  }
+  if (input.hiddenTypes?.length) {
+    sql += ` AND ${alias}.type NOT IN (${input.hiddenTypes.map(() => "?").join(", ")})`;
+    params.push(...input.hiddenTypes);
   }
   if (input.scopeLocales?.length) {
     sql += ` AND ${alias}.locale IN (${input.scopeLocales.map(() => "?").join(", ")})`;

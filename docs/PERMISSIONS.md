@@ -155,6 +155,28 @@ A plugin that contributes an admin page still runs in the signed-in user's
 session. An author without `plugins:install` cannot upload packages even if a
 plugin UI looks like it could.
 
+### Member capabilities (SDK 1.12.0)
+
+Core counts an account as staff when it holds any capability beyond
+`content:read`. A capability meant for ordinary accounts, such as a shopper
+feature on the account holder's own data, would therefore turn every member
+who holds it into staff: they would land in the admin, and frontend clients
+would refuse to sign them in. Mark such a capability `member: true`:
+
+```ts
+ctx.capabilities.register({
+  id: "acme.shopper:assistant",
+  label: "Shop through AI assistants",
+  defaultRoles: ["subscriber", "customer"],
+  member: true,
+});
+```
+
+A member capability never makes an account staff, so it never opens the admin
+app. Use it only for capabilities that act for the account holder alone, never
+on other people's data. Older hosts ignore the flag. See
+[Auth](AUTH.md).
+
 ## Plugin-defined user roles
 
 A plugin can add a role while it is active. The id is stored on `users.role`

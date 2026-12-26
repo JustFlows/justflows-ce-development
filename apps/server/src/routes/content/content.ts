@@ -33,6 +33,7 @@ import { getRuntimeHooks } from "../../lib/plugins/plugin-runtime.js";
 import { isHookAbortError } from "@justflows/core";
 import { sanitizeBlockDocument } from "@justflows/blocks";
 import { requireCapability, requireSession } from "../../middleware/auth.js";
+import { contentTypesTurnedOff } from "../../lib/tenancy/site-features.js";
 import { userCan, getEffectiveAccess } from "../../lib/auth/access-policy.js";
 import {
   canCreateHere,
@@ -163,6 +164,8 @@ router.get("/", requireSession, async (req, res) => {
       res.status(403).json({ error: "Forbidden" });
       return;
     }
+    /** Entries of a switched-off content type are not listed (#408). */
+    const hiddenTypes = [...(await contentTypesTurnedOff(session.siteId))];
     const visibilityRequest = { siteId: session.siteId, contentType: type, locale };
     const reach = draftReach(
       capabilityReach(access, "content:update", visibilityRequest),
@@ -222,6 +225,7 @@ router.get("/", requireSession, async (req, res) => {
         defaultLocale,
         scopeLocales,
         ownOnly: readScope?.ownership === "self",
+        hiddenTypes,
         editorial: visible,
         revisionSelect,
         revisionJoin,
@@ -246,6 +250,10 @@ router.get("/", requireSession, async (req, res) => {
     if (type) {
       sql += " AND c.type = ?";
       params.push(type);
+    }
+    if (hiddenTypes.length) {
+      sql += ` AND c.type NOT IN (${hiddenTypes.map(() => "?").join(", ")})`;
+      params.push(...hiddenTypes);
     }
     if (status) {
       if (status === "scheduled") sql += " AND (c.publish_on IS NOT NULL OR c.unpublish_on IS NOT NULL) AND c.trashed_at IS NULL";

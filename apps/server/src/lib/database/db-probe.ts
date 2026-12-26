@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { PluginDatabaseDriver, PluginDatabaseProbeResult, PluginDatabaseTarget } from "@justflows/sdk";
+import { mysqlTransport } from "./mysql-transport.js";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", ""]);
 
@@ -64,7 +65,7 @@ async function probeMysql(target: PluginDatabaseTarget): Promise<{ version?: str
     password: target.password,
     database: target.database,
     connectTimeout: 8000,
-    ...(useSsl ? { ssl: { minVersion: "TLSv1.2" as const, rejectUnauthorized } } : {}),
+    ...mysqlTransport(useSsl, rejectUnauthorized),
   });
   try {
     await conn.query("SELECT 1");

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { QuotaDecision, QuotaMeterRegistration, QuotaMeterView, QuotaScope, QuotaUnit, Unsubscribe } from "@justflows/sdk";
 import { getControlDb, getDb, runWithDatabase, type DbClient } from "../database/db.js";
 import { effectiveDatabaseMode } from "./choice.js";
+import { CONTENT_TYPE_FEATURE_PREFIX, contentTypeFeature, FEATURES } from "./feature-registry.js";
 import { borrowSeparateDatabase, separateDatabaseForSite } from "./connections.js";
 import { getTenantContext, type DatabaseChoice, type DatabaseMode } from "./context.js";
 
@@ -46,32 +47,8 @@ defineCore("files.count", "site", "Private files", "count");
 defineCore("files.bytes", "site", "Private file storage", "bytes");
 defineCore("plugins", "site", "Active plugins", "count");
 defineCore("roles", "site", "Custom user roles", "count");
-defineCore("feature.comments", "site", "Comments", "flag");
-defineCore("feature.themeUpload", "site", "Theme upload", "flag");
-defineCore("feature.design", "site", "Design", "flag");
-defineCore("feature.roles", "site", "Create user roles", "flag");
-defineCore("feature.responsiveImages", "site", "Responsive images", "flag");
-defineCore("feature.securityAdvanced", "site", "Advanced security", "flag");
-defineCore("feature.securityHeaders", "site", "Security headers", "flag");
-defineCore("feature.securityAdminPath", "site", "Admin address", "flag");
-defineCore("feature.securityAudit", "site", "Audit log", "flag");
-defineCore("feature.customCode", "site", "Custom code", "flag");
-defineCore("feature.pwa", "site", "PWA", "flag");
-defineCore("feature.redirects", "site", "Redirects", "flag");
-defineCore("feature.permalinks", "site", "Permalinks", "flag");
-defineCore("feature.placeholders", "site", "Placeholders", "flag");
-defineCore("feature.emails", "site", "Emails", "flag");
-defineCore("feature.languages", "site", "Languages", "flag");
-defineCore("feature.webhooks", "site", "Webhooks", "flag");
-defineCore("feature.api", "site", "API keys", "flag");
-defineCore("feature.ai", "site", "AI agent", "flag");
-defineCore("feature.mcp", "site", "MCP", "flag");
-defineCore("feature.cdn", "site", "CDN", "flag");
-defineCore("feature.trash", "site", "Trash", "flag");
-defineCore("feature.tools", "site", "Tools", "flag");
-defineCore("feature.plugins", "site", "Plugins", "flag");
-defineCore("feature.customDomains", "site", "Custom domains", "flag");
-defineCore("feature.managedDns", "site", "DNS hosting", "flag");
+/** Site feature switches, as the registry lists them (#408). */
+for (const feature of FEATURES) defineCore(feature.key, "site", feature.label, "flag");
 defineCore("domains.custom", "site", "Connected domains", "count");
 defineCore("feature.ownStorage", "site", "Own file storage", "flag");
 defineCore("feature.ownMail", "site", "Own email settings", "flag");
@@ -167,7 +144,18 @@ async function storedLimits(scope: QuotaScope, scopeId: string): Promise<Map<str
   }
 }
 
+/** Whether `key` is a website on/off switch, including a content type's. */
+export function isSiteFlag(key: string): boolean {
+  const meter = meterByKey(key);
+  return meter?.unit === "flag" && meter.scope === "site";
+}
+
 async function effectiveLimit(meter: QuotaMeterDefinition, scopeId: string, stored: number | null): Promise<number | null> {
+  /** A workspace feature hold turns the switch off, whatever is stored (#408). */
+  if (meter.unit === "flag" && meter.scope === "site" && meter.key.startsWith("feature.")) {
+    const { heldFeaturesForSite } = await import("./feature-holds.js");
+    if ((await heldFeaturesForSite(scopeId).catch(() => new Set<string>())).has(meter.key)) return 0;
+  }
   try {
     const { getRuntimeHooks } = await import("../plugins/plugin-runtime.js");
     const proposed = await getRuntimeHooks().applyFilter(
@@ -183,6 +171,8 @@ async function effectiveLimit(meter: QuotaMeterDefinition, scopeId: string, stor
 }
 
 async function emitUpdated(scope: QuotaScope, scopeId: string, limits: Record<string, number | null>): Promise<void> {
+  /** A public website switched on or off reaches the CDN at once (#408). */
+  if (scope === "site") await (await import("./public-theme.js")).refreshPublicTheme(scopeId);
   try {
     const { getRuntimeHooks } = await import("../plugins/plugin-runtime.js");
     await getRuntimeHooks().dispatchAction(
@@ -361,10 +351,15 @@ function isBuiltinFlag(value: boolean | number | string): boolean {
 }
 
 const CONTENT_TYPE_METER = /^content\.[a-z][a-z0-9-]{0,59}$/;
+/** The switch for one custom content type's entries (#408); Pages and Posts have fixed keys. */
+const CONTENT_TYPE_FLAG = /^feature\.contentType\.[a-z][a-z0-9-]{0,59}$/;
 
 function meterByKey(key: string): QuotaMeterDefinition | undefined {
   const existing = meters.get(key);
   if (existing) return existing;
+  if (CONTENT_TYPE_FLAG.test(key)) {
+    return { key, scope: "site", label: key.slice(CONTENT_TYPE_FEATURE_PREFIX.length), unit: "flag", owner: "core" };
+  }
   if (!CONTENT_TYPE_METER.test(key) || key === "content.types") return undefined;
   return { key, scope: "site", label: key.slice("content.".length), unit: "count", owner: "core" };
 }
@@ -495,7 +490,7 @@ export async function listQuotaMeters(scope: QuotaScope, scopeId: string): Promi
   if (scope === "site") {
     const extra = await siteContentTypeMeters(scopeId, new Set(views.map((view) => view.key)));
     for (const meter of extra) {
-      const used = await usageFor(meter, scopeId);
+      const used = meter.unit === "flag" ? null : await usageFor(meter, scopeId);
       views.push(meterView(meter, stored.get(meter.key) ?? null, used));
     }
   }
@@ -524,16 +519,32 @@ async function siteContentTypeMeters(siteId: string, seen: Set<string>): Promise
   for (const row of rows ?? []) {
     const slug = String(row.slug ?? "");
     const key = `content.${slug}`;
-    if (!CONTENT_TYPE_METER.test(key) || seen.has(key)) continue;
-    metersForSite.push({
-      key,
-      scope: "site",
-      label: String(row.label || slug),
-      unit: "count",
-      owner: "core",
-    });
+    if (!CONTENT_TYPE_METER.test(key)) continue;
+    const label = String(row.label || slug);
+    if (!seen.has(key)) metersForSite.push({ key, scope: "site", label, unit: "count", owner: "core" });
+    /** Its on/off switch (#408). Pages and Posts are fixed meters, already listed. */
+    const flag = contentTypeFeature(slug);
+    if (CONTENT_TYPE_FLAG.test(flag) && !seen.has(flag)) metersForSite.push({ key: flag, scope: "site", label, unit: "flag", owner: "core" });
   }
   return metersForSite;
+}
+
+/**
+ * The flags among `keys` that are off for a site after the `quota.effectiveLimit`
+ * filter, read with one query: the same answer `checkQuota` gives each of them,
+ * so navigation and enforcement agree (#408). Unknown keys are left out.
+ */
+export async function flagsTurnedOff(siteId: string, keys: readonly string[]): Promise<Set<string>> {
+  const stored = await storedLimits("site", siteId);
+  const off = new Set<string>();
+  for (const key of keys) {
+    const meter = meterByKey(key);
+    if (meter?.unit !== "flag" || meter.scope !== "site") continue;
+    const limit = await effectiveLimit(meter, siteId, stored.get(key) ?? null);
+    const disabled = meter.whenUnset === "off" ? !(typeof limit === "number" && limit > 0) : limit === 0;
+    if (disabled) off.add(key);
+  }
+  return off;
 }
 
 export async function quotaLimitMap(scope: QuotaScope, scopeId: string): Promise<Map<string, number>> {
@@ -771,7 +782,7 @@ async function installContentTypeMeters(seen: Set<string>, saved: Record<string,
     console.error("[justflows] quota default content types could not be listed:", JSON.stringify(message.replace(/[\r\n]/g, " ")));
   }
   for (const key of Object.keys(saved)) {
-    if (skip.has(key) || !CONTENT_TYPE_METER.test(key) || key === "content.types") continue;
+    if (skip.has(key) || ((!CONTENT_TYPE_METER.test(key) || key === "content.types") && !CONTENT_TYPE_FLAG.test(key))) continue;
     const meter = meterByKey(key);
     if (meter) found.set(key, meter);
   }

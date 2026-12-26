@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 /* eslint-disable @typescript-eslint/no-unnecessary-type-conversion, @typescript-eslint/no-unnecessary-condition -- it validates what plugins pass at runtime; the types describe the contract, not what a plain-JavaScript plugin may send */
 
-import type { PluginAuditApi, PluginHold, PluginHoldsApi, PluginPermission, PluginWorkspaceRestriction } from "@justflows/sdk";
+import type { PluginAuditApi, PluginFeatureHold, PluginHold, PluginHoldsApi, PluginPermission, PluginWorkspaceRestriction } from "@justflows/sdk";
 import { clearRestriction, listRestrictions, setRestriction } from "../tenancy/restrictions.js";
+import { clearFeatureHold, listFeatureHolds, setFeatureHold } from "../tenancy/feature-holds.js";
 import {
   clearHold,
   listHolds,
@@ -12,6 +13,7 @@ import {
   type PluginHoldRecord,
 } from "../tenancy/plugin-holds.js";
 import { auditLog } from "../security/audit-log.js";
+import { activatePluginInWorkspace, pluginsAvailableToWorkspaces } from "./workspace-activation.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { requireTenancy } from "./plugin-tenancy.js";
 
@@ -73,6 +75,34 @@ export function createPluginHoldsApi(pluginId: string, permissions: ReadonlySet<
     async restrictions() {
       await requireTenancy(pluginId, permissions, "Listing workspace restrictions");
       return (await listRestrictions({ pluginId })).map((restriction) => ({ ...restriction }));
+    },
+    /** A plugin sets, lifts and lists only its own feature holds (#408). */
+    async setFeature(input) {
+      await requireTenancy(pluginId, permissions, "Holding a website feature");
+      const saved = await setFeatureHold({ tenantId: String(input?.tenantId ?? ""), feature: String(input?.feature ?? ""), reason: input?.reason ?? null }, pluginId);
+      auditHold(pluginId, `feature ${saved.feature} held for ${saved.tenantId}`, saved.tenantId);
+      return { ...saved } satisfies PluginFeatureHold;
+    },
+    async clearFeature(tenantId, feature) {
+      await requireTenancy(pluginId, permissions, "Lifting a website feature hold");
+      const removed = await clearFeatureHold(String(tenantId), String(feature), pluginId);
+      if (removed) auditHold(pluginId, `feature ${String(feature)} released for ${String(tenantId)}`, String(tenantId));
+      return removed;
+    },
+    async featureHolds(filter) {
+      await requireTenancy(pluginId, permissions, "Listing website feature holds");
+      return (await listFeatureHolds({ pluginId, ...(filter?.tenantId ? { tenantId: String(filter.tenantId) } : {}) })).map((hold) => ({ ...hold }));
+    },
+    async availablePlugins() {
+      await requireTenancy(pluginId, permissions, "Listing plugins for workspaces");
+      return pluginsAvailableToWorkspaces(pluginId);
+    },
+    /** Activates another plugin on a workspace's sites with the checks an administrator's activation gets. */
+    async activateIn(input) {
+      await requireTenancy(pluginId, permissions, "Activating a plugin in a workspace");
+      const result = await activatePluginInWorkspace({ tenantId: String(input?.tenantId ?? ""), pluginId: String(input?.pluginId ?? ""), exceptSiteIds: Array.isArray(input?.exceptSiteIds) ? input.exceptSiteIds : [] }, pluginId);
+      if (result.activated.length) auditHold(pluginId, `activated on ${String(result.activated.length)} site(s) of ${String(input.tenantId)}`, String(input.pluginId));
+      return result;
     },
   };
 }

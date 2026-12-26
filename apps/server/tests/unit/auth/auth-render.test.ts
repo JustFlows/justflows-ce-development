@@ -14,6 +14,13 @@ vi.mock("../../../src/lib/comments/comments-settings.js", () => ({
   }),
 }));
 
+const social = vi.hoisted(() => ({ providers: [] as Array<{ id: string; name: string }>, createAccounts: false }));
+vi.mock("../../../src/lib/settings/site-settings.js", () => ({ getSiteId: async () => "site-1" }));
+vi.mock("../../../src/lib/auth/social-login.js", () => ({
+  readySocialProviders: async () => social.providers,
+  getSocialSettings: async () => ({ createAccounts: social.createAccounts, providers: [] }),
+}));
+
 const { renderAuthBlocks } = await import("../../../src/lib/auth/auth-render.js");
 
 const registry = createBlockRegistrySync();
@@ -27,6 +34,8 @@ describe("renderAuthBlocks", () => {
     captcha.siteKey = "";
     captcha.secret = "";
     vi.stubEnv("APP_SECRET", "test-secret-that-is-at-least-32-characters-long");
+    social.providers = [];
+    social.createAccounts = false;
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -87,5 +96,18 @@ describe("renderAuthBlocks", () => {
     expect(html).toContain('data-sitekey="site-key"');
     expect(html).toContain('data-jf-captcha="turnstile"');
     expect(html).toContain('data-captcha-field="cf-turnstile-response"');
+  });
+  it("offers social sign-in on the sign-in page, and on registration only when it creates accounts", async () => {
+    settings.usersCanRegister = true;
+    expect(await renderAuthBlocks(block("login"))).not.toContain("data-jf-social");
+    social.providers = [{ id: "google", name: "Google" }, { id: "apple", name: "Apple" }];
+    const login = await renderAuthBlocks(block("login"));
+    expect(login).toContain('<div class="jf-auth-form__social" data-jf-social hidden>');
+    expect(login).toContain('data-jf-social-provider="google">Continue with Google</button>');
+    expect(login).toContain('data-jf-social-provider="apple">Continue with Apple</button>');
+    expect(await renderAuthBlocks(block("register"))).not.toContain("data-jf-social");
+    social.createAccounts = true;
+    expect(await renderAuthBlocks(block("register"))).toContain('data-jf-social-provider="google"');
+    expect(await renderAuthBlocks(block("forgot-password"))).not.toContain("data-jf-social");
   });
 });

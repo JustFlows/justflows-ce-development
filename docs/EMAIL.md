@@ -37,6 +37,12 @@ plain-text companion. Previews use clearly marked synthetic values and support
 desktop, mobile, and plain-text views. Test delivery only goes to the explicitly
 entered address and is rate limited.
 
+Registration has two built-in emails: **Confirm your registration**
+(`core.registration-confirm`), sent when members must confirm their email
+before they can sign in, and **Account created** (`core.account-created`), the
+welcome sent at registration or, with confirmation on, once the address is
+confirmed. See [AUTH.md](AUTH.md#members-confirm-their-email).
+
 The page can be opened on one layout: `/admin/settings/emails?template=<key>` selects
 that template (for example `?template=shop.order-confirmation`), and
 `?panel=design` opens the global design. A plugin can link an administrator

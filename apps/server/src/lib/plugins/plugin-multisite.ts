@@ -59,6 +59,33 @@ function parseRow(row: PluginRow): PluginRow {
   };
 }
 
+/** How many sites other than `siteId` have the plugin installed. */
+export async function countOtherSitesWithPlugin(pluginId: string, siteId: string): Promise<number> {
+  const db = await getDb();
+  const rows = await db.query<{ n: number | string }>(
+    "SELECT COUNT(DISTINCT site_id) AS n FROM plugins WHERE plugin_id = ? AND site_id <> ?",
+    [pluginId, siteId],
+  );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/**
+ * What deleting a plugin on the main site does with the data of the other
+ * sites that use it. Nothing is assumed: while other sites have the plugin
+ * and this site's choice deletes data, the operator must answer `delete` or
+ * `keep`. `keep` purges only this site's rows and leaves the tables, so the
+ * other sites get their data back when the plugin is installed again.
+ */
+export function otherSitesDataDecision(input: {
+  otherSites: number;
+  purgeData: boolean;
+  answer: unknown;
+}): "none" | "ask" | "delete" | "keep" {
+  if (input.otherSites === 0 || !input.purgeData) return "none";
+  if (input.answer === "delete" || input.answer === "keep") return input.answer;
+  return "ask";
+}
+
 export async function otherSitesHavePlugin(pluginId: string, siteId: string): Promise<boolean> {
   try {
     const db = await getDb();

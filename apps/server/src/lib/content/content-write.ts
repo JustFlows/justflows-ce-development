@@ -34,6 +34,8 @@ import { auditLog } from "../security/audit-log.js";
 import { contentTimestamp, translationGroupDates } from "./translation-dates.js";
 import { ContentCacheFieldsSchema, validateContentCacheFields, ContentTypeSlugSchema } from "@justflows/content";
 import { sqlTimestamp as now } from "../database/sql-time.js";
+import { enforceQuota, type QuotaBlock } from "../tenancy/quotas.js";
+import { contentTypeFeature } from "../tenancy/feature-registry.js";
 export { now };
 
 /**
@@ -188,6 +190,22 @@ async function auditScheduleOverride(row: Record<string, unknown>, actor: Conten
     detail: "Schedule superseded by a manual content transition" });
 }
 
+/**
+ * The refusal when a content type's switch is off for the site (#408):
+ * `feature.pages`, `feature.posts` or `feature.contentType.<slug>`.
+ */
+export async function contentTypeSwitchedOff(type: string, siteId: string): Promise<QuotaBlock | null> {
+  return enforceQuota(contentTypeFeature(type), siteId, 0);
+}
+
+/** Answers the refusal and returns false when the entry's content type is switched off. */
+async function contentTypeAllowed(type: string, siteId: string, res: WriteResponse): Promise<boolean> {
+  const block = await contentTypeSwitchedOff(type, siteId);
+  if (!block) return true;
+  res.status(block.status).json({ error: block.error, code: block.code, meter: block.meter });
+  return false;
+}
+
 export function slugify(s: string): string {
   return s
     .toLowerCase()
@@ -265,6 +283,7 @@ export async function saveWorkingRow(
   res: WriteResponse,
 ): Promise<void> {
   const id = String(row.id);
+  if (!(await contentTypeAllowed(String(row.type), actor.siteId, res))) return;
   const working = await getWorkingRevision(id, actor.siteId);
   const draftConflict = workingRevisionConflict(working, patch.expectedWorkingVersion);
   if (draftConflict) {
@@ -333,6 +352,7 @@ export async function publishRow(
 ): Promise<void> {
   const id = String(row.id);
   const siteId = actor.siteId;
+  if (!(await contentTypeAllowed(String(row.type), siteId, res))) return;
   const liveVersion = Number(row.version ?? 1) || 1;
   if (patch.expectedVersion != null && patch.expectedVersion !== liveVersion) {
     res.status(409).json({
@@ -510,6 +530,7 @@ export async function applyDraftUpdate(
   res: WriteResponse,
 ): Promise<void> {
   const id = String(row.id);
+  if (!(await contentTypeAllowed(String(row.type), actor.siteId, res))) return;
   const ctx = hookCtx(actor);
   const contentRef = { contentId: id, siteId: actor.siteId, type: String(row.type) };
   const hooks = getRuntimeHooks();
@@ -598,6 +619,8 @@ export async function createContentEntry(
   if (!registered) {
     return { status: 400, body: { error: `Unknown content type "${type}"` } };
   }
+  const switchedOff = await contentTypeSwitchedOff(type, actor.siteId);
+  if (switchedOff) return { status: switchedOff.status, body: { error: switchedOff.error, code: switchedOff.code, meter: switchedOff.meter } };
   if (blocks !== undefined && registered.settings.allowedBlocks) {
     const allowed = new Set(registered.settings.allowedBlocks);
     const refused = [...blockTypesIn(blocks)].filter((blockType) => !allowed.has(blockType)).sort();

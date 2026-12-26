@@ -12,7 +12,10 @@ vi.mock("../../../src/lib/database/db.js", async (importOriginal) => ({
 }));
 vi.mock("../../../src/lib/tenancy/registry.js", () => ({ installationRootSiteId: async () => "root-site" }));
 /** Stands in for the real helper; this file tests the caller's own control-database scope. */
-vi.mock("../../../src/lib/tenancy/provision.js", () => ({ runWithSiteDatabase: async <T>(_siteId: string, fn: () => Promise<T>) => fn() }));
+vi.mock("../../../src/lib/tenancy/provision.js", () => ({
+  runWithSiteDatabase: async <T>(_siteId: string, fn: () => Promise<T>) => fn(),
+  SiteDatabaseUnavailableError: class SiteDatabaseUnavailableError extends Error {},
+}));
 
 import type { DbClient } from "../../../src/lib/database/db.js";
 import { getDb, runWithDatabase } from "../../../src/lib/database/db.js";

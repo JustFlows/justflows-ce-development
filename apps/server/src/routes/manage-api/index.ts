@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import { Router } from "express";
+import { FEATURES, manageFeature, manageFeatures } from "../../lib/tenancy/feature-registry.js";
 import accessRoutes from "./access.js";
 import commentsRoutes from "./comments.js";
 import contentRoutes from "./content.js";
@@ -23,33 +24,13 @@ import { ensureSiteFeature } from "./envelope.js";
  * with the feature off gets `403` (`feature_disabled`) here too, whether the
  * call comes from a key, an OAuth client or an MCP tool.
  */
-export const MANAGE_API_FEATURES: ReadonlyArray<{ prefix: string; feature: string; methods?: readonly string[] }> = [
-  { prefix: "/comments", feature: "feature.comments" },
-  { prefix: "/comment-rules", feature: "feature.comments" },
-  { prefix: "/comment-spam-terms", feature: "feature.comments" },
-  { prefix: "/comment-spam-policy", feature: "feature.comments" },
-  { prefix: "/trash", feature: "feature.trash" },
-  { prefix: "/email-templates", feature: "feature.emails" },
-  { prefix: "/languages", feature: "feature.languages" },
-  { prefix: "/redirects", feature: "feature.redirects" },
-  { prefix: "/webhooks", feature: "feature.webhooks" },
-  { prefix: "/plugins", feature: "feature.plugins" },
-  { prefix: "/permalinks", feature: "feature.permalinks" },
-  { prefix: "/static-export", feature: "feature.tools" },
-  /** Reading menus stays open: the page builder's navigation block lists them. */
-  { prefix: "/menus", feature: "feature.design", methods: ["POST", "PUT", "PATCH", "DELETE"] },
-  /** Like the admin, the plan switch covers creating roles; existing roles stay editable. */
-  { prefix: "/roles", feature: "feature.roles", methods: ["POST"] },
-];
+export const MANAGE_API_FEATURES: ReadonlyArray<{ prefix: string; feature: string; methods?: readonly string[] }> = FEATURES.flatMap((feature) =>
+  (feature.manage ?? []).map((route) => ({ prefix: route.prefix, feature: feature.key, ...(route.methods ? { methods: route.methods } : {}) })),
+);
 
 /** The plan feature a management request needs, if any. */
 export function manageApiFeature(method: string, path: string): string | null {
-  const rule = MANAGE_API_FEATURES.find(
-    (candidate) =>
-      (path === candidate.prefix || path.startsWith(`${candidate.prefix}/`)) &&
-      (!candidate.methods || candidate.methods.includes(method.toUpperCase())),
-  );
-  return rule?.feature ?? null;
+  return manageFeature(method, path);
 }
 
 /**
@@ -71,13 +52,19 @@ router.get("/", (_req, res) => {
   });
 });
 
+/** Every switch that covers the operation must be on (#408). */
 router.use((req, res, next) => {
-  const feature = manageApiFeature(req.method, req.path);
-  if (!feature) {
+  const features = manageFeatures(req.method, req.path);
+  if (features.length === 0) {
     next();
     return;
   }
-  void ensureSiteFeature(req, res, feature).then((allowed) => allowed && next(), next);
+  void (async () => {
+    for (const feature of features) {
+      if (!(await ensureSiteFeature(req, res, feature))) return;
+    }
+    next();
+  })().catch(next);
 });
 
 router.use("/openapi.json", openapiRoutes);

@@ -9,6 +9,8 @@ process.env.STATE = "INSTALLED";
 
 const SITE = "site-1";
 let role = "administrator";
+/** Content types switched off for the site (#408). */
+let hiddenTypes: string[] = [];
 const queries: { sql: string; params: unknown[] }[] = [];
 const fakeDb = {
   async query(sql: string, params: unknown[] = []) {
@@ -20,13 +22,17 @@ const fakeDb = {
   },
   async run() {}, async close() {},
 };
-vi.mock("../../../../src/lib/auth/access-policy.js", () => ({
+vi.mock("../../../../src/lib/auth/access-policy.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/auth/access-policy.js")>()),
   getEffectiveAccess: async () => ({
     capabilities: ["content:read", "content:update"],
     policy: { scopes: {} },
   }),
   userCan: async () => true,
 }));
+/** Every content type switched on (#408). */
+vi.mock("../../../../src/lib/tenancy/quotas.js", async (original) => ({ ...(await original<object>()), enforceQuota: async () => null }));
+vi.mock("../../../../src/lib/tenancy/site-features.js", async (original) => ({ ...(await original<object>()), contentTypesTurnedOff: async () => new Set<string>(hiddenTypes) }));
 vi.mock("../../../../src/lib/database/db.js", () => ({ getDb: async () => fakeDb, resetDb: () => {} }));
 vi.mock("../../../../src/middleware/auth.js", () => ({
   requireCapability:
@@ -120,4 +126,16 @@ it("names each entry's author from the same query, without a lookup per row", as
   expect(queries[0]!.sql).toContain("LEFT JOIN users au ON au.id = c.author_id");
   expect(body.items.find((item) => item.id === "z-new")?.authorName).toBe("Robin Vos");
   expect(body.items.find((item) => item.id === "a-old")?.authorName).toBeNull();
+});
+it("leaves out entries of a switched-off content type (#408)", async () => {
+  queries.length = 0;
+  hiddenTypes = ["product", "post"];
+  try {
+    const res = await fetch(`${base}/api/content?limit=5`);
+    expect(res.status).toBe(200);
+    expect(queries[0]!.sql).toContain("AND c.type NOT IN (?, ?)");
+    expect(queries[0]!.params).toEqual([SITE, "product", "post", 6]);
+  } finally {
+    hiddenTypes = [];
+  }
 });

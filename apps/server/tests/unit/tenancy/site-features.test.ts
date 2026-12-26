@@ -7,7 +7,8 @@ let rootId: string | null = "root-site";
 
 vi.mock("../../../src/lib/tenancy/quotas.js", () => ({
   quotaLimitMap: async () => limits,
-  enforceQuota: async () => null,
+  flagsTurnedOff: async (_siteId: string, keys: readonly string[]) => new Set(keys.filter((key) => limits.get(key) === 0)),
+  enforceQuota: async (key: string) => (limits.get(key) === 0 ? { status: 403, error: "off", code: "feature_disabled", meter: key } : null),
   listMeterDefinitions: () => [],
 }));
 vi.mock("../../../src/lib/tenancy/registry.js", () => ({
@@ -17,11 +18,14 @@ const held = new Map<string, { pluginId: string; reason: null; actionPath: null 
 vi.mock("../../../src/lib/tenancy/plugin-holds.js", () => ({
   heldPluginsForSite: async () => held,
 }));
+vi.mock("../../../src/lib/content/content-types-db.js", () => ({
+  listContentTypes: async () => [{ slug: "page" }, { slug: "post" }, { slug: "product" }, { slug: "event" }],
+}));
 vi.mock("../../../src/lib/domains/domain-settings.js", () => ({
   cachedDomainSettings: async () => ({ enabled: true }),
 }));
 
-import { allowPluginHook, disabledAdminPaths, pluginIdsTurnedOff, pluginsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
+import { allowPluginHook, contentTypesTurnedOff, disabledAdminPaths, disabledFeatureKeys, errorPageChangeBlock, pluginIdsTurnedOff, pluginsTurnedOff, settingsFieldsTurnedOff } from "../../../src/lib/tenancy/site-features.js";
 
 describe("Settings → Storage and the own-storage switch", () => {
   beforeEach(() => {
@@ -142,5 +146,51 @@ describe("workspace plugin holds", () => {
     expect([...(await pluginsTurnedOff("customer-site"))]).toEqual([]);
     held.set("justflows.store", { pluginId: "justflows.store", reason: null, actionPath: null });
     expect([...(await pluginsTurnedOff("customer-site"))]).toEqual(["justflows.store"]);
+  });
+});
+
+describe("content type switches (#408)", () => {
+  beforeEach(() => limits.clear());
+
+  it("names the switched-off types, Pages and Posts by their own switch", async () => {
+    limits.set("feature.pages", 0);
+    limits.set("feature.contentType.product", 0);
+    expect([...(await contentTypesTurnedOff("site-a"))].sort()).toEqual(["page", "product"]);
+  });
+
+  it("tells the admin each switched-off key once, so pickers can drop the type", async () => {
+    limits.set("feature.posts", 0);
+    limits.set("feature.contentType.event", 0);
+    expect((await disabledFeatureKeys("site-a")).sort()).toEqual(["feature.contentType.event", "feature.posts"]);
+  });
+
+  it("hides the theme list but keeps the customizer under it", async () => {
+    limits.set("feature.themes", 0);
+    const paths = await disabledAdminPaths("site-a");
+    expect(paths).toContain("/admin/themes$");
+    expect(paths).not.toContain("/admin/themes/customize");
+  });
+});
+
+describe("General settings sections (#408)", () => {
+  beforeEach(() => limits.clear());
+
+  it("names the fields of each switched-off section, and none while all are on", async () => {
+    expect([...(await settingsFieldsTurnedOff("site-a"))]).toEqual([]);
+    limits.set("feature.membership", 0);
+    limits.set("feature.reading", 0);
+    expect([...(await settingsFieldsTurnedOff("site-a"))].sort()).toEqual(["default_role", "posts_per_page", "users_can_register"]);
+    limits.set("feature.mail", 0);
+    const fields = await settingsFieldsTurnedOff("site-a");
+    expect(fields.has("smtp_pass")).toBe(true);
+    expect(fields.has("site_name")).toBe(false);
+  });
+
+  it("refuses maintenance mode and the 500 page while Site visibility is off, and leaves the other error pages", async () => {
+    expect(await errorPageChangeBlock("site-a", { maintenance: { enabled: true } })).toBeNull();
+    limits.set("feature.siteVisibility", 0);
+    expect(await errorPageChangeBlock("site-a", { maintenance: { enabled: true } })).toMatchObject({ status: 403, code: "feature_disabled", meter: "feature.siteVisibility" });
+    expect(await errorPageChangeBlock("site-a", { "500": {} })).toMatchObject({ status: 403 });
+    expect(await errorPageChangeBlock("site-a", { "404": { source: "theme" } })).toBeNull();
   });
 });

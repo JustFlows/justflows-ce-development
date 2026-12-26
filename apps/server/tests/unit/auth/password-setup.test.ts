@@ -44,7 +44,7 @@ describe("sendPasswordSetup", () => {
     expect(expires).toBeGreaterThanOrEqual(PASSWORD_SETUP_TTL_MINUTES * 60_000 - 1000);
     expect(expires).toBeLessThanOrEqual(PASSWORD_SETUP_TTL_MINUTES * 60_000 + 5000);
     const mail = sendTemplateMail.mock.calls[0]![0];
-    expect(mail).toMatchObject({ to: "sam@example.com", key: "core.account-invite", values: { username: "sam", expiration: "3 days" } });
+    expect(mail).toMatchObject({ to: "sam@example.com", key: "core.account-invite", values: { username: "sam" }, durations: { expiration: 3 * 24 * 60 } });
     expect(mail.values["action_url"]).toMatch(/\/studio-admin\/reset-password\?token=[A-Za-z0-9_-]+$/);
     /** The earlier link is replaced, and only the token's hash is stored. */
     expect(runs[0]!.sql).toMatch(/^DELETE FROM password_resets/);

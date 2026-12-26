@@ -119,4 +119,26 @@ describe("sign-in settings route", () => {
     expect((state.settings.get("security.saml") as { providers: Array<{ spKeyCipher: string }> }).providers[0]!.spKeyCipher).toBe(stored.providers[0]!.spKeyCipher);
     expect((await call("PUT", "administrator", { samlProviders: [{ id: "corp", name: "Corp", idpEntityId: "https://idp.example/metadata", ssoUrl: "http://idp.example/sso", certificate: generated.cert }] })).status).toBe(400);
   });
+
+  it("saves members' social sign-in with write-only secrets, its redirect URIs, and an audit entry", async () => {
+    const first = await call("GET", "administrator");
+    expect(first.body.social).toEqual({
+      createAccounts: false,
+      providers: [
+        expect.objectContaining({ kind: "google", enabled: false, clientSecretSet: false, redirectUri: "https://site.example/api/auth/oidc/social/google/callback" }),
+        expect.objectContaining({ kind: "apple", enabled: false, privateKeySet: false, redirectUri: "https://site.example/api/auth/oidc/social/apple/callback" }),
+      ],
+    });
+    const saved = await call("PUT", "administrator", { social: { createAccounts: true, providers: [{ kind: "google", enabled: true, clientId: "client.apps", clientSecret: "shh" }] } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.social.createAccounts).toBe(true);
+    expect(saved.body.social.providers[0]).toMatchObject({ kind: "google", enabled: true, clientId: "client.apps", clientSecretSet: true });
+    expect(JSON.stringify(saved.body)).not.toContain("shh");
+    expect(state.audits).toEqual(["security.social_sign_in_changed"]);
+    /** Saving the same again is not a change. */
+    await call("PUT", "administrator", { social: { createAccounts: true, providers: [{ kind: "google", enabled: true, clientId: "client.apps" }] } });
+    expect(state.audits).toEqual(["security.social_sign_in_changed"]);
+    expect((await call("PUT", "administrator", { social: { providers: [{ kind: "apple", enabled: true, clientId: "com.example.web" }] } })).status).toBe(400);
+    expect((await call("PUT", "editor", { social: { createAccounts: true } })).status).toBe(403);
+  });
 });

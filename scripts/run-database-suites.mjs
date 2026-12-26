@@ -84,7 +84,8 @@ async function createDatabases(names) {
     return;
   }
   const mysql = serverRequire("mysql2/promise");
-  const conn = await mysql.createConnection({ host, port, user: adminUser, password: adminPassword });
+  /** The CI database has no TLS; MySQL 8 logins then need the server's RSA key. */
+  const conn = await mysql.createConnection({ host, port, user: adminUser, password: adminPassword, allowPublicKeyRetrieval: true });
   for (const name of names) {
     await conn.query(`DROP DATABASE IF EXISTS \`${name}\``);
     await conn.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);

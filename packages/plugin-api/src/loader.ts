@@ -41,6 +41,7 @@ import {
 } from "@justflows/sdk";
 import type { App } from "@justflows/core";
 import { PluginHttpRouter } from "./http-router.js";
+import { UNINSTALL_CHOICE_KEYS, declaredUninstallDefault } from "./uninstall-choice.js";
 import { PluginCookieRegistry } from "./cookie-registry.js";
 import { PluginCapabilityRegistry } from "./capability-registry.js";
 import { PluginRoleRegistry } from "./role-registry.js";
@@ -319,6 +320,28 @@ const NULL_CONTENT: PluginContentApi = {
   },
 };
 
+/**
+ * The context a `deleteData()` hook gets: reading an uninstall choice that was
+ * never saved gives the default the manifest declares, the value the settings
+ * screen shows, so `pluginShouldDeleteData()` agrees with that screen. A
+ * plugin that declares no such setting still gets `undefined` and its own
+ * fallback.
+ */
+function withUninstallDefaults(ctx: PluginContext, manifest: PluginManifest): PluginContext {
+  const settings = ctx.settings;
+  return {
+    ...ctx,
+    settings: {
+      ...settings,
+      get: async (key: string) => {
+        const stored: unknown = await settings.get(key);
+        if (!UNINSTALL_CHOICE_KEYS.includes(key) || (stored !== undefined && stored !== null)) return stored;
+        return declaredUninstallDefault(manifest, key);
+      },
+    },
+  } as PluginContext;
+}
+
 export class PluginLoader {
   private readonly plugins = new Map<string, LoadedPlugin>();
   private readonly cacheFactory: PluginCacheFactory;
@@ -358,6 +381,7 @@ export class PluginLoader {
   readonly placeholderRegistry: PluginPlaceholderRegistry;
   private readonly placeholderResolver: PluginPlaceholderResolver;
   private readonly eventPublisher: ((event: string, payload: unknown, siteId: string) => Promise<void>) | undefined;
+  private readonly emitForSite: ((siteId: string, emit: () => Promise<void>, call: PluginSiteCall) => Promise<boolean>) | undefined;
   private readonly currentSiteId: (() => string | undefined) | undefined;
   private readonly runForSite:
     | ((siteId: string, fn: () => Promise<PluginHttpResponse>, call?: PluginSiteCall) => Promise<PluginHttpResponse>)
@@ -426,6 +450,12 @@ export class PluginLoader {
       /** Persist outbound events before actions (whose listener failures are isolated). */
       eventPublisher?: (event: string, payload: unknown, siteId: string) => Promise<void>;
       /**
+       * Runs `emit` as another site, for a durable emit with `siteId`
+       * (SDK 1.12.0). False when the host refuses that site. Without it such
+       * emits throw.
+       */
+      emitForSite?: (siteId: string, emit: () => Promise<void>, call: PluginSiteCall) => Promise<boolean>;
+      /**
        * Run a plugin call inside another site. The loader only invokes this
        * after the caller declares `platform:tenancy` and the site id is well
        * formed. The host allows a site of the same workspace, or, from the
@@ -457,6 +487,7 @@ export class PluginLoader {
     this.captchaFactory = options?.captchaFactory ?? (() => NULL_CAPTCHA);
     this.aiFactory = options?.aiFactory ?? (() => NULL_AI);
     this.eventPublisher = options?.eventPublisher;
+    this.emitForSite = options?.emitForSite;
     this.cacheFactory = options?.cacheFactory ?? (() => NULL_CACHE);
     this.dataFactory = options?.dataFactory ?? (() => NULL_DATA);
     this.jobsFactory = options?.jobsFactory ?? (() => NULL_JOBS);
@@ -698,7 +729,7 @@ export class PluginLoader {
     const entry = this.plugins.get(pluginId);
     if (!entry) throw new Error(`Plugin "${pluginId}" is not registered`);
 
-    const ctx = this.buildContext(entry.manifest, siteId);
+    const ctx = withUninstallDefaults(this.buildContext(entry.manifest, siteId), entry.manifest);
     // eslint-disable-next-line @typescript-eslint/unbound-method -- plugin modules export plain functions, called without `this`
     const hook = entry.module.deleteData;
     if (typeof hook !== "function") {
@@ -1021,6 +1052,23 @@ export class PluginLoader {
         filter: (hook, handler, options) => register("filter", hook, handler, options),
         emit: async (hook, event, options) => {
           assertMayEmit(hook);
+          const target = typeof options?.siteId === "string" ? options.siteId.trim() : "";
+          if (target) {
+            if (!options?.durable) throw new Error("An emit on another site needs durable: true");
+            if (!permissions.has("platform:tenancy")) {
+              throw new Error(`Plugin "${pluginId}" needs the "platform:tenancy" permission to emit on another site`);
+            }
+            if (!/^[0-9a-f-]{8,80}$/i.test(target) || !this.emitForSite || !this.eventPublisher) {
+              throw new Error("This host cannot emit on that site");
+            }
+            const publish = this.eventPublisher;
+            const sent = await this.emitForSite(target, async () => {
+              await publish(hook, event, target);
+              await hooks.dispatchAction(hook, event, { siteId: target, source: "system", webhookQueued: true });
+            }, { callerId: pluginId, targetId: pluginId, method: "EMIT", path: hook });
+            if (!sent) throw new Error("That site is not available");
+            return;
+          }
           const callSiteId = this.currentSiteId?.() || siteId;
           if (options?.durable) {
             if (!this.eventPublisher) throw new Error("Durable plugin event delivery is not available in this runtime");

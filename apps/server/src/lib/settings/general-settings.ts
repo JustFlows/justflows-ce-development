@@ -16,6 +16,13 @@ import { forgetRequestMemo, requestMemo } from "../runtime/request-memo.js";
 export interface GeneralSettings {
   adminEmail: string;
   usersCanRegister: boolean;
+  /**
+   * Whether a member who registers must open an emailed link before they can
+   * sign in (#413). Off unless turned on; see lib/auth/email-confirmation.ts.
+   */
+  membersConfirmEmail: boolean;
+  /** Days after which an account still waiting for its confirm link is removed; 0 is off. */
+  membersRemoveUnconfirmedDays: number;
   defaultRole: string;
   /** Whether the emailed self-service "forgot password" flow is offered. */
   passwordResetEnabled: boolean;
@@ -85,6 +92,8 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
     return {
       adminEmail: "",
       usersCanRegister: false,
+      membersConfirmEmail: false,
+      membersRemoveUnconfirmedDays: 0,
       defaultRole: "subscriber",
       passwordResetEnabled: true,
       passwordResetRoles: [],
@@ -98,6 +107,8 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   const stored = await getSiteSettings(id, [
     "admin_email",
     "users_can_register",
+    "members_confirm_email",
+    "members_remove_unconfirmed_days",
     "default_role",
     "password_reset_enabled",
     "password_reset_roles",
@@ -108,6 +119,8 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   ]);
   const storedEmail = stored["admin_email"];
   const usersCanRegister = stored["users_can_register"];
+  const membersConfirmEmailRaw = stored["members_confirm_email"];
+  const removeUnconfirmedRaw = asInt(stored["members_remove_unconfirmed_days"], 0);
   const defaultRoleRaw = stored["default_role"];
   const passwordResetEnabledRaw = stored["password_reset_enabled"];
   const passwordResetRolesRaw = stored["password_reset_roles"];
@@ -128,6 +141,8 @@ async function readGeneralSettings(id: string | null): Promise<GeneralSettings> 
   return {
     adminEmail: asString(storedEmail, "") || (await fallbackAdminEmail(id)),
     usersCanRegister: asBool(usersCanRegister, false),
+    membersConfirmEmail: asBool(membersConfirmEmailRaw, false),
+    membersRemoveUnconfirmedDays: removeUnconfirmedRaw >= 1 && removeUnconfirmedRaw <= 365 ? removeUnconfirmedRaw : 0,
     defaultRole: assignable.has(defaultRole) ? defaultRole : "subscriber",
     // Absent setting means "on": recovery is a safety net you have to opt out of.
     passwordResetEnabled: asBool(passwordResetEnabledRaw, true),

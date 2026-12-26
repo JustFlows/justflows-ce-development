@@ -67,6 +67,11 @@ vi.mock("../../../src/lib/auth/user-preferences.js", () => ({
   getUserPreference: async (userId: string, key: string) => preferences.get(`${userId}:${key}`) ?? null,
   setUserPreference: async (userId: string, key: string, value: unknown) => void preferences.set(`${userId}:${key}`, value),
 }));
+/** The website switches turned off, as `flagsTurnedOff` answers them. */
+const switchedOff = new Set<string>();
+vi.mock("../../../src/lib/tenancy/quotas.js", () => ({
+  flagsTurnedOff: async (_site: string, keys: string[]) => new Set(keys.filter((key) => switchedOff.has(key))),
+}));
 process.env.APP_SECRET ||= "x".repeat(40);
 
 const requests = await import("../../../src/lib/auth/data-requests.js");
@@ -83,6 +88,7 @@ beforeEach(() => {
   users.length = 0;
   users.push({ id: "u-1", site_id: "site-1", role: "subscriber", display_name: "Ada", username: "ada" });
   settings.clear();
+  switchedOff.clear();
   preferences.clear();
   /** Most cases start from a member who already confirmed their address. */
   preferences.set("u-1:privacy.confirmed_address", { address: "ref-ada@example.com" });
@@ -115,6 +121,14 @@ describe("members' own data requests", () => {
     expect(await requests.selfServiceSettings("site-1")).toEqual({ download: true, erasure: false });
     expect(await requests.createErasureRequest("site-1", member, null)).toMatchObject({ ok: false, status: 403 });
     expect(table).toEqual([]);
+  });
+
+  it("takes no removal requests while the website switches data requests off, and keeps downloads", async () => {
+    switchedOff.add("feature.dataRequests");
+    expect(await requests.selfServiceSettings("site-1")).toEqual({ download: true, erasure: false });
+    expect(await requests.createErasureRequest("site-1", member, null)).toMatchObject({ ok: false, status: 403 });
+    expect(table).toEqual([]);
+    expect(mail).not.toHaveBeenCalled();
   });
 
   it("records one open request with a 30-day due date, tells the member and the site, and never logs the address", async () => {

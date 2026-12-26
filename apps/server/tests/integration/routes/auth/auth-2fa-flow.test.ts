@@ -531,3 +531,40 @@ describe("password change", () => {
     ).toBe(200);
   });
 });
+
+describe("sign-in limits count only failures (#416)", () => {
+  /** One sign-in with the wrong password. */
+  async function wrong() {
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    return post("/api/auth/login", { email: user.email, password: "wrong", adminPath: "/admin" }, jar);
+  }
+
+  it("never uses up the limit for someone who signs in correctly", async () => {
+    for (let i = 0; i < 11; i++) expect((await signIn(new Jar())).status).toBe(200);
+  });
+
+  it("stops an account after ten wrong passwords, even with the right one", async () => {
+    for (let i = 0; i < 10; i++) expect((await wrong()).status).toBe(401);
+    const blocked = await signIn(new Jar());
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toBe("Too many login attempts. Try again later.");
+  }, 20_000);
+
+  it("forgets an account's failures once it signs in", async () => {
+    for (let i = 0; i < 6; i++) expect((await wrong()).status).toBe(401);
+    expect((await signIn(new Jar())).status).toBe(200);
+    for (let i = 0; i < 6; i++) expect((await wrong()).status).toBe(401);
+    expect((await signIn(new Jar())).status).toBe(200);
+  }, 20_000);
+
+  it("does not count the second-factor prompt, only a wrong code", async () => {
+    const jar = new Jar();
+    await signIn(jar);
+    const setup = await post("/api/auth/2fa/setup", {}, jar);
+    await post("/api/auth/2fa/enable", { code: totpCode(setup.body.secret, Math.floor(Date.now() / 1000 / 30)) }, jar);
+    for (let i = 0; i < 11; i++) expect((await signIn(new Jar())).body.totpRequired).toBe(true);
+    for (let i = 0; i < 10; i++) expect((await signIn(new Jar(), { totp: "000000" })).status).toBe(401);
+    expect((await signIn(new Jar(), { totp: "000000" })).status).toBe(429);
+  }, 20_000);
+});

@@ -74,6 +74,7 @@ export type {
   WorkspaceCreateGateEvent,
   SiteCreateEvent,
   SiteCreateGateEvent,
+  PublicRedirectContext,
   DomainEvent,
   LanguageContentMovedEvent,
   DomainAddGateEvent,
@@ -178,6 +179,7 @@ export {
 } from "./registry.js";
 export type { RegistryListing, RegistryPrice, RequiredRegistryField } from "./registry.js";
 export type {
+  PluginEmitOptions,
   PluginManifest,
   PluginAdminMenuItem,
   PluginAdminRoute,
@@ -281,6 +283,11 @@ export type {
   PluginWorkspaceContext,
   PluginWorkspaceRestriction,
   PluginWorkspaceRestrictionInput,
+  PluginFeatureHold,
+  PluginFeatureHoldInput,
+  PluginAvailableToWorkspaces,
+  PluginWorkspaceActivationInput,
+  PluginWorkspaceActivation,
   PluginCreateWorkspaceInput,
   PluginAddSiteInput,
   PluginTenancyResult,

@@ -13,13 +13,13 @@ import { SITEMAP_XSL, SITEMAP_XSL_PATH, SITEMAP_XSL_TYPE } from "./lib/rendering
 import { SITEMAP_SCRIPT, SITEMAP_SCRIPT_PATH, SITEMAP_SCRIPT_TYPE } from "./lib/rendering/sitemap-view.js";
 import { requestBodyError, requestBodyErrorMessage } from "./lib/http/request-body-error.js";
 import { detectStaticErrorLocale, renderStaticErrorPage } from "./lib/rendering/static-error-page.js";
-import { adminClientDir, adminClientIndex, redirectToSettingsPath, renderAdminPage } from "./lib/admin/admin-ssr.js";
+import { adminClientDir, adminClientIndex, redirectSwitchedOffAdminPage, redirectToSettingsPath, renderAdminPage } from "./lib/admin/admin-ssr.js";
 import { adminAssetsStatic } from "./lib/admin/admin-assets.js";
 import { currentSettingsPath } from "./lib/admin/settings-paths.js";
 import { setCsrfCookie } from "./lib/auth/session.js";
 import { adminAccessGate } from "./middleware/admin-access.js";
 import { getAdminPathConfig, toInternalAdminPath } from "./lib/admin/admin-path.js";
-import { requireSiteFeature } from "./lib/tenancy/site-features.js";
+import { apiFeatureGate } from "./lib/tenancy/site-features.js";
 import { requireMultisite } from "./lib/tenancy/multisite.js";
 
 /** Admin SPA document routes, including the common trailing-slash root. */
@@ -82,6 +82,8 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
     }
     const { startCommentSpamPurgeJob } = await import("./lib/comments/comments-spam-purge.js");
     startCommentSpamPurgeJob();
+    const { startUnconfirmedPurgeJob } = await import("./lib/auth/unconfirmed-purge.js");
+    startUnconfirmedPurgeJob();
     const { startCachePurgeJob } = await import("./lib/cache/cache-purge-job.js");
     startCachePurgeJob();
     const { startDomainCheckJob } = await import("./lib/domains/custom-domains.js");
@@ -230,15 +232,17 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
   const { manageApiCors, manageApiPreflight } = await import("./middleware/manage-api-cors.js");
 
   app.use(blockIfInstalled);
+  /** Site feature switches for every admin API route, from the feature registry (#408). */
+  app.use("/api", apiFeatureGate);
 
   app.use("/api/search", requireInstalled, (await import("./routes/public/search.js")).default);
   app.use("/api/content", requireInstalled, rejectOversizedDocuments, upgradeBlocksOnRead, contentRoutes);
   app.use("/api/content-visibility", requireInstalled, (await import("./routes/content/visibility.js")).default);
-  app.use("/api/trash", requireInstalled, requireSiteFeature("feature.trash"), trashRoutes);
+  app.use("/api/trash", requireInstalled, trashRoutes);
   app.use("/api/media", requireInstalled, mediaRoutes);
-  app.use("/api/comments", requireInstalled, requireSiteFeature("feature.comments"), commentsRoutes);
-  app.use("/api/comment-rules", requireInstalled, requireSiteFeature("feature.comments"), commentRulesRoutes);
-  app.use("/api/comment-spam-terms", requireInstalled, requireSiteFeature("feature.comments"), commentSpamTermsRoutes);
+  app.use("/api/comments", requireInstalled, commentsRoutes);
+  app.use("/api/comment-rules", requireInstalled, commentRulesRoutes);
+  app.use("/api/comment-spam-terms", requireInstalled, commentSpamTermsRoutes);
   app.use("/api/users", requireInstalled, usersRoutes);
   app.use("/api/privacy-requests", requireInstalled, privacyRequestRoutes);
   app.use("/api/platform/custom-domains", requireInstalled, requireMultisite, (await import("./routes/platform/custom-domains.js")).default);
@@ -253,24 +257,22 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
     res.redirect(302, "/account");
   });
   app.use("/api/settings", requireInstalled, settingsRoutes);
-  app.use("/api/emails", requireInstalled, requireSiteFeature("feature.emails"), emailsRoutes);
+  app.use("/api/emails", requireInstalled, emailsRoutes);
   app.use("/api/mail", requireInstalled, (await import("./routes/public/inbound-mail.js")).default);
   app.use("/api/security", requireInstalled, securityRoutes);
   app.use("/api/themes", requireInstalled, themesRoutes);
-  app.use("/api/css-providers", requireInstalled, requireSiteFeature("feature.design"), cssProvidersRoutes);
+  app.use("/api/css-providers", requireInstalled, cssProvidersRoutes);
   app.use("/css-providers", requireInstalled, cssProviderAssetsRouter);
-  app.use("/api/plugins", requireInstalled, requireSiteFeature("feature.plugins"), pluginsRoutes);
+  app.use("/api/plugins", requireInstalled, pluginsRoutes);
   app.use("/api/marketplace", requireInstalled, marketplaceRoutes);
   app.use("/api/health", requireInstalled, healthRouter);
   app.use("/api/updates", requireInstalled, updatesRoutes);
   app.use("/api/cache", requireInstalled, cacheRoutes);
   app.use("/api/performance", requireInstalled, performanceRoutes);
   app.use("/api/db", requireInstalled, dbRouter);
-  /** Importing is part of Settings → Tools, so a plan without Tools cannot reach it through the API either. */
-  app.use("/api/import", requireInstalled, requireSiteFeature("feature.tools"), importRoutes);
-  /** Static export lives on Settings → Tools, so it follows the Tools plan feature. */
-  app.use("/api/static-export", requireInstalled, requireSiteFeature("feature.tools"), staticExportRoutes);
-  app.use("/api/languages", requireInstalled, requireSiteFeature("feature.languages"), languagesRoutes);
+  app.use("/api/import", requireInstalled, importRoutes);
+  app.use("/api/static-export", requireInstalled, staticExportRoutes);
+  app.use("/api/languages", requireInstalled, languagesRoutes);
   app.use("/api/menus", requireInstalled, rejectOversizedDocuments, upgradeBlocksOnRead, menusRoutes);
   app.use("/api/reusable-blocks", requireInstalled, rejectOversizedDocuments, upgradeBlocksOnRead, reusableBlocksRoutes);
   app.use("/api/template-parts", requireInstalled, rejectOversizedDocuments, upgradeBlocksOnRead, templatePartsRouter);
@@ -285,22 +287,21 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
   app.use("/api/content-types", requireInstalled, contentTypesRoutes);
   app.use("/api/taxonomies", requireInstalled, (await import("./routes/content/taxonomies.js")).default);
   app.use("/api/audit", requireInstalled, auditRoutes);
-  app.use("/api/redirects", requireInstalled, requireSiteFeature("feature.redirects"), (await import("./routes/settings/redirects.js")).default);
-  app.use("/api/webhooks", requireInstalled, requireSiteFeature("feature.webhooks"), webhooksRoutes);
+  app.use("/api/redirects", requireInstalled, (await import("./routes/settings/redirects.js")).default);
+  app.use("/api/webhooks", requireInstalled, webhooksRoutes);
   app.use("/api/preferences", requireInstalled, preferencesRoutes);
   app.use("/api/dashboard", requireInstalled, (await import("./routes/system/dashboard.js")).default);
   app.use("/api/diagnostics", requireInstalled, diagnosticsRoutes);
   app.use("/api/backups", requireInstalled, backupRoutes);
   app.use("/api/cookies", requireInstalled, cookiesRoutes);
-  app.use("/api/custom-code", requireInstalled, requireSiteFeature("feature.customCode"), (await import("./routes/settings/custom-code.js")).default);
+  app.use("/api/custom-code", requireInstalled, (await import("./routes/settings/custom-code.js")).default);
   app.use("/api/roles", requireInstalled, rolesRoutes);
-  app.use("/api/cdn", requireInstalled, requireSiteFeature("feature.cdn"), (await import("./routes/settings/cdn.js")).default);
+  app.use("/api/cdn", requireInstalled, (await import("./routes/settings/cdn.js")).default);
   app.use("/api/storage", requireInstalled, (await import("./routes/settings/storage.js")).default);
-  // `/api/domains/tls-allowed` has no session or site, so the feature check lets it through.
-  app.use("/api/domains", requireInstalled, requireSiteFeature("feature.customDomains"), (await import("./routes/settings/domains.js")).default);
+  app.use("/api/domains", requireInstalled, (await import("./routes/settings/domains.js")).default);
 
   // Cookie-authenticated management of API keys (Admin → Settings → API).
-  app.use("/api/api-keys", requireInstalled, requireSiteFeature("feature.api"), apiKeysRoutes);
+  app.use("/api/api-keys", requireInstalled, apiKeysRoutes);
   // The federated management API (#135): Bearer-key auth, per-key + per-IP rate
   // limiting, and explicit-origin CORS (never `*`). Preflight runs before auth
   // because a browser sends no Authorization on OPTIONS.
@@ -413,6 +414,8 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
     });
   }
 
+  /** A plugin can send a site's visitors elsewhere before any public page is served (#419). */
+  app.use(requireInstalled, (await import("./middleware/public-redirect.js")).publicRedirect);
   app.use(requireInstalled, pwaPublicRoutes);
 
   app.get("/sitemap.xml", requireInstalled, async (_req, res, next) => {
@@ -523,7 +526,10 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
       void redirectToSettingsPath(req, res, settingsPath);
       return;
     }
-    void renderAdminPage(req, res);
+    void (async () => {
+      if (await redirectSwitchedOffAdminPage(req, res, req.path)) return;
+      await renderAdminPage(req, res);
+    })().catch(next);
   });
 
   app.use(requireInstalled, (await import("./lib/plugins/plugin-http.js")).dispatchPluginHttp);
@@ -548,7 +554,7 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
   // public `/ext/<id>/**` asset route below. Mirrors `adminAccessGate` but
   // gates every file, not just pages, and answers JSON rather than redirecting.
   const { getSession } = await import("./lib/auth/session.js");
-  const { getEffectiveAccess } = await import("./lib/auth/access-policy.js");
+  const { getEffectiveAccess, holdsStaffCapability } = await import("./lib/auth/access-policy.js");
   const requirePluginAdminAccess = (
     req: express.Request,
     res: express.Response,
@@ -564,8 +570,9 @@ export async function registerDeferredRoutes(app: express.Application): Promise<
       return;
     }
     getEffectiveAccess(session.userId, session.siteId, session.role)
-      .then((access) => {
-        if (access.capabilities.some((capability) => capability !== "content:read")) next();
+      .then((access) => holdsStaffCapability(access.capabilities))
+      .then((staff) => {
+        if (staff) next();
         else res.status(403).json({ error: "Forbidden" });
       })
       .catch(() => res.status(403).json({ error: "Forbidden" }));

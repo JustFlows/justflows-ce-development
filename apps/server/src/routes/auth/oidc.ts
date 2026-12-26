@@ -12,6 +12,7 @@ import { publicOrigin } from "../../lib/ai/ai-settings.js";
 import { requireSession } from "../../middleware/auth.js";
 import { param } from "../../lib/http/params.js";
 import { PasskeyAnswerSchema, requestOptions, usablePasskeys, verifyPasskeyForAccount } from "../../lib/auth/webauthn/ceremonies.js";
+import socialRoutes from "./social.js";
 import {
   emailDomainAllowed,
   findLinkedUser,
@@ -45,6 +46,8 @@ interface PendingSignIn {
   h: string;
   role: string;
   p: string;
+  /** A member's social sign-in (routes/auth/social.ts): where to go once the factor is checked. */
+  r?: string;
   exp: number;
 }
 
@@ -57,6 +60,9 @@ async function loginPage(query: string): Promise<string> {
   const adminPath = (await getAdminPathConfig()).path;
   return `${adminPath}/login?${query}`;
 }
+
+/** Members' Google and Apple sign-in (#175). Before `/:id/...`, so "social" is never read as a provider id. */
+router.use("/social", socialRoutes);
 
 /** Enabled providers, for the sign-in page's buttons. Names only. */
 router.get("/providers", async (_req, res) => {
@@ -248,7 +254,7 @@ router.post("/complete", flowLimit, async (req, res) => {
     res.status(503).json({ error: "Sign-in could not be completed. Try again." });
     return;
   }
-  res.json({ ok: true, role: pending.role, redirectTo: await postAuthRedirect(pending.role, pending.u, pending.s) });
+  res.json({ ok: true, role: pending.role, redirectTo: pending.r ?? await postAuthRedirect(pending.role, pending.u, pending.s) });
 });
 
 export const identityRoutes = Router();

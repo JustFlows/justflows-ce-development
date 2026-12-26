@@ -56,6 +56,31 @@ export async function availableCapabilityDefinitions() {
   return [...core, ...(getPluginLoader()?.capabilityRegistry.all() ?? [])];
 }
 
+/**
+ * Capabilities that never make an account staff: `content:read`, which every
+ * member holds, and the capabilities active plugins register as `member`
+ * (SDK 1.12.0), such as a shopper feature on the account holder's own data.
+ */
+export async function memberCapabilityIds(): Promise<ReadonlySet<string>> {
+  const definitions = await availableCapabilityDefinitions();
+  return new Set([
+    "content:read",
+    ...definitions.filter((definition) => "member" in definition && definition.member === true).map(({ id }) => String(id)),
+  ]);
+}
+
+/**
+ * Whether these capabilities make an account staff: any capability other than
+ * the member ones. The one test behind admin access, where an account lands
+ * after signing in, and which accounts frontend clients may act for.
+ * @param capabilities the account's effective capabilities
+ */
+export async function holdsStaffCapability(capabilities: readonly string[]): Promise<boolean> {
+  if (capabilities.every((capability) => capability === "content:read")) return false;
+  const member = await memberCapabilityIds();
+  return capabilities.some((capability) => !member.has(capability));
+}
+
 const OWN_CONTENT_ROLES = new Set(["author", "contributor"]);
 /**
  * Author and contributor grants that follow the author of the content.

@@ -265,6 +265,12 @@
     "multisiteFailed": "Nie udało się udostępnić wtyczki innym stronom.",
     "removeFromSite": "Usuń z tej strony",
     "removeFromSiteConfirm": "Usunąć „{name}” z tej strony? Tabele zostają. Usuwane są tylko wpisy tej strony.",
+    "deleteOtherSitesData": {
+      "one": "{count} inna strona też używa „{name}”. Usunąć także jej dane na tej stronie?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "few": "{count} inne strony też używają „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "many": "{count} innych stron też używa „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie.",
+      "other": "{count} innej strony też używa „{name}”. Usunąć także jej dane na tych stronach?\n\nOK usuwa ich dane i tabele. Anuluj zachowuje ich dane, które wrócą po ponownej instalacji „{name}”. W obu przypadkach wtyczka zostanie usunięta wszędzie."
+    },
     "settingsLink": "Ustawienia",
     "deactivate": "Dezaktywuj",
     "activate": "Aktywuj",
@@ -3549,6 +3555,7 @@
       "hint": "Zadania w tle rdzenia i wtyczek; dane zadań nigdy nie są wyświetlane.",
       "running": "Bieganie",
       "stopped": "Zatrzymany",
+      "elsewhere": "W procesie zadań",
       "noJobs": "Nie zarejestrowano żadnych zadań.",
       "colJob": "Praca",
       "colOwner": "Źródło",
@@ -4891,6 +4898,19 @@
         "mfaHint": "Gdy AuthnContextClassRef jest jedną z tych wartości, logowanie liczy się jako drugi składnik. W przeciwnym razie osoby, które mają tu własny drugi składnik, też są o niego proszone.",
         "remove": "Usuń dostawcę",
         "add": "Dodaj dostawcę"
+      },
+      "social": {
+        "title": "Logowanie kontem społecznościowym dla członków",
+        "hint": "Członkowie mogą logować się na stronach witryny kontem, które już mają w Google lub Apple. Konto dostawcy łączy wyłącznie sam członek: sam adres e-mail nigdy nie loguje nikogo do istniejącego konta. Konta personelu nigdy nie logują się w ten sposób.",
+        "createAccounts": "Utwórz konto członka przy pierwszym logowaniu",
+        "createAccountsHint": "Gdy wyłączone, mogą z tego korzystać tylko członkowie, którzy już połączyli dostawcę na stronie swojego konta. Nowe konta otrzymują domyślną rolę z ustawień ogólnych.",
+        "enabled": "Pokaż na stronie logowania członków",
+        "redirectUri": "Adres URI przekierowania dla dostawcy:",
+        "servicesId": "Services ID",
+        "teamId": "Team ID",
+        "keyId": "Key ID",
+        "privateKey": "Klucz prywatny (.p8)",
+        "privateKeyHint": "Klucz Sign in with Apple z Twojego konta deweloperskiego Apple. Przechowywany w postaci zaszyfrowanej; zostaw puste, aby zachować zapisany klucz."
       }
     },
     "summary": {
@@ -4990,6 +5010,10 @@
       "allowRegistration": "Każdy może się zarejestrować",
       "registrationHintBefore": "Po zaznaczeniu odwiedzający mogą założyć konto pod adresem",
       "registrationHintAfter": ". Nowe konta otrzymują domyślną rolę przedstawioną poniżej. CAPTCHA włączona w sekcji Dyskusja jest wymagana także na tym formularzu.",
+      "confirmEmail": "Członkowie potwierdzają adres e-mail, zanim będą mogli się zalogować",
+      "confirmEmailHint": "Nowe konta otrzymują e-mail z linkiem. Po jego otwarciu można się zalogować. Nie dotyczy to istniejących kont ani kont utworzonych przez Ciebie.",
+      "removeUnconfirmedLabel": "Usuń niepotwierdzone konta po (dniach)",
+      "removeUnconfirmedHint": "Konta, które nigdy nie otworzyły linku potwierdzającego, są usuwane tyle dni po rejestracji. 0 je zachowuje. Konta, które się zalogowały, personel i konta utworzone przez Ciebie nigdy nie są usuwane.",
       "defaultRoleLabel": "Nowa domyślna rola użytkownika",
       "roles": {
         "subscriber": "Abonent",
@@ -5199,6 +5223,7 @@
       "adminEmail": "e-mail, adres kontaktowy, powiadomienia, właściciel",
       "outgoingMail": "smtp, serwer poczty, nadawca, adres nadawcy, wysyłka e-maili",
       "incomingMail": "imap, skrzynka odbiorcza, odpowiedzi",
+      "removeUnconfirmed": "niepotwierdzone, nieaktywne konta, czyszczenie, usuń, potwierdź e-mail",
       "defaultRole": "rejestracja, nowi użytkownicy, członkowie",
       "siteLanguage": "język, ustawienia regionalne",
       "timezone": "strefa czasowa, czas lokalny",
@@ -6046,6 +6071,9 @@
     "searchPlaceholder": "Szukaj użytkowników…",
     "showGuests": "Pokaż gości ({count})",
     "guestsHint": "Osoby, które zarezerwowały, kupiły lub poprosiły o pomoc bez rejestracji. Mogą się zalogować dopiero po dokończeniu konta przez link wysłany e-mailem.",
+    "unconfirmed": "Niepotwierdzone",
+    "onlyUnconfirmed": "Tylko niepotwierdzone konta ({count})",
+    "unconfirmedHint": "Osoby, które się zarejestrowały, ale nie otworzyły jeszcze linku z e-maila potwierdzającego. Do tego czasu nie mogą się zalogować.",
     "editUser": "Edytuj",
     "remove": "Usuń",
     "removing": "Usuwam…",
@@ -6106,6 +6134,9 @@
       "userId": "Identyfikator użytkownika",
       "createdAt": "Utworzono",
       "updatedAt": "Ostatnia aktualizacja",
+      "emailConfirmation": "Potwierdzenie e-maila",
+      "emailConfirmedOn": "Potwierdzono {date}",
+      "emailLinkSent": "link wysłany {sent}, ważny do {expires}",
       "twoFactor": "Uwierzytelnianie dwuskładnikowe",
       "twoFactorEnabled": "Włączone",
       "twoFactorDisabled": "Nie włączone",
@@ -6305,7 +6336,11 @@
         "claude-ai": "W claude.ai otwórz Ustawienia → Konektory → Dodaj własny konektor i wklej ten adres URL. Zalogujesz się do Justflows i wybierzesz, co Claude może robić.",
         "chatgpt": "W ChatGPT otwórz Ustawienia → Aplikacje i konektory → Ustawienia zaawansowane, włącz tryb dewelopera, utwórz konektor z tym adresem URL i wybierz OAuth. Zalogujesz się do Justflows, aby go zatwierdzić.",
         "vscode": "Utwórz klucz, a potem dodaj to do .vscode/mcp.json w obszarze roboczym."
-      }
+      },
+      "publicEnable": "Udostępniaj publiczne narzędzia tylko do odczytu bez logowania",
+      "publicEnableHint": "Wtyczki mogą oznaczać narzędzia, które odczytują tylko to, co widzi każdy odwiedzający, na przykład wyszukiwanie produktów. Asystenci AI mogą wtedy korzystać z nich pod publicznym adresem bez klucza i konta. Dane osobowe i zmiany nadal wymagają klucza lub zalogowania.",
+      "publicUrl": "Adres URL publicznego serwera MCP",
+      "publicRateLimit": "Limit narzędzi publicznych (żądania na minutę, na adres)"
     },
     "consent": {
       "heading": "Połącz aplikację AI",
@@ -6627,6 +6662,15 @@
       "released": "Zwolniona",
       "notYet": "Jeszcze nie obowiązuje",
       "startsAt": "Od {date}"
+    },
+    "featureHolds": {
+      "title": "Blokady funkcji",
+      "intro": "Zablokowane tutaj funkcje są wyłączone na każdej stronie w tym obszarze roboczym, niezależnie od tego, na co pozwala plan. Blokadę zdejmuje wtyczka, która ją założyła.",
+      "none": "W tym obszarze roboczym żadna funkcja nie jest zablokowana.",
+      "feature": "Funkcja",
+      "plugin": "Założona przez",
+      "reason": "Powód",
+      "since": "Od"
     }
   },
   "signup": {

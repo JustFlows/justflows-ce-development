@@ -388,6 +388,29 @@ router.get("/tenants/:id/plugin-holds", holdsLimit, async (req, res) => {
   }
 });
 
+/**
+ * The feature holds on this workspace (#408): which website features plugins
+ * hold off on every site here, and which plugin set each. Read-only: the
+ * plugin that set a hold lifts it.
+ */
+router.get("/tenants/:id/feature-holds", holdsLimit, async (req, res) => {
+  try {
+    const tenantId = String(req.params.id);
+    const workspace = await loadPlatformWorkspace(tenantId);
+    if (!workspace) {
+      res.status(404).json({ error: "That workspace was not found." });
+      return;
+    }
+    const { listFeatureHolds } = await import("../../lib/tenancy/feature-holds.js");
+    const { listMeterDefinitions } = await import("../../lib/tenancy/quotas.js");
+    const labels = new Map(listMeterDefinitions("site").map((meter) => [meter.key, meter.label]));
+    const holds = await listFeatureHolds({ tenantId });
+    res.json({ holds: holds.map((hold) => ({ ...hold, label: labels.get(hold.feature) ?? null })) });
+  } catch (err) {
+    sendServerError(res, "feature holds", err);
+  }
+});
+
 const HoldEdit = z.object({
   effect: z.enum(["hold", "release"]).default("hold"),
   startsAt: z.string().max(40).nullable().optional(),

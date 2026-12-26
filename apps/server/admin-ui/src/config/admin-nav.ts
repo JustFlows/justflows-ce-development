@@ -695,6 +695,11 @@ function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+/** A switched-off screen and those below it; a path ending in `$` is that screen only (#408). */
+function matchesDisabled(pathname: string, disabled: readonly string[]): boolean {
+  return disabled.some((path) => (path.endsWith("$") ? pathname === path.slice(0, -1) : pathname === path || pathname.startsWith(`${path}/`)));
+}
+
 /** Can this role open the page a URL belongs to, per the table above? */
 export function canAccessPath(
   role: string | null | undefined,
@@ -706,7 +711,7 @@ export function canAccessPath(
   if (audience?.installationRoot === false && matchesPrefix(pathname, INSTALLATION_ROOT_PREFIXES)) return false;
   if (audience?.platformOperator === false && matchesPrefix(pathname, OPERATOR_PREFIXES)) return false;
   if (audience?.platformOperator !== true && audience?.operatorPages && matchesPrefix(pathname, audience.operatorPages)) return false;
-  if (audience?.disabledPaths && matchesPrefix(pathname, audience.disabledPaths)) return false;
+  if (audience?.disabledPaths && matchesDisabled(pathname, audience.disabledPaths)) return false;
   const declared = audience?.pluginPageRoles ? pluginRolesFor(pathname, audience.pluginPageRoles) : null;
   const rule = navRuleFor(pathname);
   if (declared) return declared.includes(role) || capabilityOpens(pathname, rule, audience);

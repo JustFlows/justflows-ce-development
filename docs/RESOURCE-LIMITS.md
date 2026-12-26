@@ -15,6 +15,7 @@ Application throttling is not upstream DDoS protection; see
 | Media, private-file, and export storage                 | Per site                                | A control-database row lock serializes fresh inventory and reservations across workers           | Finite quotas refuse growth when usage or the lock cannot be read                  |
 | Image variant generation                                | Durable job plus per-upload reservation | A database claim lets one worker own a job; storage reservations remain site-scoped              | The run fails and retries with a bound; it does not continue without a reservation |
 | Other durable background jobs                           | Database row and lease                  | Conditional claims allow one lease holder; each worker also has a local concurrency ceiling      | Polling returns no work and retries later; enqueue reports the database error      |
+| Scheduled (cron) jobs                                   | Database claim per job and minute       | The first worker to claim a slot runs it; the rest skip it ([Background jobs](BACKGROUND-JOBS.md)) | The slot is skipped and the job runs at its next one                               |
 | Static export crawl                                     | Per process and export                  | Configured crawl concurrency is bounded to 1–32; a site storage lock prevents concurrent writers | Export fails instead of writing without its storage check                          |
 
 The process-local request counters deliberately do not claim to be a global
