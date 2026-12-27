@@ -17,6 +17,7 @@ import {
   marketplaceListingIsPaid,
   marketplaceListingIsVisible,
 } from "./marketplace-catalog.js";
+import { installedReleaseHeaders, type InstalledRelease } from "./installed-release.js";
 import { getJustflowsVersion } from "../runtime/version.js";
 import { compareCoreVersions, parseCoreVersion } from "../updates/core-release-check.js";
 import { readBoundedJson } from "../http/read-bounded.js";
@@ -148,11 +149,12 @@ export async function fetchMarketplaceListing(
   type: MarketplacePackageType,
   id: string,
   version?: string,
+  installedRelease?: InstalledRelease | null,
 ): Promise<MarketplaceListing> {
   const versionSegment = version ? `/versions/${encodeURIComponent(version)}` : "/versions/latest";
   const metaUrl = `${JUSTFLOWS_API_BASE}/v1/marketplace/${kindSegment(type)}/${encodeURIComponent(id)}${versionSegment}`;
   const metaRes = await fetch(metaUrl, {
-    headers: marketplaceRequestHeaders(),
+    headers: { ...marketplaceRequestHeaders(), ...installedReleaseHeaders(installedRelease) },
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!metaRes.ok) {
@@ -163,14 +165,17 @@ export async function fetchMarketplaceListing(
 
 /**
  * Enforced on the server, not only in the UI: hidden, coming-soon, commercial,
- * and (unless the site opted in) beta listings are never installed.
+ * and (unless the site opted in) beta listings are never installed. `installed`
+ * is set for an update of a plugin this site has a signed release of, which may
+ * be unlisted.
  */
 export async function assertListingInstallable(
   listing: MarketplaceListing,
   id: string,
   siteId: string | undefined,
+  options: { installed?: boolean } = {},
 ): Promise<void> {
-  if (!marketplaceListingIsVisible(listing)) {
+  if (!marketplaceListingIsVisible(listing, options)) {
     throw new MarketplaceRequestError(404, { error: `Listing not found (${id})` });
   }
 
@@ -213,11 +218,12 @@ export async function downloadMarketplacePackage(
   type: MarketplacePackageType,
   id: string,
   version: string,
+  installedRelease?: InstalledRelease | null,
 ): Promise<{ buffer: Buffer; digest: string; signature: string }> {
   /** Always download via the public API; the registry downloadUrl is an internal path. */
   const downloadUrl = `${JUSTFLOWS_API_BASE}/v1/marketplace/${kindSegment(type)}/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}/download`;
   const download = await fetch(downloadUrl, {
-    headers: marketplaceRequestHeaders(),
+    headers: { ...marketplaceRequestHeaders(), ...installedReleaseHeaders(installedRelease) },
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
   });
   if (!download.ok) {
@@ -240,11 +246,13 @@ export async function installMarketplacePackage(options: {
   expectedNewerThan?: string;
   /** Permissions an administrator approved for this update. */
   approvedPermissions?: readonly string[];
+  /** For an update: the signed release this site has, which opens updates of an unlisted plugin. */
+  installedRelease?: InstalledRelease | null;
 }): Promise<InstallResult & { approvedPermissions: string[] }> {
-  const { type, id, version, siteId } = options;
+  const { type, id, version, siteId, installedRelease } = options;
   let approvedPermissions: string[] = [];
-  const listing = await fetchMarketplaceListing(type, id, version);
-  await assertListingInstallable(listing, id, siteId);
+  const listing = await fetchMarketplaceListing(type, id, version, installedRelease);
+  await assertListingInstallable(listing, id, siteId, { installed: Boolean(installedRelease) });
 
   const resolvedVersion = version ?? listing.version;
   if (!resolvedVersion) {
@@ -255,7 +263,12 @@ export async function installMarketplacePackage(options: {
     assertMarketplaceUpgrade(options.expectedNewerThan, resolvedVersion);
   }
 
-  const { buffer, digest, signature } = await downloadMarketplacePackage(type, id, resolvedVersion);
+  const { buffer, digest, signature } = await downloadMarketplacePackage(
+    type,
+    id,
+    resolvedVersion,
+    installedRelease,
+  );
 
   const { PackageInstaller } = await import("@justflows/installer");
   const installer = new PackageInstaller();

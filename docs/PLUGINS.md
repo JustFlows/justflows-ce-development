@@ -1830,7 +1830,7 @@ one of those keys: add it only when `free` is false.
 - `tags` — search words for the listing.
 - `screenshots` — images shown on the listing. Use `[]` when there are none yet.
 
-Paid, coming-soon, or unlisted catalogue rows cannot be installed from the in-app Marketplace, and neither can beta rows unless the site allows them; paid listings send the administrator to justflows.com.
+Paid, coming-soon, or unlisted catalogue rows cannot be installed from the in-app Marketplace, and neither can beta rows unless the site allows them; paid listings send the administrator to justflows.com. An unlisted plugin that is already installed with its Marketplace signature does get updates, see [PACKAGING.md](PACKAGING.md).
 
 
 ## Neutral API namespaces

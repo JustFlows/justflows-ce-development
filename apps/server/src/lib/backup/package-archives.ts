@@ -70,6 +70,19 @@ export async function retainPackageArchive(buffer: Buffer, meta: RetainedPackage
   }
 }
 
+/** What is known about a retained archive, without reading the archive itself. */
+export async function readRetainedPackageMeta(digest: string): Promise<RetainedPackageMeta | null> {
+  if (!DIGEST.test(digest)) return null;
+  const metaFile = resolvePathUnderBase(archivesDir(), `${digest}.json`);
+  if (!metaFile) return null;
+  try {
+    const meta = JSON.parse(await fsp.readFile(metaFile, "utf8")) as RetainedPackageMeta;
+    return meta.digest === digest ? meta : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A retained archive whose bytes still match its digest, or null. */
 export async function readRetainedPackage(digest: string): Promise<{ buffer: Buffer; meta: RetainedPackageMeta } | null> {
   if (!DIGEST.test(digest)) return null;

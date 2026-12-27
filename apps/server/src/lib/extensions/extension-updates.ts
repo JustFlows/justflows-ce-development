@@ -4,6 +4,9 @@
 //
 // An installed extension has an update when the Marketplace catalogue (filtered
 // to builds this core can run) lists a newer SemVer version under the same id.
+// How it was installed does not matter. An unlisted plugin is not in the
+// catalogue; when this site has a signed release of it, the registry is asked
+// about that one plugin (see installed-release.ts).
 // Administrators update by hand from Plugins / Themes / Marketplace, or opt an
 // individual extension into automatic updates. Like core auto-update, the
 // unattended job never crosses a major version and honours the operator kill
@@ -17,6 +20,11 @@ import {
   MarketplaceRequestError,
   type MarketplacePackageType,
 } from "./marketplace-package.js";
+import {
+  installedPluginRelease,
+  installedReleaseHeaders,
+  type InstalledRelease,
+} from "./installed-release.js";
 import {
   marketplaceListingIsBeta,
   marketplaceListingIsComingSoon,
@@ -67,6 +75,8 @@ interface InstalledExtension {
   id: string;
   name: string;
   version: string;
+  /** Set when the update was looked up with this signed release, so its listing may be unlisted. */
+  installedRelease?: InstalledRelease;
 }
 
 interface CatalogItem {
@@ -158,6 +168,62 @@ export async function fetchCompatibleCatalog(): Promise<
   return byKey;
 }
 
+const MAX_UPDATE_BYTES = 256 * 1024;
+
+/** The newest release of one unlisted plugin this site has, or null when there is none it may get. */
+async function fetchInstalledPluginListing(
+  id: string,
+  release: InstalledRelease,
+): Promise<(CatalogItem & Record<string, unknown>) | null> {
+  const params = new URLSearchParams({ from: release.version, justflows: getJustflowsVersion() });
+  const res = await fetch(
+    `${JUSTFLOWS_API_BASE}/v1/marketplace/plugins/${encodeURIComponent(id)}/updates?${params}`,
+    {
+      headers: { ...marketplaceRequestHeaders(), ...installedReleaseHeaders(release) },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    },
+  );
+  /** Not found is the normal answer for a plugin that was withdrawn or whose release was blocked. */
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Marketplace API returned ${res.status}`);
+  const body = await readBoundedJson<{ updateAvailable?: unknown; latest?: unknown }>(res, MAX_UPDATE_BYTES);
+  if (body.updateAvailable !== true || !body.latest || typeof body.latest !== "object") return null;
+  const latest = body.latest as CatalogItem & Record<string, unknown>;
+  return latest.id === id && latest.type === "plugin" ? latest : null;
+}
+
+/**
+ * Look up the installed plugins the catalogue does not have. Only those with a
+ * kept Marketplace signature are asked about, so the ids of a site's own
+ * plugins are never sent. One failed lookup does not hide the other updates.
+ */
+export async function addInstalledPluginListings(
+  siteId: string,
+  installed: InstalledExtension[],
+  catalog: Map<string, CatalogItem & Record<string, unknown>>,
+): Promise<void> {
+  const missing = installed.filter((ext) => ext.type === "plugin" && !catalog.has(`plugin:${ext.id}`));
+  if (missing.length === 0) return;
+  const { getPlugin } = await import("../plugins/plugins-db.js");
+  await Promise.all(
+    missing.map(async (ext) => {
+      try {
+        const release = await installedPluginRelease(ext.id, (await getPlugin(siteId, ext.id))?.manifest);
+        if (!release) return;
+        const listing = await fetchInstalledPluginListing(ext.id, release);
+        if (!listing) return;
+        catalog.set(`plugin:${ext.id}`, listing);
+        ext.installedRelease = release;
+      } catch (err) {
+        console.warn(
+          "[justflows] could not check an installed plugin for updates:",
+          JSON.stringify({ id: ext.id, error: err instanceof Error ? err.message : String(err) }),
+        );
+      }
+    }),
+  );
+}
+
 /** Newer, installable, SemVer-comparable listings only. Pure for testing. */
 export function findExtensionUpdates(
   installed: InstalledExtension[],
@@ -169,7 +235,7 @@ export function findExtensionUpdates(
   for (const ext of installed) {
     const listing = catalog.get(`${ext.type}:${ext.id}`);
     if (!listing || typeof listing.version !== "string") continue;
-    if (!marketplaceListingIsVisible(listing)) continue;
+    if (!marketplaceListingIsVisible(listing, { installed: Boolean(ext.installedRelease) })) continue;
     if (marketplaceListingIsComingSoon(listing) || marketplaceListingIsPaid(listing)) continue;
     // Same gate as install: no beta builds unless the site opted in.
     const beta = marketplaceListingIsBeta(listing);
@@ -222,6 +288,7 @@ export async function checkExtensionUpdates(
     fetchCompatibleCatalog(),
     import("./marketplace-beta.js").then(({ installationAllowsBeta }) => installationAllowsBeta(siteId)),
   ]);
+  await addInstalledPluginListings(siteId, installed, catalog);
   const updates = findExtensionUpdates(installed, catalog, autoUpdate, allowBeta === true);
   const at = Date.now();
   cached = { siteId, at, updates };
@@ -290,6 +357,7 @@ export async function updateExtension(
       siteId,
       expectedNewerThan: existing.version,
       approvedPermissions: options.approvedPermissions,
+      installedRelease: await installedPluginRelease(id, existing.manifest),
     });
 
     const { runtimeActivatePlugin, runtimeDeactivatePlugin, runtimeUnloadPlugin } =

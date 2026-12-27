@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Updates for signed plugins that are not listed in the Marketplace.** A plugin installed by uploading its `.jfpkg` with its `.jfpkg.sig` could not be updated from the admin when it was unlisted, because the update check only looked at the public catalogue. The check now also asks the registry about each installed plugin that is missing there, and proves the installation with the version and signature of the installed release. Newer releases then show the normal **Update** button and can update automatically. The plugin stays hidden from sites that do not have it. Plugins installed without a Marketplace signature are never asked about. See [Packaging](docs/PACKAGING.md).
+
 ## [1.5.1]
 
 ### Added

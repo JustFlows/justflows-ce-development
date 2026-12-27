@@ -78,6 +78,18 @@ refused, even if the digest is pinned or unsigned packages are allowed. A plugin
 with a closed license can only be uploaded this way. Theme and CSS provider
 uploads do not take a signature file.
 
+An uploaded plugin gets updates like one installed from the Marketplace: the
+update check compares ids and versions, not how a plugin was installed. A plugin
+that is not listed is missing from the catalogue, so for each installed plugin it
+does not find there, the site asks the registry about that plugin and sends the
+version and the signature of the installed release as proof
+(`x-justflows-installed-version` and `x-justflows-installed-signature`). The
+registry then offers newer signed releases of that plugin only. This needs the
+signature kept at installation: a plugin installed with a pinned digest or as an
+unsigned package has none, and the site never sends its id. Treat the
+`.jfpkg.sig` of an unlisted plugin as confidential, since anyone who has it can
+download that plugin's updates.
+
 Since 0.1.2 the installer refuses an unsigned `.jfpkg` unless you pin its
 SHA-256 digest in `JUSTFLOWS_TRUSTED_PACKAGE_DIGESTS`, or you set
 `JUSTFLOWS_ALLOW_UNSIGNED_PACKAGES=1` (local development only).
