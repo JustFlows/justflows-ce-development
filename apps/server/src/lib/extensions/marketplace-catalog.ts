@@ -9,8 +9,9 @@ import {
 
 /**
  * An unlisted, free, released listing on the commercial Marketplace that the
- * registry serves only to the authenticated justflows.com platform (the same
- * rule the registry applies). Other sites never receive these listings.
+ * registry serves only to the authenticated justflows.com platform and to sites
+ * that prove they have a signed release of it (the same rule the registry
+ * applies). Other sites never receive these listings.
  */
 function isPlatformOnlyListing(listing: unknown): boolean {
   if (!listing || typeof listing !== "object" || Array.isArray(listing)) return false;
@@ -51,12 +52,14 @@ export function marketplaceListingIsPaid(listing: unknown): boolean {
 }
 
 /**
- * Listed by its publisher, or a platform-only listing while this install is
- * the justflows.com platform (`JUSTFLOWS_PLATFORM_INSTALL_TOKEN` set).
+ * Listed by its publisher, or an unlisted listing while this install is the
+ * justflows.com platform (`JUSTFLOWS_PLATFORM_INSTALL_TOKEN` set) or already
+ * has a signed release of it (`installed`), which then may be updated.
  */
-export function marketplaceListingIsVisible(listing: unknown): boolean {
+export function marketplaceListingIsVisible(listing: unknown, options: { installed?: boolean } = {}): boolean {
   if (isRegistryListingVisible(listing)) return true;
-  return Boolean(process.env.JUSTFLOWS_PLATFORM_INSTALL_TOKEN?.trim()) && isPlatformOnlyListing(listing);
+  const mayUseUnlisted = options.installed === true || Boolean(process.env.JUSTFLOWS_PLATFORM_INSTALL_TOKEN?.trim());
+  return mayUseUnlisted && isPlatformOnlyListing(listing);
 }
 
 export function marketplaceListingIsComingSoon(listing: unknown): boolean {
