@@ -11,6 +11,14 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 - **Updates for signed plugins that are not listed in the Marketplace.** A plugin installed by uploading its `.jfpkg` with its `.jfpkg.sig` could not be updated from the admin when it was unlisted, because the update check only looked at the public catalogue. The check now also asks the registry about each installed plugin that is missing there, and proves the installation with the version and signature of the installed release. Newer releases then show the normal **Update** button and can update automatically. The plugin stays hidden from sites that do not have it. Plugins installed without a Marketplace signature are never asked about. See [Packaging](docs/PACKAGING.md).
 
+## [1.5.3]
+
+### Fixed
+
+- **A plugin's own database reuses its connections** ([#430](https://github.com/JustFlows/justflows-ce/issues/430)). Every read or write of a plugin set up with a separate database opened and closed a connection, which was many times slower than the query itself and had no upper limit, so a busy shop could use up the database server's connections. Each server process now keeps a pool of at most 10 connections per plugin database (`PLUGIN_DATABASE_POOL_MAX`, 1 to 100), and further calls wait for a free one. See [Plugins](docs/PLUGINS.md).
+- **A plugin's own database works for every site** ([#431](https://github.com/JustFlows/justflows-ce/issues/431)). With multisite on, only the main site used the separate database chosen for a plugin; other sites looked for its tables in the core databases and were told the main site had to set the plugin up first. The chosen database now holds the plugin's rows of every site, workspaces with their own database included, each row under its own site. Sites that already have rows in the core databases keep them there, and those tables now get plugin upgrades too. Naming another database is refused while other sites still have rows in the current one. Backups, restores and deleting a plugin follow the same rule. See [Plugins](docs/PLUGINS.md).
+- **Plugin tables in a workspace database added later** ([#431](https://github.com/JustFlows/justflows-ce/issues/431)). A workspace whose database was created after the main site set a plugin up can now activate it; its tables are created then.
+
 ## [1.5.2]
 
 ### Fixed

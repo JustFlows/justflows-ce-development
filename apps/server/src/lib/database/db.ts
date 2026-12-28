@@ -86,6 +86,8 @@ export interface DbConnectionConfig {
   password: string;
   /** Most open connections in this pool. Defaults to {@link SECONDARY_POOL_MAX}. */
   poolMax?: number;
+  /** TLS for this connection. Without it, `DB_SSL` and the host decide. */
+  ssl?: { enabled: boolean; rejectUnauthorized: boolean };
 }
 
 /**
@@ -196,9 +198,9 @@ export async function createDbClient(config: DbConnectionConfig): Promise<DbClie
   // either way.
   const sslSetting = (process.env.DB_SSL ?? "").trim().toLowerCase();
   const isLocalHost = ["localhost", "127.0.0.1", "::1", ""].includes(host.toLowerCase());
-  const useSsl = sslSetting === "" ? !isLocalHost : !["0", "false", "off", "disable"].includes(sslSetting);
+  const useSsl = config.ssl?.enabled ?? (sslSetting === "" ? !isLocalHost : !["0", "false", "off", "disable"].includes(sslSetting));
   // Set DB_SSL_REJECT_UNAUTHORIZED=0 only for a self-signed server certificate.
-  const rejectUnauthorized = !["0", "false", "off"].includes(
+  const rejectUnauthorized = config.ssl?.rejectUnauthorized ?? !["0", "false", "off"].includes(
     (process.env.DB_SSL_REJECT_UNAUTHORIZED ?? "").trim().toLowerCase(),
   );
 

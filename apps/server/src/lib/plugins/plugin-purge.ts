@@ -50,6 +50,8 @@ export type AppliedPluginSchemaMeta = {
     ssl: boolean;
     rejectUnauthorized?: boolean;
   };
+  /** Recorded by the main site: `target` holds the plugin's rows of every site. */
+  allSites?: boolean;
 };
 
 export function appliedSchemaSettingKey(pluginId: string): string {
@@ -151,6 +153,7 @@ export async function recordAppliedPluginSchema(
   pluginId: string,
   tables: string[],
   target?: PluginDatabaseTarget,
+  options: { allSites?: boolean } = {},
 ): Promise<void> {
   const siteId = await getSiteId();
   if (!siteId) return;
@@ -167,6 +170,7 @@ export async function recordAppliedPluginSchema(
         ? {}
         : { rejectUnauthorized: target.rejectUnauthorized }),
     };
+    if (options.allSites) meta.allSites = true;
   }
   await setPluginHostItem(pluginId, siteId, PLUGIN_HOST_SCHEMA_ITEM, meta);
   if (target?.password) {
@@ -216,11 +220,15 @@ async function deletePluginSiteSettings(siteId: string, pluginId: string): Promi
 /**
  * Drop plugin-prefixed tables (shared Justflows DB, and a recorded separate
  * database when present), then delete plugin_data and plugin settings/secrets.
+ *
+ * On the main site's database for every site, another site only deletes its
+ * own rows, and the main site drops the tables only when no other site has
+ * rows there or the operator chose to delete those too (`deleteOtherSites`).
  */
 export async function purgePluginStorage(
   siteId: string,
   pluginId: string,
-  options: { rowsOnly?: boolean; strictRemote?: boolean; driver?: PluginDatabaseDriver } = {},
+  options: { rowsOnly?: boolean; strictRemote?: boolean; driver?: PluginDatabaseDriver; deleteOtherSites?: boolean } = {},
 ): Promise<{ ok: boolean; tables: string[]; error?: string }> {
   const driver = options.driver ?? (process.env.DB_DRIVER as PluginDatabaseDriver | undefined) ?? "mysql";
   const dropped: string[] = [];
@@ -243,7 +251,11 @@ export async function purgePluginStorage(
   if (meta?.target) {
     try {
       const password = decryptSecret(storedPassword ?? "");
-      if (dropTables) {
+      const { targetHoldsOtherSites } = await import("./plugin-storage.js");
+      const keepTables =
+        dropTables && options.deleteOtherSites !== true && meta.allSites === true
+        && (await targetHoldsOtherSites(pluginId, siteId, { ...meta.target, password }));
+      if (dropTables && !keepTables) {
         dropped.push(...(await dropOnSeparateTarget(pluginId, meta, password)));
       } else {
         const remote = await openTargetDatabase({ ...meta.target, password, ssl: meta.target.ssl });
@@ -252,6 +264,18 @@ export async function purgePluginStorage(
         } finally {
           await remote.close();
         }
+      }
+    } catch (err) {
+      remoteError = sanitizeProbeError(err);
+    }
+  } else {
+    try {
+      const { resolvePluginStorage } = await import("./plugin-storage.js");
+      const { withPluginDatabase } = await import("./plugin-database-pools.js");
+      const { target, tables, inherited } = await resolvePluginStorage(pluginId, siteId);
+      if (target && inherited) {
+        dropped.push(...(await withPluginDatabase(target, (remote) =>
+          deletePluginSiteRows(remote, pluginId, siteId, target.driver, tables, options.strictRemote))));
       }
     } catch (err) {
       remoteError = sanitizeProbeError(err);

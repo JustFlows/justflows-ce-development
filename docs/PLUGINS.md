@@ -1331,6 +1331,30 @@ deletes only that site's rows. `ctx.databases.clear()` does the same on
 purpose. Changing topology after setup is a
 migration, not a later settings toggle.
 
+A plugin's own database keeps its data apart from the core data. On a
+multisite installation the main site chooses it once, by passing `target` to
+`ensureSchema()`, and it then holds the plugin's rows of **every** site, also
+of workspaces with their own database. Each row keeps its `site_id`, and a site
+still reads and writes only its own rows. There is never a database per site
+for a plugin unless a site passes a `target` of its own. Two limits protect
+existing data:
+
+- Sites that already have rows for the plugin in the installation or workspace
+  databases keep them there, and `ensureSchema()` keeps those tables up to
+  date. This is decided again on each activation, so the rule applies once
+  those rows are gone.
+- `ensureSchema()` answers `ok: false` when the main site names another
+  database (or none) while other sites have rows in the current one. Move the
+  rows first.
+
+A site backup carries that site's rows from the plugin's database. Deleting
+the plugin on the main site drops the tables there only when no other site has
+rows in them, or when the operator chose to delete the other sites' data too.
+
+Connections to a plugin's own database are pooled: at most 10 per database in
+each server process (`PLUGIN_DATABASE_POOL_MAX`, 1 to 100). Calls beyond that
+wait for a free connection. A pool nobody used for 5 minutes is closed.
+
 Call `ensureSchema()` again on every activation. For tables that already
 exist it adds the declared columns and indexes they lack, so a new column in
 your declaration reaches existing installations; the result lists them in

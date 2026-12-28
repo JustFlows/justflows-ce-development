@@ -482,7 +482,7 @@ router.delete("/:id", requireRole("administrator"), async (req, res) => {
   }
 
   if (shouldPurge) {
-    const purged = await purgePluginStorage(session.siteId, pluginId);
+    const purged = await purgePluginStorage(session.siteId, pluginId, { deleteOtherSites: decision === "delete" });
     if (!purged.ok) {
       res
         .status(500)

@@ -440,7 +440,16 @@ async function activatePlugins(input: SiteRestoreInput, tables: Record<string, R
 
 async function pluginTableDatabase(input: SiteRestoreInput, table: PortablePluginTable): Promise<{ db: DbClient; engine: BackupDriver; close: boolean }> {
   const choice = input.pluginDatabases?.[table.pluginId];
-  if (!table.remote || choice?.mode === "site") return { db: await getDb(), engine: driver(), close: false };
+  if (!table.remote || choice?.mode === "site") {
+    /** A site whose plugin data is in the main site's plugin database gets its rows back there. */
+    const { resolvePluginStorage } = await import("../plugins/plugin-storage.js");
+    const { target, inherited } = await resolvePluginStorage(table.pluginId, input.targetSiteId);
+    if (target && inherited) {
+      const { openTargetDatabase } = await import("../plugins/plugin-schema.js");
+      return { db: await openTargetDatabase(target), engine: target.driver as BackupDriver, close: true };
+    }
+    return { db: await getDb(), engine: driver(), close: false };
+  }
   const { getPluginHostItem } = await import("../plugins/plugin-kv.js");
   const { decryptSecret } = await import("../security/secret-box.js");
   const meta = await getPluginHostItem<{ target?: PortableDatabaseConnection }>(table.pluginId, input.targetSiteId, PLUGIN_HOST_SCHEMA);

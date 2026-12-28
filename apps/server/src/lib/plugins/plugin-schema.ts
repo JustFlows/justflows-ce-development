@@ -137,6 +137,24 @@ async function tableHasSiteId(
   }
 }
 
+/** True when a site other than `siteId` has rows in one of the plugin's tables. Throws when a table cannot be read. */
+export async function pluginTablesHoldOtherSites(
+  db: Pick<DbClient, "query">,
+  pluginId: string,
+  siteId: string,
+  driver: PluginDatabaseDriver,
+): Promise<boolean> {
+  for (const name of await listPluginOwnedTables(db, pluginId, driver, true)) {
+    if (!(await tableHasSiteId(db, name, driver, true))) continue;
+    const rows = await db.query<Record<string, unknown>>(
+      `SELECT 1 AS found FROM ${quoteIdent(name, driver)} WHERE ${quoteIdent("site_id", driver)} <> ? LIMIT 1`,
+      [siteId],
+    );
+    if (rows.length > 0) return true;
+  }
+  return false;
+}
+
 /** Delete one site's rows. Tables that have no `site_id` column are left untouched. */
 export async function deletePluginSiteRows(
   db: Pick<DbClient, "run" | "query">,

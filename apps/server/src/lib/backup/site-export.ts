@@ -127,6 +127,23 @@ async function readPluginTables(
   return result;
 }
 
+/**
+ * Rows of a site whose plugin data is in the main site's plugin database, or
+ * null when it is not. They restore like rows of the site itself: the site
+ * has no database choice of its own to carry along.
+ */
+async function readInheritedPluginTables(pluginId: string, siteId: string): Promise<PortablePluginTable[] | null> {
+  const { resolvePluginStorage } = await import("../plugins/plugin-storage.js");
+  const { target, inherited } = await resolvePluginStorage(pluginId, siteId);
+  if (!target || !inherited) return null;
+  const { withPluginDatabase } = await import("../plugins/plugin-database-pools.js");
+  try {
+    return await withPluginDatabase(target, (db) => readPluginTables(db, pluginId, siteId, target.driver as BackupDriver, false, false));
+  } catch (error) {
+    throw new Error(`Could not read the separate database of plugin ${pluginId}`, { cause: error });
+  }
+}
+
 /** Rows in a database a plugin recorded for itself, read with its stored credentials. */
 async function readRemotePluginTables(pluginId: string, siteId: string): Promise<PortablePluginTable[]> {
   const { getPluginHostItem, PLUGIN_HOST_SCHEMA_ITEM, PLUGIN_HOST_SCHEMA_PASSWORD_ITEM } = await import("../plugins/plugin-kv.js");
@@ -256,7 +273,13 @@ export async function exportSiteData(
     return { site: portableRow(site), tables, pluginTables };
   });
   for (const plugin of snapshot.tables.plugins ?? []) {
-    snapshot.pluginTables.push(...(await readRemotePluginTables(String(plugin.plugin_id), siteId)));
+    const pluginId = String(plugin.plugin_id);
+    const inherited = await readInheritedPluginTables(pluginId, siteId);
+    if (inherited) {
+      snapshot.pluginTables = [...snapshot.pluginTables.filter((table) => table.pluginId !== pluginId), ...inherited];
+      continue;
+    }
+    snapshot.pluginTables.push(...(await readRemotePluginTables(pluginId, siteId)));
   }
   checkCancelled(options.signal);
 

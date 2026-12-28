@@ -43,6 +43,7 @@ export const SUITES = [
   ["job-queue", "JOB_QUEUE_TEST_DATABASE", "job_queue_test", "tests/integration/database/job-queue-db.integration.test.ts"],
   ["plugin-rows", "PLUGIN_ROWS_TEST_DATABASE", "plugin_rows_test", "tests/integration/database/plugin-rows-db.integration.test.ts"],
   ["plugin-schema", "PLUGIN_SCHEMA_TEST_DATABASE", "plugin_schema_test", "tests/integration/database/plugin-schema-upgrade-db.integration.test.ts"],
+  ["plugin-storage", "PLUGIN_STORAGE_TEST_DATABASE", "plugin_storage_test", "tests/integration/database/plugin-storage-db.integration.test.ts", ["plugin_storage_test_workspace", "plugin_storage_test_plugin", "plugin_storage_test_other"]],
   ["builder", "BUILDER_TEST_DATABASE", "builder_test", ""],
   ["builder-upgrade", "BUILDER_UPGRADE_TEST_DATABASE", "builder_upgrade_test", "tests/integration/database/builder-upgrade-db.integration.test.ts"],
   ["content-scheduling", "SCHEDULE_TEST_DATABASE", "schedule_test", "tests/integration/database/content-scheduling-db.integration.test.ts"],
