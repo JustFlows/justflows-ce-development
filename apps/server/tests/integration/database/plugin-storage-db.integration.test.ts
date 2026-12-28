@@ -17,7 +17,7 @@ import { runWithTenant } from "../../../src/lib/tenancy/context.js";
  *   node scripts/run-database-suites.mjs plugin-storage
  */
 const enabled = process.env.PLUGIN_STORAGE_TEST_DATABASE === "1" && process.env.DB_NAME === "plugin_storage_test";
-const [workspaceName = "", pluginName = "", otherName = ""] = (process.env.PLUGIN_STORAGE_TEST_DATABASE_EXTRA ?? "").split(",");
+const [workspaceName = "", pluginName = "", otherName = "", signupName = ""] = (process.env.PLUGIN_STORAGE_TEST_DATABASE_EXTRA ?? "").split(",");
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "jf-plugin-storage-")));
 process.env.APP_SECRET ||= "integration-test-secret-of-at-least-32-chars";
 process.env.STORAGE_LOCAL_PATH = path.join(scratch, "uploads");
@@ -260,4 +260,39 @@ describe.skipIf(!enabled)("a plugin with its own database on a real database", (
     expect(await labels(near)).toEqual(["near"]);
     expect(await labelsIn(own)).toEqual(["near", "root"]);
   }, 120_000);
+
+  it("creates a plugin's workspace in the database chosen for new workspaces (#434)", async () => {
+    const { createPluginTenancyApi } = await import("../../../src/lib/plugins/plugin-tenancy.js");
+    const { encryptSecret } = await import("../../../src/lib/security/secret-box.js");
+    const { openTargetDatabase } = await import("../../../src/lib/plugins/plugin-schema.js");
+    const slug = `s-${randomUUID().slice(0, 8)}`;
+    const create = () =>
+      on(root, () => createPluginTenancyApi(pluginId, new Set(["platform:tenancy"] as const)).createWorkspace({
+        name: "Seller", slug, userMode: "isolated", databaseMode: "separate", siteName: "Seller", hostname: `${slug}.example.test`,
+        admin: { email: `${slug}@example.test`, username: slug, displayName: "Seller", password: "a-long-enough-password-1" },
+      }));
+    await control.run("DELETE FROM platform_settings WHERE setting_key = 'saas'");
+    expect(await create()).toMatchObject({ ok: false, status: 412 });
+    expect(await control.query("SELECT id FROM tenants WHERE slug = ?", [slug])).toEqual([]);
+
+    const { password, ...connection } = target(signupName);
+    await control.run("INSERT INTO platform_settings (setting_key, value, updated_at) VALUES ('saas', ?, ?)", [
+      JSON.stringify({ signupEnabled: false, baseDomain: "example.test", signupDatabaseMode: "separate", signupDatabase: { ...connection, passwordCiphertext: encryptSecret(password) } }),
+      "2026-12-28 12:00:00",
+    ]);
+    const made = await create();
+    expect(made).toMatchObject({ ok: true, hostname: `${slug}.example.test` });
+    expect(JSON.stringify(made)).not.toContain(signupName);
+    if (!made.ok) return;
+    const chosen = await openTargetDatabase(target(signupName));
+    try {
+      expect(await chosen.query("SELECT email FROM users WHERE site_id = ?", [made.siteId])).toEqual([{ email: `${slug}@example.test` }]);
+    } finally {
+      await chosen.close();
+    }
+    expect(await control.query("SELECT id FROM users WHERE site_id = ?", [made.siteId])).toEqual([]);
+    expect(await control.query("SELECT mode, status, database_name FROM tenant_databases WHERE tenant_id = ?", [made.tenantId])).toEqual([
+      { mode: "separate", status: "ready", database_name: signupName },
+    ]);
+  }, 180_000);
 });

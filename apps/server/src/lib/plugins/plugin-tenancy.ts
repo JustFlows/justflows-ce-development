@@ -46,6 +46,26 @@ export async function requireTenancy(pluginId: string, permissions: ReadonlySet<
   }
 }
 
+/**
+ * Fill in the database the operator chose for new workspaces when a plugin
+ * asks for a separate one without naming it (justflows-ce#434). The plugin
+ * never sees the connection.
+ */
+async function withChosenDatabase(
+  input: PluginCreateWorkspaceInput,
+): Promise<{ ok: true; input: PluginCreateWorkspaceInput } | { ok: false; status: number; error: string }> {
+  if (input.databaseMode !== "separate" || input.database) return { ok: true, input };
+  const { readSaasSettings, readSignupDatabaseTarget } = await import("../tenancy/saas-settings.js");
+  const db = await getControlDb();
+  const rows = await db.query<{ value: unknown }>("SELECT value FROM platform_settings WHERE setting_key = 'saas' LIMIT 1");
+  if (readSaasSettings(rows[0]?.value)?.signupDatabaseMode !== "separate") {
+    return { ok: false, status: 412, error: "No separate database is chosen for new workspaces." };
+  }
+  const database = readSignupDatabaseTarget(rows[0]?.value);
+  if (!database) return { ok: false, status: 503, error: "The database for new workspaces is not set up completely." };
+  return { ok: true, input: { ...input, database } };
+}
+
 function asResult(result: PluginTenancyResult): PluginTenancyResult {
   return result;
 }
@@ -172,7 +192,9 @@ export function createPluginTenancyApi(
 
     async createWorkspace(input: PluginCreateWorkspaceInput): Promise<PluginTenancyResult> {
       await requireTenancy(pluginId, permissions, "Creating a workspace");
-      return asResult(await createWorkspace({ ...input, actorId: null, platformOperator: false }));
+      const chosen = await withChosenDatabase(input);
+      if (!chosen.ok) return chosen;
+      return asResult(await createWorkspace({ ...chosen.input, actorId: null, platformOperator: false }));
     },
 
     async addSite(tenantId: string, input: PluginAddSiteInput): Promise<PluginTenancyResult> {

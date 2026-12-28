@@ -2522,6 +2522,12 @@ export interface PluginCreateWorkspaceInput {
   siteName: string;
   hostname: string;
   admin: PluginWorkspaceAdminInput;
+  /**
+   * The connection for `databaseMode: "separate"`. Leave it out to use the
+   * database the operator chose for new workspaces under Admin → Platform
+   * (Justflows 1.6.0 and later): the result has status 412 when none is
+   * chosen, and then no workspace is created.
+   */
   database?: PluginWorkspaceDatabaseInput;
 }
 
