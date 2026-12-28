@@ -20,10 +20,6 @@ interface FakeDb {
 /** A tiny control database that answers the queries the restrictions module makes. */
 const db: FakeDb = {
   async query(sql: string, params: unknown[] = []) {
-    if (sql.includes("JOIN sites s")) {
-      const tenant = state.sites.get(String(params[0]));
-      return state.rows.filter((row) => row.tenant_id === tenant);
-    }
     if (sql.includes("FROM workspace_restrictions r WHERE r.tenant_id = ?")) {
       state.reads += 1;
       return state.rows.filter((row) => row.tenant_id === params[0]);

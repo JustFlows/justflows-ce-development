@@ -157,20 +157,18 @@ export async function restrictionForCurrentWorkspace(): Promise<WorkspaceRestric
   return restrictionForWorkspace(context.tenantId, context.rootSite === true);
 }
 
-/** The restriction on the workspace a site belongs to, read now (for writes and jobs). */
+/**
+ * The restriction on the workspace a site belongs to, read now (for writes
+ * and jobs). Two reads, not a join: on PostgreSQL `sites.tenant_id` is a UUID
+ * and `workspace_restrictions.tenant_id` a VARCHAR, which it does not compare
+ * (justflows-ce#427).
+ */
 export async function restrictionForSite(siteId: string): Promise<WorkspaceRestriction | null> {
   if (!multisiteEnabled() || !siteId) return null;
   const db = await getControlDb();
-  try {
-    const rows = await db.query<RestrictionRow>(
-      `SELECT ${COLUMNS} FROM workspace_restrictions r JOIN sites s ON s.tenant_id = r.tenant_id WHERE s.id = ? LIMIT 1`,
-      [siteId],
-    );
-    return rows[0] ? restrictionInEffect(toRecord(rows[0])) : null;
-  } catch (error) {
-    if (isMissingTable(error)) return null;
-    throw error;
-  }
+  const sites = await db.query<{ tenant_id: string | null }>("SELECT tenant_id FROM sites WHERE id = ? LIMIT 1", [siteId]);
+  const tenantId = sites[0]?.tenant_id;
+  return tenantId ? readRestriction(String(tenantId)) : null;
 }
 
 /** Why publishing is refused on a restricted workspace. */
