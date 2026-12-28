@@ -26,11 +26,11 @@ const client = vi.hoisted(() => ({
       const role = db.users.get(String(params[0]));
       return role ? [{ email: `${String(params[0])}@example.com`, username: String(params[0]), role, display_name: "" }] : [];
     }
-    if (sql.startsWith("SELECT role FROM users")) {
+    if (/^SELECT role(, display_name, first_name, last_name)? FROM users/.test(sql)) {
       const role = db.users.get(String(params[0]));
       return role ? [{ role }] : [];
     }
-    if (sql.startsWith("SELECT id, email, username, display_name, birth_date")) return [{ id: params[0], email: "noah@example.com", username: "noah", display_name: "Noah", birth_date: "2014-08-12", role: "subscriber", created_at: "2026-11-17", updated_at: null, totp_confirmed_at: null }];
+    if (sql.startsWith("SELECT id, email, username, display_name, first_name, last_name, birth_date")) return [{ id: params[0], email: "noah@example.com", username: "noah", display_name: "Noah", birth_date: "2014-08-12", role: "subscriber", created_at: "2026-11-17", updated_at: null, totp_confirmed_at: null }];
     if (sql.includes("COUNT(*)")) return [{ count: 2 }];
     return [];
   },

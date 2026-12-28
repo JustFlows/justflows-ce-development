@@ -306,6 +306,23 @@ describe("plugin user deletion", () => {
   });
 });
 
+describe("reading several accounts", () => {
+  it("needs users:read or users:manage, and answers none on a host without it", async () => {
+    const findMany = vi.fn(async (ids: readonly string[]) => ids.map((id) => ({ id, email: `${id}@example.com`, username: id, displayName: id, role: "subscriber", roles: ["subscriber"] })));
+    let host: Record<string, unknown> = { create: vi.fn(), findMany };
+    const loader = new PluginLoader(new App(CONFIG), { usersFactory: () => host as never });
+    const contexts: Record<string, PluginContext> = {};
+    loader.register(plugin("justflows.reader", ["users:read"], (ctx) => { contexts.reader = ctx; }));
+    loader.register(plugin("justflows.none", [], (ctx) => { contexts.none = ctx; }));
+    await loader.activate("justflows.reader", "site-1");
+    await loader.activate("justflows.none", "site-1");
+    await expect(contexts.reader!.users.findMany!(["a", "b"])).resolves.toHaveLength(2);
+    await expect(contexts.none!.users.findMany!(["a"])).rejects.toThrow(/users:read/);
+    host = { create: vi.fn() };
+    await expect(contexts.reader!.users.findMany!(["a"])).resolves.toEqual([]);
+  });
+});
+
 describe("plugin profile updates", () => {
   it("updates only the acting member's own account or an account wholly the plugin's, and needs users:manage", async () => {
     const people: Record<string, { roles: string[] }> = { "u-demo": { roles: ["demo-customer"] }, "u-member": { roles: ["subscriber"] }, "u-admin": { roles: ["administrator"] } };

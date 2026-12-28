@@ -5773,6 +5773,9 @@
       "guestEmailHint": "Een gastaccount: er logt nog niemand mee in. Je kunt het e-mailadres hier veilig corrigeren.",
       "emailChangeHint": "Met dit adres logt de persoon in. Als je het wijzigt, wordt die overal uitgelogd en krijgt het oude adres een melding.",
       "ownEmailHint": "Met dit adres log je zelf in. Het oude adres krijgt een melding.",
+      "firstName": "Voornaam",
+      "lastName": "Achternaam",
+      "displayNameHint": "De naam die anderen zien. Die volgt de voor- en achternaam, tenzij je een andere naam invult.",
       "usernameHint": "Letters, cijfers, punten, underscores en koppeltekens. Moet uniek zijn op deze site."
     },
     "roles": {

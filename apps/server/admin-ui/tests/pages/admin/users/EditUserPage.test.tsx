@@ -92,6 +92,27 @@ describe("EditUserPage as an administrator", () => {
     expect(await screen.findByText("User updated.")).toBeInTheDocument();
   });
 
+  it("sends a changed first or last name and shows the display name that followed", async () => {
+    const calls: unknown[] = [];
+    mockFetch("administrator", (_input, init) => {
+      if (init?.method === "PATCH") {
+        calls.push(JSON.parse(String(init.body)));
+        return jsonResponse({ ok: true, displayName: "Mem Berg" });
+      }
+      return undefined;
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await screen.findByDisplayValue("Member One");
+    await user.type(screen.getByLabelText("First name"), "Mem");
+    await user.type(screen.getByLabelText("Last name"), "Berg");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(await screen.findByDisplayValue("Mem Berg")).toBeInTheDocument();
+    expect(calls).toEqual([{ displayName: "Member One", firstName: "Mem", lastName: "Berg" }]);
+  });
+
   it("sends only displayName when nothing else changed", async () => {
     const calls: Array<{ path: string; body?: unknown }> = [];
     mockFetch("administrator", (input, init) => {

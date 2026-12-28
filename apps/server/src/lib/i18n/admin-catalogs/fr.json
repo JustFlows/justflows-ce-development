@@ -5776,6 +5776,9 @@
       "guestEmailHint": "Un compte invité : personne ne s'y connecte encore. Vous pouvez corriger l'adresse e-mail ici sans risque.",
       "emailChangeHint": "C'est l'adresse avec laquelle la personne se connecte. Si vous la modifiez, elle est déconnectée partout et l'ancienne adresse reçoit un avis.",
       "ownEmailHint": "C'est l'adresse avec laquelle vous vous connectez. L'ancienne adresse reçoit un avis.",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "displayNameHint": "Le nom que voient les autres. Il suit le prénom et le nom, sauf si vous en saisissez un autre.",
       "usernameHint": "Lettres, chiffres, points, tirets bas et tirets. Doit être unique sur ce site."
     },
     "roles": {

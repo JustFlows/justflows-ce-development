@@ -6175,6 +6175,9 @@
       "guestEmailHint": "Konto gościa: nikt się jeszcze na nie nie loguje. Możesz tu bezpiecznie poprawić adres e-mail.",
       "emailChangeHint": "Tym adresem ta osoba się loguje. Po zmianie zostanie wylogowana na wszystkich urządzeniach, a stary adres dostanie powiadomienie.",
       "ownEmailHint": "Tym adresem się logujesz. Stary adres dostanie powiadomienie.",
+      "firstName": "Imię",
+      "lastName": "Nazwisko",
+      "displayNameHint": "Nazwa widoczna dla innych. Zmienia się razem z imieniem i nazwiskiem, chyba że wpiszesz inną.",
       "usernameHint": "Litery, cyfry, kropki, podkreślenia i łączniki. Musi być unikalna w tej witrynie."
     },
     "roles": {

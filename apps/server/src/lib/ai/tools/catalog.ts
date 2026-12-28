@@ -2159,13 +2159,15 @@ export const CORE_TOOLS: AgentTool[] = [
   manageTool({
     name: "users_update",
     title: "Update a user",
-    description: "Change a user's role, additional roles, access policy or display name.",
+    description: "Change a user's role, additional roles, access policy, first and last name, or display name.",
     method: "PATCH",
     path: "/users/{id}",
     input: object(
       {
         id: str("User id."),
-        displayName: str("Display name."),
+        displayName: str("Display name, shown to other people."),
+        firstName: str("First name. The display name follows it unless it was a different one."),
+        lastName: str("Last name."),
         role: str("Primary role id, e.g. author."),
         roleId: str("Role id, for a custom role; replaces the primary role's access."),
         additionalRoles: {

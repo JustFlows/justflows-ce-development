@@ -7,6 +7,7 @@ import { getGeneralSettings } from "../settings/general-settings.js";
 import { auditLog } from "../security/audit-log.js";
 import { sqlTimestamp as now } from "../database/sql-time.js";
 import { GUEST_PASSWORD_HASH, GUEST_PLACEHOLDER_DOMAIN, GUEST_ROLE, isPlaceholderEmail } from "./guest-role.js";
+import { fullName, NAME_MAX_LENGTH, storedName } from "./person-name.js";
 
 /**
  * Guest accounts.
@@ -34,8 +35,11 @@ export const EnsureGuestSchema = z
   .object({
     email: z.string().trim().toLowerCase().email().max(254).optional(),
     name: z.string().trim().max(120).optional(),
+    /** The real name; together they stand in for `name`. */
+    firstName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
+    lastName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
   })
-  .refine((input) => Boolean(input.email || input.name), { message: "A guest needs an email or a name." })
+  .refine((input) => Boolean(input.email || input.name || input.firstName || input.lastName), { message: "A guest needs an email or a name." })
   .refine((input) => !input.email || !isPlaceholderEmail(input.email), { message: "That email address is reserved." });
 export type EnsureGuestInput = z.infer<typeof EnsureGuestSchema>;
 
@@ -100,13 +104,15 @@ async function emitUser(event: "user.created" | "user.updated", userId: string, 
  */
 export async function ensureGuestUser(
   siteId: string,
-  input: { email?: string; name?: string },
+  input: { email?: string; name?: string; firstName?: string; lastName?: string },
   actor: GuestActor,
   source: string,
 ): Promise<EnsureGuestResult> {
   const parsed = EnsureGuestSchema.safeParse(input);
   if (!parsed.success) return { ok: false, status: 400, error: parsed.error.issues[0]?.message ?? "Invalid guest" };
-  const { email, name } = parsed.data;
+  const { email } = parsed.data;
+  const real = storedName({ first_name: parsed.data.firstName, last_name: parsed.data.lastName });
+  const name = parsed.data.name || fullName(real).slice(0, 120);
   if (email) {
     const existing = await findByEmail(siteId, email);
     if (existing) return { ok: true, user: existing, created: false };
@@ -118,9 +124,9 @@ export async function ensureGuestUser(
   const db = await getDb();
   try {
     await db.run(
-      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, siteId, address, username, displayName, GUEST_PASSWORD_HASH, GUEST_ROLE, now(), now()],
+      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at, first_name, last_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, siteId, address, username, displayName, GUEST_PASSWORD_HASH, GUEST_ROLE, now(), now(), real.firstName || null, real.lastName || null],
     );
   } catch (err) {
     /** Two requests for the same email at once: the other one made it. */

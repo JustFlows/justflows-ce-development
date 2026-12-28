@@ -5776,6 +5776,9 @@
       "guestEmailHint": "Una cuenta de invitado: todavía nadie inicia sesión con ella. Puedes corregir el correo electrónico aquí sin riesgo.",
       "emailChangeHint": "Es la dirección con la que la persona inicia sesión. Si la cambias, se cerrarán todas sus sesiones y la dirección anterior recibirá un aviso.",
       "ownEmailHint": "Es la dirección con la que inicias sesión. La dirección anterior recibirá un aviso.",
+      "firstName": "Nombre",
+      "lastName": "Apellidos",
+      "displayNameHint": "El nombre que ven los demás. Sigue al nombre y los apellidos, salvo que escribas otro.",
       "usernameHint": "Letras, números, puntos, guiones bajos y guiones. Debe ser único en este sitio."
     },
     "roles": {

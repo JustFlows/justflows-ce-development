@@ -28,6 +28,7 @@ import {
 } from "./access-policy.js";
 import { sqlTimestamp as now } from "../database/sql-time.js";
 import { GUEST_ROLE, isPlaceholderEmail } from "./guest-role.js";
+import { NAME_MAX_LENGTH, nameOf, renamed, storedName, type PersonName } from "./person-name.js";
 
 /**
  * Shared user administration behind both `routes/users.ts` (cookie auth) and
@@ -147,7 +148,7 @@ export async function countAdministrators(db: DbClient, siteId: string): Promise
 
 function audit(
   actor: UserAdminActor,
-  action: "user.created" | "user.role_changed" | "user.access_changed" | "user.deleted" | "user.email_changed" | "user.username_changed",
+  action: "user.created" | "user.role_changed" | "user.access_changed" | "user.deleted" | "user.email_changed" | "user.name_changed" | "user.username_changed",
   target: string,
   detail?: string,
 ): void {
@@ -294,9 +295,9 @@ export async function listUsersPage(siteId: string, query: ListUsersPageQuery = 
   }
   const words = (query.search ?? "").trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 8);
   for (const word of words) {
-    where.push("(LOWER(email) LIKE ? ESCAPE '!' OR LOWER(username) LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!')");
+    where.push("(LOWER(email) LIKE ? ESCAPE '!' OR LOWER(username) LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!' OR LOWER(first_name) LIKE ? ESCAPE '!' OR LOWER(last_name) LIKE ? ESCAPE '!')");
     const pattern = containsPattern(word);
-    params.push(pattern, pattern, pattern);
+    params.push(pattern, pattern, pattern, pattern, pattern);
   }
   const filtered = where.join(" AND ");
   const narrowed = query.unconfirmed ? `${filtered} AND ${UNCONFIRMED_CONDITION}` : filtered;
@@ -384,7 +385,7 @@ export async function getUserWithAccess(
 ): Promise<UserAdminResult> {
   const db = await getDb();
   const rows = await db.query<Record<string, unknown>>(
-    "SELECT id, email, username, display_name, birth_date, role, created_at, updated_at, totp_confirmed_at FROM users WHERE id = ? AND site_id = ? LIMIT 1",
+    "SELECT id, email, username, display_name, first_name, last_name, birth_date, role, created_at, updated_at, totp_confirmed_at FROM users WHERE id = ? AND site_id = ? LIMIT 1",
     [userId, siteId],
   );
   if (!rows[0]) return { status: 404, body: { error: "User not found" } };
@@ -430,6 +431,8 @@ export async function getUserWithAccess(
         email: row.email,
         username: row.username,
         display_name: row.display_name,
+        first_name: row.first_name ?? null,
+        last_name: row.last_name ?? null,
         birth_date: row.birth_date ? String(row.birth_date) : null,
         role: row.role,
         created_at: row.created_at,
@@ -499,6 +502,9 @@ export const CreateUserSchema = z.object({
   email: z.string().email(),
   username: z.string().min(2).max(60),
   displayName: z.string().min(1),
+  /** The real name, next to the display name others see; see person-name.ts. */
+  firstName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
+  lastName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
   password: PasswordSchema,
   role: z.string().regex(STORED_ROLE_ID).optional(),
 });
@@ -540,6 +546,7 @@ export async function createUser(
   actor: UserAdminActor,
 ): Promise<UserAdminResult> {
   const { email, username, displayName, password } = input;
+  const name = storedName({ first_name: input.firstName, last_name: input.lastName });
   const general = await getGeneralSettings(actor.siteId);
   const role = input.role ?? general.defaultRole;
   if (!(await isAssignableRole(role))) {
@@ -561,9 +568,9 @@ export async function createUser(
     await (
       await getDb()
     ).run(
-      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, actor.siteId, email.toLowerCase(), username, displayName, passwordHash, role, now(), now()],
+      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at, first_name, last_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, actor.siteId, email.toLowerCase(), username, displayName, passwordHash, role, now(), now(), name.firstName || null, name.lastName || null],
     );
   } catch (err) {
     /** Another account took the email or username at the same moment. */
@@ -593,6 +600,9 @@ export const PatchUserSchema = z.object({
     )
     .optional(),
   displayName: z.string().min(1).optional(),
+  /** The real name; the display name follows it unless the person shows another one. Empty removes it. */
+  firstName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
+  lastName: z.string().trim().max(NAME_MAX_LENGTH).optional(),
   /** Any account's sign-in email; see changeUserIdentity(). Administrators' only by an administrator. */
   email: z.string().max(254).optional(),
   /** Any account's username, unique on the site; see changeUserIdentity(). */
@@ -648,10 +658,10 @@ export async function updateUser(
   }
 
   const target = (
-    await db.query<{ role: string }>("SELECT role FROM users WHERE id = ? AND site_id = ? LIMIT 1", [
-      targetUserId,
-      actor.siteId,
-    ])
+    await db.query<{ role: string; display_name: string; first_name: string | null; last_name: string | null }>(
+      "SELECT role, display_name, first_name, last_name FROM users WHERE id = ? AND site_id = ? LIMIT 1",
+      [targetUserId, actor.siteId],
+    )
   )[0];
   if (!target) return { status: 404, body: { error: "User not found" } };
 
@@ -726,9 +736,18 @@ export async function updateUser(
     fields.push("role = ?");
     values.push(storedRole);
   }
-  if (displayName) {
+  const nameChange = patch.firstName !== undefined || patch.lastName !== undefined
+    ? renamed(target, { firstName: patch.firstName, lastName: patch.lastName })
+    : null;
+  /** A form sends the display name along unchanged; only a different one is a choice. */
+  const shownName = displayName && (!nameChange || displayName !== target.display_name) ? displayName : nameChange?.display_name;
+  if (shownName) {
     fields.push("display_name = ?");
-    values.push(displayName);
+    values.push(shownName);
+  }
+  if (nameChange) {
+    fields.push("first_name = ?", "last_name = ?");
+    values.push(nameChange.first_name, nameChange.last_name);
   }
   if (birthDate !== undefined) {
     fields.push("birth_date = ?");
@@ -827,39 +846,79 @@ export async function updateUser(
     );
   }
   if (storedRole) audit(actor, "user.role_changed", targetUserId, `role=${storedRole}`);
+  if (nameChange) audit(actor, "user.name_changed", targetUserId, "first or last name changed by staff");
   await emitUserEvent("user.updated", targetUserId, actor.siteId);
-  return { status: 200, body: { ok: true } };
+  return { status: 200, body: { ok: true, ...(nameChange ? { displayName: shownName || target.display_name } : {}) } };
+}
+
+/** An account as `ctx.users` answers it, with every role it holds. */
+export interface AccountUser extends PersonName {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  birthDate: string | null;
+  role: string;
+  roles: string[];
+}
+
+const ACCOUNT_COLUMNS = "id, email, username, display_name, first_name, last_name, birth_date, role";
+
+function toAccountUser(row: Record<string, unknown>, additional: readonly string[]): AccountUser {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    username: String(row.username),
+    displayName: String(row.display_name),
+    ...nameOf(row),
+    birthDate: row.birth_date ? String(row.birth_date) : null,
+    role: String(row.role),
+    roles: [String(row.role), ...additional.filter((entry) => entry !== row.role)],
+  };
+}
+
+/** Anything else is no account id, and PostgreSQL refuses to compare it with one. */
+const ACCOUNT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Most accounts one `findUsers` call reads. */
+export const FIND_USERS_LIMIT = 200;
+
+/** Several accounts of the site by id, for `ctx.users.findMany()`. Ids that are not on the site are left out. */
+export async function findUsers(siteId: string, userIds: readonly string[]): Promise<AccountUser[]> {
+  const ids = [...new Set(userIds.filter((id) => typeof id === "string" && ACCOUNT_ID.test(id)))].slice(0, FIND_USERS_LIMIT);
+  if (ids.length === 0) return [];
+  const db = await getDb();
+  const marks = ids.map(() => "?").join(", ");
+  const [rows, roles] = await Promise.all([
+    db.query<Record<string, unknown>>(`SELECT ${ACCOUNT_COLUMNS} FROM users WHERE site_id = ? AND id IN (${marks})`, [siteId, ...ids]),
+    db.query<{ user_id: string; role: string }>(
+      `SELECT user_id, role FROM user_additional_roles WHERE site_id = ? AND user_id IN (${marks}) AND role <> 'administrator' ORDER BY role`,
+      [siteId, ...ids],
+    ),
+  ]);
+  return rows.map((row) => toAccountUser(row, roles.filter((entry) => entry.user_id === row.id).map((entry) => entry.role)));
 }
 
 /** One user with every role they hold, for `ctx.users.get()`. */
 export async function getUserRoles(
   siteId: string,
   userId: string,
-): Promise<{ id: string; email: string; username: string; displayName: string; birthDate: string | null; role: string; roles: string[] } | null> {
+): Promise<AccountUser | null> {
   const db = await getDb();
   const row = (
     await db.query<Record<string, unknown>>(
-      "SELECT id, email, username, display_name, birth_date, role FROM users WHERE id = ? AND site_id = ? LIMIT 1",
+      `SELECT ${ACCOUNT_COLUMNS} FROM users WHERE id = ? AND site_id = ? LIMIT 1`,
       [userId, siteId],
     )
   )[0];
   if (!row) return null;
-  const extra = (await listAdditionalRoles(String(row.id), siteId, db)).filter((entry) => entry !== row.role);
-  return {
-    id: String(row.id),
-    email: String(row.email),
-    username: String(row.username),
-    displayName: String(row.display_name),
-    birthDate: row.birth_date ? String(row.birth_date) : null,
-    role: String(row.role),
-    roles: [String(row.role), ...extra],
-  };
+  return toAccountUser(row, await listAdditionalRoles(String(row.id), siteId, db));
 }
 
 export type AdditionalRoleTarget = { userId: string } | { email: string };
 
 /**
- * Site users matching `query` in email, username, or display name, case-insensitively.
+ * Site users matching every word of `query` in email, username, display name,
+ * or first or last name, case-insensitively.
  * `offset` pages past the first matches. Order includes id so a page boundary is stable.
  */
 export async function searchUsers(
@@ -867,24 +926,26 @@ export async function searchUsers(
   query: string,
   limit = 20,
   offset = 0,
-): Promise<Array<{ id: string; email: string; username: string; displayName: string; role: string }>> {
+): Promise<Array<PersonName & { id: string; email: string; username: string; displayName: string; role: string }>> {
   const db = await getDb();
   const take = Math.max(1, Math.min(50, Math.trunc(limit) || 20));
   const skip = Math.max(0, Math.min(100_000, Math.trunc(offset) || 0));
-  const needle = query.trim().toLowerCase().slice(0, 100).replace(/[\\%_]/g, (char) => `\\${char}`);
-  const pattern = `%${needle}%`;
+  const words = query.trim().slice(0, 100).split(/\s+/).filter(Boolean).slice(0, 8);
+  const columns = ["email", "username", "display_name", "first_name", "last_name"];
+  const matches = words.map(() => ` AND (${columns.map((column) => `LOWER(${column}) LIKE ? ESCAPE '!'`).join(" OR ")})`).join("");
   const rows = await db.query<Record<string, unknown>>(
-    "SELECT id, email, username, display_name, role FROM users WHERE site_id = ? AND (LOWER(email) LIKE ? OR LOWER(username) LIKE ? OR LOWER(display_name) LIKE ?) ORDER BY display_name, email, id LIMIT " +
+    `SELECT id, email, username, display_name, first_name, last_name, role FROM users WHERE site_id = ?${matches} ORDER BY display_name, email, id LIMIT ` +
       take +
       " OFFSET " +
       skip,
-    [siteId, pattern, pattern, pattern],
+    [siteId, ...words.flatMap((word) => columns.map(() => containsPattern(word)))],
   );
   return rows.map((row) => ({
     id: String(row.id),
     email: String(row.email),
     username: String(row.username),
     displayName: String(row.display_name ?? ""),
+    ...nameOf(row),
     role: String(row.role),
   }));
 }
@@ -893,7 +954,7 @@ export async function searchUsers(
 export async function findUserRoles(
   siteId: string,
   target: AdditionalRoleTarget,
-): Promise<{ id: string; email: string; username: string; displayName: string; birthDate: string | null; role: string; roles: string[] } | null> {
+): Promise<AccountUser | null> {
   if ("userId" in target) return getUserRoles(siteId, target.userId);
   const email = target.email.trim().toLowerCase();
   if (!email) return null;

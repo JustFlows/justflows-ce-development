@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = [
   "user.guest_created",
   "user.guest_claimed",
   "user.email_changed",
+  "user.name_changed",
   "user.username_changed",
   "workspace.owner_updated",
   "workspace.created_mail",

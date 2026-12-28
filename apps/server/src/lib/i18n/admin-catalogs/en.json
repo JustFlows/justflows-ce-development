@@ -5955,6 +5955,9 @@
       "guestEmailHint": "A guest account: nobody signs in with it yet. Fixing the email here is safe.",
       "emailChangeHint": "This is the address they sign in with. When you change it, they are signed out everywhere and the old address gets a notice.",
       "ownEmailHint": "This is the address you sign in with. The old address gets a notice.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "displayNameHint": "The name other people see. It follows the first and last name, unless you enter a different one.",
       "usernameHint": "Letters, numbers, dots, underscores and hyphens. Must be unique on this site."
     },
     "roles": {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { PluginUsersApi } from "@justflows/sdk";
+import { NAME_MAX_LENGTH } from "../auth/person-name.js";
 import { pluginCallSiteId } from "./request-site.js";
 
 /**
@@ -78,13 +79,28 @@ export function createPluginUsersApi(pluginId: string, siteId: string): PluginUs
       const site = pluginCallSiteId(siteId);
       const user = await findUserRoles(site, target);
       if (!user) return { ok: false, status: 404, error: "User not found." };
-      if (fields.birthDate === undefined) return { ok: true };
-      const birthDate = validBirthDate(fields.birthDate);
-      if (birthDate === undefined) return { ok: false, status: 400, error: "Enter a date of birth as a real date, not in the future." };
-      if ((user.birthDate ?? null) === birthDate) return { ok: true };
+      const birthDate = fields.birthDate === undefined ? undefined : validBirthDate(fields.birthDate);
+      if (fields.birthDate !== undefined && birthDate === undefined) return { ok: false, status: 400, error: "Enter a date of birth as a real date, not in the future." };
       const db = await getDb();
-      await db.run("UPDATE users SET birth_date = ?, updated_at = ? WHERE id = ? AND site_id = ?", [birthDate, new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, ""), user.id, site]);
-      await auditLog({ siteId: site, action: "user.birth_date_changed", actorId: actor.userId, actorRole: actor.role, target: user.id, detail: `${birthDate ? "set" : "cleared"} by plugin ${pluginId}` });
+      const set: Record<string, string | null> = {};
+      if (birthDate !== undefined && (user.birthDate ?? null) !== birthDate) set.birth_date = birthDate;
+      if (typeof fields.firstName === "string" || typeof fields.lastName === "string") {
+        const { renamed } = await import("../auth/person-name.js");
+        const row = (await db.query<Record<string, unknown>>("SELECT display_name, first_name, last_name, role FROM users WHERE id = ? AND site_id = ? LIMIT 1", [user.id, site]))[0] ?? {};
+        const next = renamed(row, {
+          ...(typeof fields.firstName === "string" ? { firstName: fields.firstName } : {}),
+          ...(typeof fields.lastName === "string" ? { lastName: fields.lastName } : {}),
+        });
+        if (!next.first_name && !next.last_name) return { ok: false, status: 400, error: "Enter a name." };
+        if (next.first_name !== (row.first_name ?? null) || next.last_name !== (row.last_name ?? null) || next.display_name !== row.display_name) Object.assign(set, next);
+      }
+      const columns = Object.keys(set);
+      if (columns.length === 0) return { ok: true };
+      await db.run(`UPDATE users SET ${columns.map((column) => `${column} = ?`).join(", ")}, updated_at = ? WHERE id = ? AND site_id = ?`, [...Object.values(set), new Date().toISOString().replace("T", " ").replace(/\.\d+Z$/, ""), user.id, site]);
+      /** The values themselves stay out of the audit trail. */
+      const by = { siteId: site, actorId: actor.userId, actorRole: actor.role, target: user.id };
+      if ("birth_date" in set) await auditLog({ ...by, action: "user.birth_date_changed", detail: `${birthDate ? "set" : "cleared"} by plugin ${pluginId}` });
+      if ("first_name" in set) await auditLog({ ...by, action: "user.name_changed", detail: `changed by plugin ${pluginId}` });
       await emitUserEvent("user.updated", user.id, site);
       return { ok: true };
     },
@@ -119,11 +135,19 @@ export function createPluginUsersApi(pluginId: string, siteId: string): PluginUs
       }
       const user = await findUserRoles(site, target);
       if (!user) return { ok: false, status: 404, error: "User not found." };
-      const patch: { displayName?: string; email?: string; username?: string } = {};
+      const patch: { displayName?: string; firstName?: string; lastName?: string; email?: string; username?: string } = {};
       if (typeof fields.displayName === "string") {
         const name = fields.displayName.trim();
         if (!name) return { ok: false, status: 400, error: "A display name cannot be empty." };
         if (name !== user.displayName) patch.displayName = name;
+      }
+      if (typeof fields.firstName === "string" && fields.firstName.trim() !== user.firstName) patch.firstName = fields.firstName.trim();
+      if (typeof fields.lastName === "string" && fields.lastName.trim() !== user.lastName) patch.lastName = fields.lastName.trim();
+      if ((patch.firstName ?? user.firstName).length + (patch.lastName ?? user.lastName).length === 0 && (patch.firstName !== undefined || patch.lastName !== undefined)) {
+        return { ok: false, status: 400, error: "Enter a name." };
+      }
+      if ([patch.firstName, patch.lastName].some((part) => (part ?? "").length > NAME_MAX_LENGTH)) {
+        return { ok: false, status: 400, error: `A first or last name can have at most ${NAME_MAX_LENGTH} characters.` };
       }
       if (typeof fields.email === "string") patch.email = fields.email;
       if (typeof fields.username === "string") patch.username = fields.username;
@@ -143,6 +167,10 @@ export function createPluginUsersApi(pluginId: string, siteId: string): PluginUs
     find: async (target) => {
       const { findUserRoles } = await import("../auth/users-admin.js");
       return findUserRoles(pluginCallSiteId(siteId), target);
+    },
+    findMany: async (userIds) => {
+      const { findUsers } = await import("../auth/users-admin.js");
+      return findUsers(pluginCallSiteId(siteId), userIds);
     },
     search: async (input) => {
       const { searchUsers } = await import("../auth/users-admin.js");

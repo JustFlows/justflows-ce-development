@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../../lib/database/db.js";
+import { nameOf } from "../../lib/auth/person-name.js";
 import { SIGNED_IN_HINT_COOKIE, clearSessionCookie, getSession, setCsrfCookie, setSessionCookie } from "../../lib/auth/session.js";
 import { clientIp, consumeRateLimit, rateLimitRetryAfter } from "../../lib/security/rate-limit.js";
 import { hashPassword, needsRehash, verifyPassword } from "../../lib/auth/password.js";
@@ -678,10 +679,12 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
 
     const passwordHash = await hashPassword(parsed.data.password);
     const id = randomUUID();
+    /** A frontend's sign-up form asks for the person's name, not for one to show. */
+    const ownName = req.frontendClient ? nameOf({ display_name: displayName }) : { firstName: "", lastName: "" };
     await db.run(
-      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, siteId, email, username, displayName, passwordHash, general.defaultRole, now(), now()],
+      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at, first_name, last_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, siteId, email, username, displayName, passwordHash, general.defaultRole, now(), now(), ownName.firstName || null, ownName.lastName || null],
     );
 
     try {

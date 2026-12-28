@@ -16,6 +16,8 @@ interface User {
   email: string;
   username: string;
   displayName: string;
+  firstName: string;
+  lastName: string;
   birthDate: string;
   role: string;
   createdAt: string;
@@ -63,6 +65,8 @@ function fromApi(user: Record<string, any>): User {
     email: user.email,
     username: user.username,
     displayName: user.display_name,
+    firstName: user.first_name ?? "",
+    lastName: user.last_name ?? "",
     birthDate: user.birth_date ?? "",
     role: user.role,
     createdAt: user.created_at,
@@ -107,6 +111,8 @@ export default function EditUserPage() {
 
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   /** Editable only for an unclaimed guest account; empty for a guest made without one. */
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -138,6 +144,8 @@ export default function EditUserPage() {
         const loaded = fromApi(data.user);
         setUser(loaded);
         setDisplayName(loaded.displayName);
+        setFirstName(loaded.firstName);
+        setLastName(loaded.lastName);
         setEmail(shownEmail(loaded.email));
         setUsername(loaded.username);
         setBirthDate(loaded.birthDate);
@@ -208,6 +216,7 @@ export default function EditUserPage() {
         ownOnly !== (baselineScope.ownership === "self");
 
       const body: Record<string, unknown> = { displayName };
+      if (firstName !== user.firstName || lastName !== user.lastName) Object.assign(body, { firstName, lastName });
       const nextEmail = email.trim().toLowerCase();
       if (canEditEmail && nextEmail && nextEmail !== shownEmail(user.email)) body.email = nextEmail;
       const nextUsername = username.trim().replace(/^@/, "");
@@ -237,12 +246,17 @@ export default function EditUserPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json() as { ok?: boolean; error?: string };
+      const data = await res.json() as { ok?: boolean; error?: string; displayName?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? t("users.edit.failedToUpdateUser"));
+      /** The display name follows a changed name, unless it was a different one. */
+      const shownName = data.displayName ?? displayName;
+      setDisplayName(shownName);
       setUser((current) => (current
         ? {
             ...current,
-            displayName,
+            displayName: shownName,
+            firstName,
+            lastName,
             ...(typeof body.email === "string" ? { email: body.email } : {}),
             ...(typeof body.username === "string" ? { username: body.username } : {}),
             roleId: role,
@@ -414,6 +428,30 @@ export default function EditUserPage() {
             </div>
             <div className="jf-grid jf-grid--2">
               <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-edit-firstname">{t("users.edit.firstName")}</label>
+                <input
+                  id="jf-edit-firstname"
+                  className="jf-input"
+                  maxLength={128}
+                  autoComplete="off"
+                  disabled={!canManage}
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                />
+              </div>
+              <div className="jf-field">
+                <label className="jf-field__label" htmlFor="jf-edit-lastname">{t("users.edit.lastName")}</label>
+                <input
+                  id="jf-edit-lastname"
+                  className="jf-input"
+                  maxLength={128}
+                  autoComplete="off"
+                  disabled={!canManage}
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                />
+              </div>
+              <div className="jf-field">
                 <label className="jf-field__label" htmlFor="jf-edit-displayname">{t("users.edit.displayName")}</label>
                 <input
                   id="jf-edit-displayname"
@@ -423,6 +461,7 @@ export default function EditUserPage() {
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                 />
+                <span className="jf-field__hint">{t("users.edit.displayNameHint")}</span>
               </div>
               <div className="jf-field">
                 <label className="jf-field__label" htmlFor="jf-edit-birthdate">{t("users.edit.birthDate")}</label>

@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Row = { id: string; site_id: string; email: string; username: string; display_name: string; role: string; created_at: string };
+type Row = { id: string; site_id: string; email: string; username: string; display_name: string; first_name?: string; last_name?: string; role: string; created_at: string };
 
 const state = vi.hoisted(() => ({
   users: [] as Array<{ id: string; site_id: string; email: string; username: string; display_name: string; role: string; created_at: string }>,
@@ -43,8 +43,8 @@ function matches(row: Row, where: string, params: unknown[]): number {
       if (!state.pending.some((entry) => entry.user_id === row.id && entry.site_id === site)) return -1;
     } else if (condition.includes("LIKE")) {
       const pattern = String(params[used]);
-      used += 3;
-      if (![row.email, row.username, row.display_name].some((value) => like(value, pattern))) return -1;
+      used += 5;
+      if (![row.email, row.username, row.display_name, row.first_name ?? "", row.last_name ?? ""].some((value) => like(value, pattern))) return -1;
     } else throw new Error(`Unexpected condition: ${condition}`);
   }
   return used;

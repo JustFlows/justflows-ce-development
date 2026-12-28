@@ -5776,6 +5776,9 @@
       "guestEmailHint": "Ein Gastkonto: Noch meldet sich niemand damit an. Sie können die E-Mail-Adresse hier gefahrlos korrigieren.",
       "emailChangeHint": "Mit dieser Adresse meldet sich die Person an. Wenn Sie sie ändern, wird sie überall abgemeldet und die alte Adresse erhält eine Benachrichtigung.",
       "ownEmailHint": "Mit dieser Adresse melden Sie sich an. Die alte Adresse erhält eine Benachrichtigung.",
+      "firstName": "Vorname",
+      "lastName": "Nachname",
+      "displayNameHint": "Der Name, den andere sehen. Er folgt dem Vor- und Nachnamen, solange kein anderer Name eingetragen ist.",
       "usernameHint": "Buchstaben, Ziffern, Punkte, Unterstriche und Bindestriche. Muss auf dieser Website eindeutig sein."
     },
     "roles": {

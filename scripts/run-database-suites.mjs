@@ -54,6 +54,7 @@ export const SUITES = [
   ["ai-byok", "AI_TEST_DATABASE", "ai_test", "tests/integration/database/ai-byok-migration.integration.test.ts"],
   ["pending-signups", "PENDING_SIGNUPS_TEST_DATABASE", "pending_signups_test", "tests/integration/database/pending-signups-db.integration.test.ts"],
   ["plugin-holds", "PLUGIN_HOLDS_TEST_DATABASE", "plugin_holds_test", "tests/integration/database/plugin-holds-db.integration.test.ts"],
+  ["user-names", "USER_NAMES_TEST_DATABASE", "user_names_test", "tests/integration/database/user-names-db.integration.test.ts"],
   ["frontend-handoff", "FRONTEND_HANDOFF_TEST_DATABASE", "frontend_handoff_test", "tests/integration/database/frontend-handoff-db.integration.test.ts"],
   ["workspace-restrictions", "WORKSPACE_RESTRICTIONS_TEST_DATABASE", "workspace_restrictions_test", "tests/integration/database/workspace-restrictions-db.integration.test.ts"],
   ["backup", "BACKUP_TEST_DATABASE", "backup_test", "tests/integration/database/backup-restore-db.integration.test.ts", ["backup_test_site_a", "backup_test_site_b"]],

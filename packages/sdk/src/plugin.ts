@@ -958,6 +958,9 @@ export interface PluginUserCreateInput {
   email: string;
   username: string;
   displayName: string;
+  /** The person's real first and last name, next to the display name others see (SDK 1.13.0). */
+  firstName?: string;
+  lastName?: string;
   password: string;
   /** Must be a role this plugin registered. Core roles are rejected. */
   role: string;
@@ -968,6 +971,14 @@ export interface PluginCreatedUser {
   email: string;
   username: string;
   displayName: string;
+  /**
+   * The person's real name. The account is the one place for it: read it
+   * here instead of keeping a copy. Accounts that only have a display name
+   * answer with that name split at the first space. Returned by `find`,
+   * `findMany`, `get` and `search`; absent before SDK 1.13.0.
+   */
+  firstName?: string;
+  lastName?: string;
   role: string;
   /**
    * The member's date of birth (`YYYY-MM-DD`) when they gave one, for
@@ -1034,8 +1045,17 @@ export interface PluginUsersApi {
    */
   find?(target: PluginUserTarget): Promise<PluginRoleUser | null>;
   /**
-   * Site users whose email, username, or display name contains `query`
-   * (case-insensitive), at most `limit` (default 20, at most 50), ordered by
+   * Several site users by id in one call, at most 200, each with all their
+   * roles, in no particular order. Ids without an account on this site are
+   * left out. For lists that show the people behind the rows, so the plugin
+   * does not read them one by one or keep a copy of their names.
+   * Requires the `users:read` manifest permission.
+   * Optional: hosts before SDK 1.13.0 do not provide it.
+   */
+  findMany?(userIds: readonly string[]): Promise<PluginRoleUser[]>;
+  /**
+   * Site users with every word of `query` in their email, username, display
+   * name, or first or last name (case-insensitive), at most `limit` (default 20, at most 50), ordered by
    * display name, then email, then id. `offset` skips that many matches
    * (default 0, at most 100000) so a caller can read the list in pages.
    * For letting staff pick an existing account. An empty query lists users
@@ -1085,11 +1105,13 @@ export interface PluginUsersApi {
    * account) instead of in the plugin. Allowed for the signed-in member's
    * own account when they act (`actor.userId` is the target), or for an
    * account whose every role this plugin registered. `birthDate` is
-   * `YYYY-MM-DD` or null; the host checks it, audits the change without the
-   * value, and fires `user.updated`. Requires the `users:manage` manifest
+   * `YYYY-MM-DD` or null. `firstName` and `lastName` (SDK 1.13.0, ignored by
+   * older hosts) are the real name; one left out stays as it is, and the
+   * display name follows unless the person shows a different one. The host
+   * checks the values, audits the change without them, and fires `user.updated`. Requires the `users:manage` manifest
    * permission. Optional: older hosts do not provide it.
    */
-  updateProfile?(target: PluginUserTarget, fields: { birthDate?: string | null }, actor: PluginUserActor): Promise<{ ok: true } | { ok: false; status: number; error: string }>;
+  updateProfile?(target: PluginUserTarget, fields: { birthDate?: string | null; firstName?: string; lastName?: string }, actor: PluginUserActor): Promise<{ ok: true } | { ok: false; status: number; error: string }>;
   /**
    * The site account for a person who booked, bought, or asked for help
    * without signing up, so the plugin keeps a user id instead of its own copy
@@ -1124,6 +1146,9 @@ export interface PluginUsersApi {
 /** The account fields `ctx.users.updateAccount` can change. */
 export interface PluginAccountFields {
   displayName?: string;
+  /** The real name (SDK 1.13.0); the display name follows unless the person shows a different one. */
+  firstName?: string;
+  lastName?: string;
   email?: string;
   username?: string;
 }
@@ -1136,6 +1161,9 @@ export type PluginUpdateAccountResult =
 export interface PluginGuestInput {
   email?: string;
   name?: string;
+  /** The real name, kept on the account (SDK 1.13.0). Send `name` too for older hosts. */
+  firstName?: string;
+  lastName?: string;
 }
 
 export type PluginGuestResult =

@@ -19,6 +19,7 @@ version, separate from the Justflows version. See
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
 | —      | 0.4.0        | 1.5.0 (bridge: `busy`, `track` for the admin's global loader) |
+| 1.13.0 | —            | 1.6.0 (first and last name on accounts: `firstName` and `lastName` in `ctx.users`; `users.findMany`; `users.search` matches word by word) |
 | 1.12.0 | —            | 1.5.0 (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site; `UserCapabilityDefinition.member`: a capability for ordinary accounts that never makes an account staff; `site.publicRedirect`: send a site's visitors to another address; `PluginHttpRequest.clientIp`: the visitor address the host resolved) |
 | 1.11.0 | 0.3.1        | 1.5.0 (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
@@ -165,6 +166,29 @@ See [Plugins](PLUGINS.md#sidebar-badges).
 optional (`DashboardPanelSchema`, `AdminActionSchema`, and the
 `PluginDashboardPanel` and `PluginAdminAction` types are exported). Hosts that
 do not know them ignore them. See [Plugins](PLUGINS.md#home-cards).
+
+### SDK 1.13.0 — first and last name on accounts
+
+Additive and optional. An account holds a person's real first and last name,
+next to the display name other people see. Plugins read it from there instead
+of keeping a copy that goes stale:
+
+- `ctx.users.find`, `findMany`, `get` and `search` return `firstName` and
+  `lastName`. An account that only has a display name answers with that name
+  split at the first space.
+- `ctx.users.findMany?.(userIds)` (permission `users:read`) reads up to 200
+  accounts in one call, for lists. Fall back to `find` when it is absent.
+- `ctx.users.updateProfile` takes `firstName` and `lastName`, for the acting
+  member's own account or an account whose every role the plugin registered.
+  `updateAccount` takes them for a staff member, and `create` and
+  `ensureGuest` for a new account. Older hosts ignore them.
+- The display name follows a changed name, unless the person shows a different
+  one. A guest's always follows.
+- `ctx.users.search` matches every word of the query on its own, also in the
+  first and last name; it used to look for the whole query in one field.
+
+A changed name fires `user.updated`, and the audit log records
+`user.name_changed` without the name.
 
 ### SDK 1.12.0 — calling your own route on the main site
 

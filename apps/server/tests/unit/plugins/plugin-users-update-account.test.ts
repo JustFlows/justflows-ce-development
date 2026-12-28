@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-interface Person { id: string; email: string; username: string; displayName: string; birthDate: null; role: string; roles: string[] }
+interface Person { id: string; email: string; username: string; displayName: string; firstName: string; lastName: string; birthDate: null; role: string; roles: string[] }
 
 const people: Record<string, Person> = {};
 const capabilities: Record<string, string[]> = {};
@@ -18,7 +18,7 @@ vi.mock("../../../src/lib/auth/access-policy.js", () => ({
 
 const { createPluginUsersApi } = await import("../../../src/lib/plugins/plugin-users.js");
 
-const person = (id: string, role: string): Person => ({ id, email: `${id}@example.com`, username: id, displayName: id.toUpperCase(), birthDate: null, role, roles: [role] });
+const person = (id: string, role: string): Person => ({ id, email: `${id}@example.com`, username: id, displayName: id.toUpperCase(), firstName: id.toUpperCase(), lastName: "", birthDate: null, role, roles: [role] });
 const users = createPluginUsersApi("justflows.customers", "site-1");
 
 beforeEach(() => {
@@ -54,6 +54,15 @@ describe("ctx.users.updateAccount", () => {
 
   it("refuses an empty display name", async () => {
     expect(await users.updateAccount!({ userId: "member" }, { displayName: "  " }, { userId: "staff", role: "" })).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("changes the first and last name, only the part that differs, and refuses none or a too long one", async () => {
+    const staff = { userId: "staff", role: "" };
+    expect(await users.updateAccount!({ userId: "member" }, { firstName: "MEMBER", lastName: " Lee " }, staff)).toEqual({ ok: true, changed: true });
+    expect(updateUser).toHaveBeenCalledWith("member", { lastName: "Lee" }, expect.objectContaining({ userId: "staff" }));
+    expect(await users.updateAccount!({ userId: "member" }, { firstName: "" }, staff)).toMatchObject({ ok: false, status: 400 });
+    expect(await users.updateAccount!({ userId: "member" }, { lastName: "x".repeat(129) }, staff)).toMatchObject({ ok: false, status: 400 });
+    expect(updateUser).toHaveBeenCalledTimes(1);
   });
 
   it("passes on the Users answer, with the field that is taken", async () => {
