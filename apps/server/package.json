@@ -5,7 +5,7 @@
   "description": "Justflows — unified Express server (API + admin + public site)",
   "type": "module",
   "scripts": {
-    "dev": "tsx watch --env-file=../../.env src/server.ts",
+    "dev": "tsx watch --exclude \"../../packages-installed/**\" --env-file=../../.env src/server.ts",
     "dev:admin": "vite --config admin-ui/vite.config.ts",
     "dev:public-scripts": "node public-scripts/copy-vendor.mjs && node public-scripts/build.mjs --watch",
     "build": "npm run build:public-scripts && npm run build:admin-ui && npm run build:server",
