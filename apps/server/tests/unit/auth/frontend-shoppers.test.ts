@@ -5,6 +5,7 @@ process.env.APP_SECRET = "test-secret-that-is-at-least-32-characters-long";
 
 const {
   FRONTEND_CLIENT_HEADERS,
+  MAX_SESSION_SECONDS,
   SHOPPER_TOKEN_PREFIX,
   createShopperToken,
   forwardedShopperAgent,
@@ -15,6 +16,7 @@ const {
   forwardedShopperLocale,
   memberMailNames,
   normalizeFrontendAccountUrl,
+  renewShopperToken,
   runWithFrontendLinks,
   shopperTokenExpiry,
   verifyShopperToken,
@@ -49,6 +51,38 @@ describe("shopper tokens", () => {
 
   it("last as long as a browser session", () => {
     expect(shopperTokenExpiry(0)).toBe(new Date(14 * 24 * 60 * 60 * 1000).toISOString());
+  });
+});
+
+describe("renewing a shopper token (#436)", () => {
+  const DAY = 24 * 60 * 60;
+  const TTL = 14 * DAY;
+  const began = Math.floor(Date.now() / 1000) - 10 * DAY;
+  const session = { ...payload, fc: "key-1", iat: began };
+  const renewAt = (from: Parameters<typeof renewShopperToken>[0], seconds: number) => {
+    const { shopperToken, expiresAt } = renewShopperToken(from, "key-1", seconds * 1000);
+    return { token: JSON.parse(Buffer.from(shopperToken.slice(SHOPPER_TOKEN_PREFIX.length).split(".")[0]!, "base64url").toString()) as typeof session & { since: number }, ends: Date.parse(expiresAt) / 1000, shopperToken };
+  };
+
+  it("starts a full lifetime on the same session, and remembers when it began", () => {
+    const { token, ends, shopperToken } = renewAt(session, began + 10 * DAY);
+    expect(token).toEqual({ ...payload, fc: "key-1", iat: began + 10 * DAY, since: began });
+    expect(ends).toBe(began + 10 * DAY + TTL);
+    expect(verifyShopperToken(shopperToken, "key-1")).toMatchObject({ sid: "device-1" });
+    expect(verifyShopperToken(shopperToken, "key-2")).toBeNull();
+  });
+
+  it("never goes past the longest a session may last, however often it is renewed", () => {
+    let current = renewAt(session, began + 10 * DAY).token;
+    for (let day = 20; day < 90; day += 10) current = renewAt(current, began + day * DAY).token;
+    expect(current.since).toBe(began);
+    const last = renewAt(current, began + 89 * DAY);
+    expect(last.ends).toBe(began + MAX_SESSION_SECONDS);
+    expect(renewAt(last.token, began + 90 * DAY).ends).toBe(began + MAX_SESSION_SECONDS);
+  });
+
+  it("never makes a token end sooner", () => {
+    expect(renewAt({ ...session, iat: began + 80 * DAY, since: began }, began + 81 * DAY).ends).toBe(began + 80 * DAY + TTL);
   });
 });
 

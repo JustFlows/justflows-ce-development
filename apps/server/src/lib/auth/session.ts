@@ -35,6 +35,11 @@ export interface SessionPayload {
    * It tells a frontend who is signed in and signs them out, nothing else.
    */
   st?: true;
+  /**
+   * When the session began (seconds), on a renewed shopper token
+   * (renewShopperToken). Without it the session is as old as the token.
+   */
+  since?: number;
 }
 
 /** A verified frontend client on this request, set by the frontend client middleware. */

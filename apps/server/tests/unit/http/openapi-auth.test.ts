@@ -15,7 +15,7 @@ describe("auth OpenAPI document", () => {
     expect(AUTH_API_OPENAPI.openapi).toBe("3.1.0");
     expect(AUTH_API_OPENAPI.servers).toEqual([{ url: "/api/auth" }]);
     expect(Object.keys(AUTH_API_OPENAPI.paths).sort()).toEqual(
-      ["/email/confirm", "/email/confirm/resend", "/frontend/handoff", "/frontend/token", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
+      ["/email/confirm", "/email/confirm/resend", "/frontend/handoff", "/frontend/renew", "/frontend/token", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
     );
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].get).toBeDefined();
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].post).toBeDefined();
@@ -33,6 +33,12 @@ describe("auth OpenAPI document", () => {
     expect(paths["/frontend/handoff"].post.requestBody.content["application/json"].schema.required).toEqual(["returnUrl", "codeChallenge"]);
     expect(paths["/frontend/token"].post.requestBody.content["application/json"].schema.required).toEqual(["code", "codeVerifier"]);
     expect(paths["/me"].get.responses["200"].content["application/json"].schema.required).toContain("capabilities");
+  });
+
+  it("documents renewing the shopper's token (#436)", () => {
+    const { post } = AUTH_API_OPENAPI.paths["/frontend/renew"];
+    expect(post.responses["200"].content["application/json"].schema).toEqual({ $ref: "#/components/schemas/ShopperSignedIn" });
+    expect(post.parameters.map((parameter) => parameter.name)).toContain("X-Justflows-Shopper");
   });
 
   it("requires the frontend client key everywhere but on itself", () => {

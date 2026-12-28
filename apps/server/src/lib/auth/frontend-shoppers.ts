@@ -73,9 +73,30 @@ export function verifyShopperToken(token: string, keyId: string): SessionPayload
   return payload;
 }
 
-/** When a token issued now stops working: the same lifetime as the session cookie. */
+/** How long a token works, in seconds: the same lifetime as the session cookie. */
+const TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60;
+
+/** How long after it began a session can still be renewed, in seconds. */
+export const MAX_SESSION_SECONDS = 90 * 24 * 60 * 60;
+
+/** When a token issued now stops working. */
 export function shopperTokenExpiry(issuedAtMs = Date.now()): string {
-  return new Date(issuedAtMs + 14 * 24 * 60 * 60 * 1000).toISOString();
+  return new Date(issuedAtMs + TOKEN_TTL_SECONDS * 1000).toISOString();
+}
+
+/**
+ * A fresh token on the same device session, for a shopper who is still
+ * active: it works for the full lifetime again, but never past
+ * MAX_SESSION_SECONDS after the session began.
+ * @param session the current token's session, already checked against the database
+ * @param now the current time in milliseconds; for tests
+ */
+export function renewShopperToken(session: SessionPayload, keyId: string, now = Date.now()): { shopperToken: string; expiresAt: string } {
+  const { iat, fc: _fc, ...payload } = session;
+  const since = session.since ?? iat;
+  /** A token's age decides when it ends, so near the limit it is issued as an older one. */
+  const issuedAt = Math.max(iat, Math.min(Math.floor(now / 1000), since + MAX_SESSION_SECONDS - TOKEN_TTL_SECONDS));
+  return { shopperToken: createShopperToken({ ...payload, since }, keyId, issuedAt), expiresAt: shopperTokenExpiry(issuedAt * 1000) };
 }
 
 /** A forwarded shopper address, only when it is a well-formed IP address. */

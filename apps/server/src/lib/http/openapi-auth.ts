@@ -228,6 +228,18 @@ export const AUTH_API_OPENAPI = {
         },
       },
     },
+    "/frontend/renew": {
+      post: {
+        summary: "Renew the shopper's token while they are active",
+        description: "Answers with a new token on the same session, for another 14 days. Call it for a shopper who visits, at most about once a day, and store the new token; the old one keeps working until it expires. A session ends at most 90 days after it began, however often it is renewed: `expiresAt` then stops moving. A staff token from the session handoff cannot be renewed.",
+        parameters: SHOPPER_HEADERS.slice(0, 3),
+        responses: {
+          "200": { description: "The new token", ...json(ref("ShopperSignedIn")) },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "429": failure("Too many requests"),
+        },
+      },
+    },
     "/registration": {
       get: {
         summary: "Whether shoppers can register, with a single-use form token",

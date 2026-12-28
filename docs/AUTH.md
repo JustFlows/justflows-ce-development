@@ -453,7 +453,8 @@ device session.
 
 The shopper token:
 
-- is a normal device session, 14 days like a browser sign-in, which the shopper
+- is a normal device session, 14 days like a browser sign-in unless it is
+  renewed (below), which the shopper
   sees and can sign out in their own session list (named after the forwarded
   browser, or the key);
 - works only with the key that signed the shopper in, and never as a cookie;
@@ -463,6 +464,16 @@ The shopper token:
   expired or made with another key gets `401` with
   `code: "shopper_token_invalid"`: forget it and treat the shopper as signed
   out.
+
+**Keep an active shopper signed in** ([#436](https://github.com/JustFlows/justflows-ce/issues/436)).
+`POST /api/auth/frontend/renew` with the key and `X-Justflows-Shopper` answers
+`{ ok, role, shopperToken, expiresAt }`: a new token on the same session, for
+another 14 days. Call it when a shopper visits, at most about once a day, and
+store the new token in place of the old one, which keeps working until it
+expires. A session ends at most 90 days after it began, however often it is
+renewed. Everything that ends a session ends a renewed one too. A staff token
+from the handoff below cannot be renewed; take over the session again instead.
+Sessions on this site itself, the admin included, are not renewed.
 
 **Recognise someone who is already signed in** ([#435](https://github.com/JustFlows/justflows-ce/issues/435)).
 A person with a session on this site can be known on the frontend without

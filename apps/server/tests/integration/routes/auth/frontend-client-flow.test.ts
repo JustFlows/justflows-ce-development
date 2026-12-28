@@ -103,6 +103,12 @@ const fakeDb = {
       });
       return;
     }
+    if (/^UPDATE user_sessions SET expires_at/i.test(sql)) {
+      const [expiresAt, id, userId, siteId, now] = params as string[];
+      const row = deviceSessions.find((item) => item.id === id && item.user_id === userId && item.site_id === siteId && !item.revoked_at && item.expires_at > now!);
+      if (row && row.expires_at < expiresAt!) row.expires_at = expiresAt!;
+      return;
+    }
     if (/UPDATE users SET token_version/i.test(sql)) {
       user.token_version += 1;
       return;
@@ -616,6 +622,45 @@ describe("the auth OpenAPI document", () => {
   });
 });
 
+describe("renewing a shopper's session (#436)", () => {
+  const renew = (token?: string, key = STOREFRONT) => call("POST", "/api/auth/frontend/renew", frontend(token, key), {});
+  const me = (token: string) => call("GET", "/api/probe/me", frontend(token));
+
+  it("answers with a new token on the same session, which then lasts longer", async () => {
+    const { body } = await signIn();
+    deviceSessions[0]!.expires_at = new Date(Date.now() + 60_000).toISOString().replace("T", " ").replace(/\.\d+Z$/, "");
+    const renewed = await renew(body.shopperToken);
+    expect(renewed.status).toBe(200);
+    expect(renewed.cookies).toEqual([]);
+    expect(renewed.body).toMatchObject({ ok: true, role: "subscriber" });
+    expect(renewed.body.shopperToken).toMatch(/^jfs_/);
+    expect(renewed.body.shopperToken).not.toBe(body.shopperToken);
+    expect(deviceSessions).toHaveLength(1);
+    expect(deviceSessions[0]!.expires_at.replace(" ", "T")).toBe(renewed.body.expiresAt.slice(0, 19));
+    /** A page still loading with the old token is not signed out. */
+    for (const token of [body.shopperToken, renewed.body.shopperToken]) expect((await me(token)).body.userId).toBe(user.id);
+  });
+
+  it("ends with the session: signed out, or the password changed", async () => {
+    const renewed = (await renew((await signIn()).body.shopperToken)).body.shopperToken;
+    await call("POST", "/api/auth/logout", frontend(renewed), {});
+    expect((await me(renewed)).status).toBe(401);
+    expect((await renew(renewed)).status).toBe(401);
+    const other = (await renew((await signIn()).body.shopperToken)).body.shopperToken;
+    user.token_version += 1;
+    expect((await renew(other)).status).toBe(401);
+  });
+
+  it("refuses a guest, another key, an account that became staff, and a session cookie", async () => {
+    const { body } = await signIn();
+    expect((await renew()).status).toBe(401);
+    expect((await renew(body.shopperToken, OTHER_FRONTEND)).body.code).toBe("shopper_token_invalid");
+    user.role = "administrator";
+    expect((await renew(body.shopperToken)).status).toBe(401);
+    expect((await call("POST", "/api/auth/frontend/renew", {}, {})).status).toBeGreaterThanOrEqual(401);
+  });
+});
+
 describe("recognising someone who is already signed in (#435)", () => {
   const VERIFIER = "v".repeat(43);
   const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
@@ -713,6 +758,13 @@ describe("recognising someone who is already signed in (#435)", () => {
     expect((await call("GET", "/api/auth/sessions", frontend(token))).status).toBe(401);
     expect((await call("POST", "/api/auth/password", frontend(token), { currentPassword: "correct-horse-battery", newPassword: "another-horse-battery" })).status).toBe(401);
     expect((await call("GET", "/api/auth/me/", frontend(token))).status).toBe(401);
+  });
+
+  it("does not renew a staff token (#436)", async () => {
+    const { token } = await staffToken();
+    const before = deviceSessions[0]!.expires_at;
+    expect((await call("POST", "/api/auth/frontend/renew", frontend(token), {})).status).toBe(401);
+    expect(deviceSessions[0]!.expires_at).toBe(before);
   });
 
   it("stops recognising staff as soon as the key's setting is off", async () => {

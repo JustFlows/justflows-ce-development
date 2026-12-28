@@ -7,8 +7,9 @@ import { effectivePrimaryRole } from "../../lib/auth/plugin-role-fallback.js";
 import { getApiKey } from "../../lib/auth/api-keys.js";
 import { isStaffAccount } from "../../lib/auth/auth-surface.js";
 import { resolveSession } from "../../lib/auth/auth-session.js";
-import { isDeviceSessionActive } from "../../lib/auth/device-sessions.js";
+import { extendDeviceSession, isDeviceSessionActive } from "../../lib/auth/device-sessions.js";
 import { continueHandoff, handoffToken, startHandoff, takeHandoffCode } from "../../lib/auth/frontend-handoff.js";
+import { renewShopperToken } from "../../lib/auth/frontend-shoppers.js";
 import { publicOrigin } from "../../lib/ai/ai-settings.js";
 import { auditContext, auditLog } from "../../lib/security/audit-log.js";
 import { getSiteId } from "../../lib/settings/site-settings.js";
@@ -21,6 +22,9 @@ import { sendServerError } from "../../lib/http/send-error.js";
  * - `POST /handoff` (frontend's server): where to send the browser
  * - `GET /continue` (browser): back to the frontend with a one-time code
  * - `POST /token` (frontend's server): the code for a token
+ *
+ * And `POST /renew` (frontend's server): a fresh token for a shopper who is
+ * still active.
  */
 const router = Router();
 
@@ -121,6 +125,26 @@ router.post("/token", limit(300), async (req, res) => {
     res.json({ ok: true, role, staff, ...token });
   } catch (err) {
     sendServerError(res, "auth.frontend.token", err);
+  }
+});
+
+/**
+ * The shopper's token again, with a new lifetime. A staff token is a guest
+ * here (staffTokenAllowed), so it cannot be renewed; nor can a session cookie.
+ */
+router.post("/renew", limit(300), async (req, res) => {
+  try {
+    const client = req.frontendClient;
+    const session = client ? await resolveSession(req, res) : null;
+    if (!client || !session?.sid) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    const token = renewShopperToken(session, client.keyId);
+    await extendDeviceSession(session.sid, session.userId, session.siteId, new Date(token.expiresAt));
+    res.json({ ok: true, role: session.role, ...token });
+  } catch (err) {
+    sendServerError(res, "auth.frontend.renew", err);
   }
 });
 

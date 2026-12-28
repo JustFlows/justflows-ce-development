@@ -2,10 +2,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApiKey, updateApiKey, type ApiKeyRecord } from "../../../src/lib/auth/api-keys.js";
-import { createDeviceSession, isDeviceSessionActive } from "../../../src/lib/auth/device-sessions.js";
+import { createDeviceSession, extendDeviceSession, isDeviceSessionActive, revokeDeviceSession } from "../../../src/lib/auth/device-sessions.js";
 import { continueHandoff, startHandoff, takeHandoffCode } from "../../../src/lib/auth/frontend-handoff.js";
 import type { SessionPayload } from "../../../src/lib/auth/session.js";
 import { getDb, type DbClient } from "../../../src/lib/database/db.js";
+import { sqlTimestamp } from "../../../src/lib/database/sql-time.js";
 import { runAllMigrations, type DbDriver } from "../../../src/lib/database/run-migrations.js";
 
 /**
@@ -71,6 +72,26 @@ describe.skipIf(!enabled)("the session handoff on a real database", () => {
     const winners = taken.filter(Boolean);
     expect(winners).toEqual([{ userId, sessionId: session.sid, issuedAt: 1_700_000_000 }]);
     expect(await isDeviceSessionActive(winners[0]!.sessionId, userId, siteId)).toBe(true);
+  });
+
+  it("extends an active session only, and never shortens one (#436)", async () => {
+    const id = (await createDeviceSession({ userId, siteId }))!;
+    const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    const lasts = async (days: number) =>
+      (await db.query("SELECT id FROM user_sessions WHERE id = ? AND expires_at > ?", [id, sqlTimestamp(inDays(days))])).length === 1;
+    await extendDeviceSession(id, userId, siteId, inDays(30));
+    expect(await lasts(29)).toBe(true);
+    await extendDeviceSession(id, userId, siteId, inDays(10));
+    expect(await lasts(29)).toBe(true);
+    await extendDeviceSession(id, userId, randomUUID(), inDays(60));
+    expect(await lasts(31)).toBe(false);
+    await db.run("UPDATE user_sessions SET expires_at = ? WHERE id = ?", ["2020-01-01 00:00:00", id]);
+    await extendDeviceSession(id, userId, siteId, inDays(30));
+    expect(await isDeviceSessionActive(id, userId, siteId)).toBe(false);
+    const revoked = (await createDeviceSession({ userId, siteId }))!;
+    await revokeDeviceSession(revoked, userId, siteId);
+    await extendDeviceSession(revoked, userId, siteId, inDays(30));
+    expect(await db.query("SELECT id FROM user_sessions WHERE id = ? AND expires_at > ?", [revoked, sqlTimestamp(inDays(20))])).toHaveLength(0);
   });
 
   it("stores no usable code, refuses another site, and removes what expired", async () => {

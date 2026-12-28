@@ -35,6 +35,15 @@ export async function isDeviceSessionActive(id: string, userId: string, siteId: 
   return true;
 }
 
+/** Let an active session run until `expiresAt`; never shortens it, and never revives one that ended. */
+export async function extendDeviceSession(id: string, userId: string, siteId: string, expiresAt: Date): Promise<void> {
+  const db = await getDb();
+  await db.run(
+    "UPDATE user_sessions SET expires_at = ? WHERE id = ? AND user_id = ? AND site_id = ? AND revoked_at IS NULL AND expires_at > ? AND expires_at < ?",
+    [sqlTime(expiresAt), id, userId, siteId, sqlTime(), sqlTime(expiresAt)],
+  );
+}
+
 export async function revokeDeviceSession(id: string, userId: string, siteId: string): Promise<boolean> {
   const db = await getDb();
   return (await db.execute(
