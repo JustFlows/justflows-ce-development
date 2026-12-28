@@ -377,7 +377,7 @@ beforeAll(async () => {
   app.use((req, _res, next) => {
     const accountUrl = req.get("x-test-frontend");
     if (!accountUrl) { next(); return; }
-    req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: SITE_ID, accountUrl, rateLimitPerMin: null, connectionIp: "127.0.0.1", shopperAgent: null, shopper: null };
+    req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: SITE_ID, accountUrl, rateLimitPerMin: null, connectionIp: "127.0.0.1", shopperAgent: null, staff: false, shopper: null };
     runWithFrontendLinks(accountUrl, () => next());
   });
   app.use("/api", csrfProtection);

@@ -458,10 +458,43 @@ The shopper token:
   browser, or the key);
 - works only with the key that signed the shopper in, and never as a cookie;
 - stops working when the session is signed out or revoked, the password
-  changes, the key is revoked, or the account becomes staff. A token that is
+  changes, the key is revoked, or the account becomes staff (a staff token from
+  the handoff below aside). A token that is
   expired or made with another key gets `401` with
   `code: "shopper_token_invalid"`: forget it and treat the shopper as signed
   out.
+
+**Recognise someone who is already signed in** ([#435](https://github.com/JustFlows/justflows-ce/issues/435)).
+A person with a session on this site can be known on the frontend without
+signing in again. The frontend never sees the session cookie:
+
+1. Its server makes a PKCE verifier, keeps it for this browser (for example in
+   a short HttpOnly cookie), and posts
+   `{ returnUrl, codeChallenge }` to `POST /api/auth/frontend/handoff` with the
+   key. `returnUrl` must be on the origin of the key's account page.
+2. It sends the browser to the `url` in the answer. That page shows nothing: it
+   returns to `returnUrl` with `code`, or with `error=login_required` when
+   nobody it may recognise is signed in. It never shows a sign-in form or the
+   admin path.
+3. Its server posts `{ code, codeVerifier }` to `POST /api/auth/frontend/token`
+   and gets `{ ok, role, staff, shopperToken, expiresAt }`.
+
+The address works once for five minutes, the code once for one minute, and only
+for the key that asked. The token belongs to the **same session**: signing out
+on either side, revoking the device or changing the password ends both, and it
+expires when the session does.
+
+**Staff.** By default a signed-in staff account answers `login_required`, like
+a guest. **Recognise staff** on the key, under **Admin → Settings → API**, lets the
+frontend know them, for example to show a storefront that is not open yet. Such
+a token works on `GET /api/auth/me`, whose `role` and `capabilities` are the
+account's current ones, and on `POST /api/auth/logout`. Every other request
+with it runs as a guest, so the frontend can show things to staff but never
+change anything with their rights. Turning the setting off stops existing staff
+tokens at once.
+
+Send only browsers there that may be signed in, not every visitor: the browser
+does visit this site's address on the way.
 
 **Register a shopper.** Get a form token (and the CAPTCHA settings, if any)
 from `GET /api/auth/registration` on the server, show the form, then post it

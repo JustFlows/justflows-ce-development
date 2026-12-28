@@ -15,7 +15,7 @@ describe("auth OpenAPI document", () => {
     expect(AUTH_API_OPENAPI.openapi).toBe("3.1.0");
     expect(AUTH_API_OPENAPI.servers).toEqual([{ url: "/api/auth" }]);
     expect(Object.keys(AUTH_API_OPENAPI.paths).sort()).toEqual(
-      ["/email/confirm", "/email/confirm/resend", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
+      ["/email/confirm", "/email/confirm/resend", "/frontend/handoff", "/frontend/token", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
     );
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].get).toBeDefined();
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].post).toBeDefined();
@@ -26,6 +26,13 @@ describe("auth OpenAPI document", () => {
     expect(code(AUTH_API_OPENAPI.paths["/login"].post.responses["403"].content["application/json"].schema)).toBe("email_unconfirmed");
     expect(code(AUTH_API_OPENAPI.paths["/email/confirm"].post.responses["400"].content["application/json"].schema)).toBe("confirm_link_invalid");
     expect(AUTH_API_OPENAPI.paths["/email/confirm/resend"].post.responses["200"]).toBeDefined();
+  });
+
+  it("documents the session handoff, and what the account may do (#435)", () => {
+    const paths = AUTH_API_OPENAPI.paths;
+    expect(paths["/frontend/handoff"].post.requestBody.content["application/json"].schema.required).toEqual(["returnUrl", "codeChallenge"]);
+    expect(paths["/frontend/token"].post.requestBody.content["application/json"].schema.required).toEqual(["code", "codeVerifier"]);
+    expect(paths["/me"].get.responses["200"].content["application/json"].schema.required).toContain("capabilities");
   });
 
   it("requires the frontend client key everywhere but on itself", () => {

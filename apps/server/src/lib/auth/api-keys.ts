@@ -44,6 +44,11 @@ export interface ApiKeyRecord {
   frontendShoppers: boolean;
   /** A frontend client's account page: where emails sent for its requests link. */
   frontendAccountUrl: string | null;
+  /**
+   * Whether staff signed in to this site are recognised on the frontend
+   * (frontend-handoff.ts). Off by default; it never gives the frontend staff rights.
+   */
+  frontendStaff: boolean;
   expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -142,6 +147,7 @@ function rowToRecord(row: Record<string, unknown>): ApiKeyRecord {
     mcpUserTools: row.mcp_user_tools === true || Number(row.mcp_user_tools) === 1,
     frontendShoppers: row.frontend_shoppers === true || Number(row.frontend_shoppers) === 1,
     frontendAccountUrl: row.frontend_account_url == null || row.frontend_account_url === "" ? null : String(row.frontend_account_url),
+    frontendStaff: row.frontend_staff === true || Number(row.frontend_staff) === 1,
     expiresAt: toIso(row.expires_at),
     revokedAt: toIso(row.revoked_at),
     lastUsedAt: toIso(row.last_used_at),
@@ -153,7 +159,7 @@ function rowToRecord(row: Record<string, unknown>): ApiKeyRecord {
 }
 
 const SELECT_COLUMNS =
-  "id, site_id, name, key_prefix, owner_user_id, created_by, capabilities_json, scopes_json, allowed_ips_json, allowed_origins_json, rate_limit_per_min, mcp_user_tools, frontend_shoppers, frontend_account_url, expires_at, revoked_at, last_used_at, last_used_ip, request_count, created_at, updated_at";
+  "id, site_id, name, key_prefix, owner_user_id, created_by, capabilities_json, scopes_json, allowed_ips_json, allowed_origins_json, rate_limit_per_min, mcp_user_tools, frontend_shoppers, frontend_account_url, frontend_staff, expires_at, revoked_at, last_used_at, last_used_ip, request_count, created_at, updated_at";
 
 export async function listApiKeys(siteId: string): Promise<ApiKeyRecord[]> {
   const rows = await (
@@ -365,6 +371,7 @@ export interface UpdateApiKeyInput {
   mcpUserTools?: boolean;
   frontendShoppers?: boolean;
   frontendAccountUrl?: string | null;
+  frontendStaff?: boolean;
   expiresAt?: string | null;
 }
 
@@ -420,6 +427,13 @@ export async function updateApiKey(
   if (patch.frontendAccountUrl !== undefined) {
     sets.push("frontend_account_url = ?");
     params.push(nextAccountUrl);
+  }
+  if (patch.frontendStaff !== undefined) {
+    if (patch.frontendStaff && !(patch.frontendShoppers ?? existing.frontendShoppers)) {
+      throw new ApiKeyError("Only a frontend client key can recognise staff.");
+    }
+    sets.push("frontend_staff = ?");
+    params.push(patch.frontendStaff === true);
   }
   if (patch.expiresAt !== undefined) {
     sets.push("expires_at = ?");

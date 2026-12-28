@@ -12,6 +12,7 @@ import {
   forwardedShopperLocale,
   forwardedShopperIp,
   runWithFrontendLinks,
+  staffTokenAllowed,
   verifyShopperToken,
 } from "../lib/auth/frontend-shoppers.js";
 import { getManageApiRateLimit } from "../lib/http/manage-api-settings.js";
@@ -100,13 +101,16 @@ export async function resolveFrontendClient(req: Request, res: Response): Promis
 
   /** Always verified: an empty or missing header never names a shopper. */
   const shopperHeader = req.get(SHOPPER_TOKEN_HEADER)?.trim() ?? "";
-  const shopper = verifyShopperToken(shopperHeader, record.id);
-  if (shopperHeader !== "" && !shopper) {
+  const verifiedShopper = verifyShopperToken(shopperHeader, record.id);
+  if (shopperHeader !== "" && (!verifiedShopper || (verifiedShopper.st && !record.frontendStaff))) {
     /** The frontend should forget this token and treat the shopper as signed out. */
     refused.add(req);
     res.status(401).json({ error: "Shopper session expired", code: "shopper_token_invalid" });
     return false;
   }
+
+  /** A staff token only says who is signed in; any other request with it runs as a guest. */
+  const shopper = verifiedShopper?.st && !staffTokenAllowed(req.method, req.originalUrl) ? null : verifiedShopper;
 
   req.frontendClient = {
     keyId: record.id,
@@ -116,6 +120,7 @@ export async function resolveFrontendClient(req: Request, res: Response): Promis
     rateLimitPerMin: record.rateLimitPerMin,
     connectionIp,
     shopperAgent: forwardedShopperAgent(req.get(SHOPPER_AGENT_HEADER)),
+    staff: record.frontendStaff,
     shopper,
   };
   const shopperIp = forwardedShopperIp(req.get(SHOPPER_IP_HEADER));

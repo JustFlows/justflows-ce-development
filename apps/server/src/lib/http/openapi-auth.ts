@@ -166,16 +166,65 @@ export const AUTH_API_OPENAPI = {
             description: "The account behind the shopper token",
             ...json({
               type: "object",
-              required: ["id", "email", "role"],
+              required: ["id", "email", "role", "capabilities"],
               properties: {
                 id: { type: "string" },
                 email: { type: "string" },
                 role: { type: "string" },
+                capabilities: { type: "array", items: { type: "string" }, description: "What the account may do now, such as `content:update`." },
                 displayName: { type: "string" },
               },
             }),
           },
           "401": failure("No shopper token, or `shopper_token_invalid`"),
+        },
+      },
+    },
+    "/frontend/handoff": {
+      post: {
+        summary: "Start recognising someone who is already signed in to Justflows",
+        description: "Send the browser to `url`. It returns to `returnUrl` with `code`, or with `error=login_required` when nobody this key may recognise is signed in. The address works once, for five minutes.",
+        requestBody: {
+          required: true,
+          ...json({
+            type: "object",
+            required: ["returnUrl", "codeChallenge"],
+            properties: {
+              returnUrl: { type: "string", format: "uri", maxLength: 1500, description: "Where the browser returns, on the origin of the key's account page." },
+              codeChallenge: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$", description: "The PKCE S256 challenge of a verifier the frontend keeps for this browser." },
+            },
+          }),
+        },
+        responses: {
+          "200": {
+            description: "Where to send the browser",
+            ...json({ type: "object", required: ["url"], properties: { url: { type: "string", format: "uri" } } }),
+          },
+          "400": failure("The return address or the challenge is not acceptable"),
+          "401": failure("Not a frontend client key"),
+        },
+      },
+    },
+    "/frontend/token": {
+      post: {
+        summary: "Swap the code from a session handoff for a token",
+        description: "The token belongs to the session the person already had, and ends with it. For a staff account (`staff: true`, only when the key recognises staff) it works on `/me` and `/logout` only; any other request with it runs as a guest.",
+        parameters: SHOPPER_HEADERS.slice(1, 3),
+        requestBody: {
+          required: true,
+          ...json({
+            type: "object",
+            required: ["code", "codeVerifier"],
+            properties: { code: { type: "string" }, codeVerifier: { type: "string", minLength: 43, maxLength: 128 } },
+          }),
+        },
+        responses: {
+          "200": {
+            description: "Signed in",
+            ...json({ allOf: [ref("ShopperSignedIn"), { type: "object", required: ["staff"], properties: { staff: { type: "boolean" } } }] }),
+          },
+          "400": failure("`handoff_invalid`: the code is wrong, used or older than a minute"),
+          "401": failure("Not a frontend client key"),
         },
       },
     },

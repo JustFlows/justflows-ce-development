@@ -39,6 +39,7 @@ function toDto(record: ApiKeyRecord) {
     mcpUserTools: record.mcpUserTools,
     frontendShoppers: record.frontendShoppers,
     frontendAccountUrl: record.frontendAccountUrl,
+    frontendStaff: record.frontendStaff,
     expiresAt: record.expiresAt,
     revokedAt: record.revokedAt,
     lastUsedAt: record.lastUsedAt,
@@ -87,6 +88,7 @@ const PatchSchema = z.object({
   mcpUserTools: z.boolean().optional(),
   frontendShoppers: z.boolean().optional(),
   frontendAccountUrl: z.string().max(500).nullable().optional(),
+  frontendStaff: z.boolean().optional(),
   expiresAt: z.string().datetime().nullable().optional(),
 });
 
@@ -235,6 +237,7 @@ router.patch("/:id", async (req, res) => {
         mcpUserTools: body.data.mcpUserTools,
         frontendShoppers: body.data.frontendShoppers,
         frontendAccountUrl: body.data.frontendAccountUrl,
+        frontendStaff: body.data.frontendStaff,
         expiresAt: body.data.expiresAt,
       },
       ownerOf(req),

@@ -108,7 +108,7 @@ beforeAll(async () => {
         accountUrl: null,
         rateLimitPerMin: null,
         connectionIp: "127.0.0.1",
-        shopperAgent: null,
+        shopperAgent: null, staff: false,
         shopper: null,
       };
     }

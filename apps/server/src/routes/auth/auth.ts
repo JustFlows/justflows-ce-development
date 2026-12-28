@@ -44,6 +44,7 @@ import { PasskeyAnswerSchema, requestOptions, usablePasskeys, verifyPasskeyForAc
 import passkeyRoutes from "./passkeys.js";
 import oidcRoutes, { identityRoutes } from "./oidc.js";
 import samlRoutes from "./saml.js";
+import frontendHandoffRoutes from "./frontend-handoff.js";
 import { sqlTimestamp as now } from "../../lib/database/sql-time.js";
 import { startLoginAttempt } from "../../lib/auth/login-limits.js";
 
@@ -1399,6 +1400,7 @@ router.use(passkeyRoutes);
 router.use("/oidc", oidcRoutes);
 router.use("/saml", samlRoutes);
 router.use("/identities", identityRoutes);
+router.use("/frontend", frontendHandoffRoutes);
 
 router.get("/sessions", requireSession, async (req, res) => {
   const session = req.session!;

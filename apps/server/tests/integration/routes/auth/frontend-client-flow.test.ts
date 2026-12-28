@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import express from "express";
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +54,9 @@ function applySet(row: UserRow, setClause: string, params: unknown[]): void {
   }
 }
 
+/** The one-time requests and codes of the session handoff (#435), by hash. */
+const handoffs = new Map<string, Record<string, unknown>>();
+
 /** Minimal SQL interpreter covering only the statements these routes issue. */
 const fakeDb = {
   async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
@@ -61,6 +65,11 @@ const fakeDb = {
       // Sign-in scopes the lookup to the site, so the email is not always the first parameter.
       const match = byEmail ? params.includes(user.email) : user.id === params[0];
       return match ? ([{ ...user }] as unknown as T[]) : [];
+    }
+    if (/FROM frontend_handoffs/i.test(sql)) {
+      const [hash, kind, siteId, now] = params as string[];
+      const row = handoffs.get(hash!);
+      return row && row.kind === kind && row.site_id === siteId && String(row.expires_at) > now! ? ([{ ...row }] as unknown as T[]) : [];
     }
     if (/FROM sites/i.test(sql)) return [{ id: user.site_id, name: "Test Site" }] as unknown as T[];
     if (/FROM user_sessions/i.test(sql)) {
@@ -78,6 +87,11 @@ const fakeDb = {
   },
   async run(sql: string, params: unknown[] = []): Promise<void> {
     if (/^INSERT INTO users\b/i.test(sql)) insertedUsers.push(params);
+    if (/^INSERT INTO frontend_handoffs/i.test(sql)) {
+      const [hash, kind, site_id, api_key_id, return_url, code_challenge, user_id, session_id, session_issued_at, expires_at] = params;
+      handoffs.set(String(hash), { kind, site_id, api_key_id, return_url, code_challenge, user_id, session_id, session_issued_at, expires_at });
+      return;
+    }
     if (/^INSERT INTO user_sessions/i.test(sql)) {
       const [id, userId, siteId, , , , , expiresAt] = params as string[];
       deviceSessions.push({
@@ -98,6 +112,7 @@ const fakeDb = {
     applySet(user, setClause, params);
   },
   async execute(sql: string, params: unknown[] = []): Promise<number> {
+    if (/^DELETE FROM frontend_handoffs/i.test(sql)) return handoffs.delete(String(params[0])) ? 1 : 0;
     if (/UPDATE user_sessions SET revoked_at/i.test(sql)) {
       const [revokedAt, id, userId, siteId] = params as string[];
       const session = deviceSessions.find(
@@ -176,6 +191,8 @@ const MANAGEMENT = "jfk_management";
 const keyState = vi.hoisted(() => ({
   allowedIps: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] as string[],
   rejection: null as string | null,
+  /** Whether the storefront's key recognises staff (#435). */
+  staff: false,
   used: [] as string[],
   audits: [] as Array<{ action: string; detail?: string | null }>,
 }));
@@ -207,6 +224,9 @@ vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => {
     rateLimitPerMin: null,
     frontendShoppers,
     frontendAccountUrl: frontendShoppers ? "https://shop.example/account" : null,
+    frontendStaff: frontendShoppers && keyState.staff,
+    siteId: "22222222-2222-4222-8222-222222222222",
+    revokedAt: null,
   });
   return {
     ...actual,
@@ -224,6 +244,7 @@ vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => {
         rejection: keyState.rejection,
       };
     },
+    getApiKey: async (_siteId: string, id: string) => record(id, id !== "key-management"),
     recordApiKeyUse: async (id: string) => void keyState.used.push(id),
   };
 });
@@ -254,6 +275,7 @@ type Call = { status: number; body: Record<string, any>; cookies: string[] };
 async function call(method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<Call> {
   const res = await fetch(`${base}${path}`, {
     method,
+    redirect: "manual",
     headers: { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -322,6 +344,8 @@ beforeEach(async () => {
   siteState.closed = false;
   keyState.allowedIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
   keyState.rejection = null;
+  keyState.staff = false;
+  handoffs.clear();
   keyState.used = [];
   keyState.audits = [];
   user = {
@@ -589,5 +613,151 @@ describe("the auth OpenAPI document", () => {
     expect(res.status).toBe(200);
     expect(res.body.servers).toEqual([{ url: "/api/auth" }]);
     expect(res.body.components.securitySchemes.frontendClient).toMatchObject({ type: "http", scheme: "bearer" });
+  });
+});
+
+describe("recognising someone who is already signed in (#435)", () => {
+  const VERIFIER = "v".repeat(43);
+  const challenge = createHash("sha256").update(VERIFIER).digest("base64url");
+  const RETURN = "https://shop.example/api/session/callback?market=nl";
+
+  /** Sign in on the site itself, as a browser does, and return its session cookie. */
+  async function siteCookie(adminPathSent?: string): Promise<string> {
+    const csrf = (await call("GET", "/api/auth/csrf")).cookies.find((item) => item.startsWith("jf_csrf="))!.split(";")[0]!;
+    const res = await fetch(`${base}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: csrf, "x-csrf-token": csrf.slice("jf_csrf=".length) },
+      body: JSON.stringify({ email: user.email, password: "correct-horse-battery", ...(adminPathSent ? { adminPath: adminPathSent } : {}) }),
+    });
+    const cookie = res.headers.getSetCookie().find((item) => item.startsWith("jf_session="));
+    expect(cookie).toBeTruthy();
+    return cookie!.split(";")[0]!;
+  }
+
+  async function start(returnUrl = RETURN, key = STOREFRONT): Promise<Call> {
+    return call("POST", "/api/auth/frontend/handoff", frontend(undefined, key), { returnUrl, codeChallenge: challenge });
+  }
+
+  /** Where the browser lands after following the handoff address with these cookies. */
+  async function follow(url: string, cookie?: string): Promise<{ status: number; target: URL | null; cache: string | null }> {
+    const { pathname, search } = new URL(url);
+    const res = await fetch(`${base}${pathname}${search}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
+    const location = res.headers.get("location");
+    return { status: res.status, target: location ? new URL(location) : null, cache: res.headers.get("cache-control") };
+  }
+
+  function swap(code: string | null, key = STOREFRONT, codeVerifier = VERIFIER): Promise<Call> {
+    return call("POST", "/api/auth/frontend/token", frontend(undefined, key), { code, codeVerifier });
+  }
+
+  /** The code for a signed-in browser. */
+  async function codeFor(cookie: string): Promise<string> {
+    const { target } = await follow(String((await start()).body.url), cookie);
+    return target!.searchParams.get("code")!;
+  }
+
+  async function staffToken(): Promise<{ cookie: string; token: string; body: Record<string, any> }> {
+    user.role = "administrator";
+    keyState.staff = true;
+    const cookie = await siteCookie("/admin");
+    const { status, body } = await swap(await codeFor(cookie));
+    expect(status).toBe(200);
+    return { cookie, token: body.shopperToken, body };
+  }
+
+  it("gives the frontend a token on the same session", async () => {
+    const cookie = await siteCookie();
+    const { status, target, cache } = await follow(String((await start()).body.url), cookie);
+    expect(status).toBe(303);
+    expect(cache).toContain("no-store");
+    expect(target!.origin + target!.pathname).toBe("https://shop.example/api/session/callback");
+    expect(target!.searchParams.get("market")).toBe("nl");
+    const token = await swap(target!.searchParams.get("code"));
+    expect(token.body).toMatchObject({ ok: true, staff: false, role: "subscriber" });
+    expect(deviceSessions).toHaveLength(1);
+    expect((await call("GET", "/api/probe/me", frontend(token.body.shopperToken))).body.userId).toBe(user.id);
+  });
+
+  it("ends on both sides, whichever signs out", async () => {
+    const first = await staffToken();
+    await call("POST", "/api/auth/logout", frontend(first.token), {});
+    expect((await call("GET", "/api/probe/me", { cookie: first.cookie })).status).toBe(401);
+    const second = await staffToken();
+    deviceSessions.at(-1)!.revoked_at = "2026-01-01 00:00:00";
+    expect((await call("GET", "/api/auth/me", frontend(second.token))).status).toBe(401);
+  });
+
+  it("answers login_required without a session, and alike for staff the key does not allow", async () => {
+    const guest = await follow(String((await start()).body.url));
+    expect(guest.target!.searchParams.get("error")).toBe("login_required");
+    expect(guest.target!.searchParams.get("code")).toBeNull();
+    user.role = "administrator";
+    const staff = await follow(String((await start()).body.url), await siteCookie("/admin"));
+    expect(staff.target!.toString()).toBe(guest.target!.toString());
+    expect(staff.target!.toString()).not.toContain("admin");
+  });
+
+  it("tells the frontend who staff are and what they may do", async () => {
+    const { token, body } = await staffToken();
+    expect(body).toMatchObject({ staff: true, role: "administrator" });
+    const me = await call("GET", "/api/auth/me?x=1", frontend(token));
+    expect(me.status).toBe(200);
+    expect(me.body.role).toBe("administrator");
+    expect(me.body.capabilities).toContain("content:update");
+  });
+
+  it("never lets a staff token act: every other route sees a guest", async () => {
+    const { token } = await staffToken();
+    expect((await call("GET", "/api/probe/me", frontend(token))).status).toBe(401);
+    expect((await call("POST", "/api/probe/basket", frontend(token), {})).body.userId).toBeNull();
+    expect((await call("GET", "/api/auth/sessions", frontend(token))).status).toBe(401);
+    expect((await call("POST", "/api/auth/password", frontend(token), { currentPassword: "correct-horse-battery", newPassword: "another-horse-battery" })).status).toBe(401);
+    expect((await call("GET", "/api/auth/me/", frontend(token))).status).toBe(401);
+  });
+
+  it("stops recognising staff as soon as the key's setting is off", async () => {
+    const { token, cookie } = await staffToken();
+    const code = await codeFor(cookie);
+    keyState.staff = false;
+    expect((await call("GET", "/api/auth/me", frontend(token))).body.code).toBe("shopper_token_invalid");
+    expect((await swap(code)).body.code).toBe("handoff_invalid");
+  });
+
+  it("uses a request and a code once", async () => {
+    const cookie = await siteCookie();
+    const { body } = await start();
+    const { target } = await follow(String(body.url), cookie);
+    expect((await follow(String(body.url), cookie)).status).toBe(400);
+    const code = target!.searchParams.get("code");
+    expect((await swap(code)).status).toBe(200);
+    expect((await swap(code)).status).toBe(400);
+  });
+
+  it("refuses a code with another key, another verifier, or after it expired", async () => {
+    const cookie = await siteCookie();
+    expect((await swap(await codeFor(cookie), OTHER_FRONTEND)).status).toBe(400);
+    expect((await swap(await codeFor(cookie), STOREFRONT, "w".repeat(43))).status).toBe(400);
+    const late = await codeFor(cookie);
+    for (const row of handoffs.values()) row.expires_at = "2020-01-01 00:00:00";
+    expect((await swap(late)).status).toBe(400);
+  });
+
+  it("only returns to the origin of the key's account page", async () => {
+    for (const bad of ["https://evil.example/x", "http://shop.example/x", "https://shop.example.evil.example/", "https://a:b@shop.example/", "//shop.example/x", "https://shop.example/#x"]) {
+      expect((await start(bad)).status, bad).toBe(400);
+    }
+  });
+
+  it("needs a frontend client key to start and to swap", async () => {
+    expect((await call("POST", "/api/auth/frontend/handoff", frontend(undefined, MANAGEMENT), { returnUrl: RETURN, codeChallenge: challenge })).status).toBe(401);
+    expect((await call("POST", "/api/auth/frontend/token", frontend(undefined, MANAGEMENT), { code: "c".repeat(43), codeVerifier: VERIFIER })).status).toBe(401);
+  });
+
+  it("keeps the age of the session, so the token never outlives it", async () => {
+    const { token, cookie } = await staffToken();
+    const payload = (value: string) => JSON.parse(Buffer.from(value.split(".")[0]!, "base64url").toString()) as { iat: number; sid: string };
+    const fromCookie = payload(decodeURIComponent(cookie.slice("jf_session=".length)));
+    const fromToken = payload(token.slice(4));
+    expect(fromToken).toMatchObject({ iat: fromCookie.iat, sid: fromCookie.sid });
   });
 });

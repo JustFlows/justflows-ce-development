@@ -30,6 +30,11 @@ export interface SessionPayload {
    * is refused, and the token works only together with that key.
    */
   fc?: string;
+  /**
+   * A staff account's token from the session handoff (frontend-handoff.ts).
+   * It tells a frontend who is signed in and signs them out, nothing else.
+   */
+  st?: true;
 }
 
 /** A verified frontend client on this request, set by the frontend client middleware. */
@@ -45,6 +50,8 @@ export interface FrontendClientContext {
   connectionIp: string;
   /** The shopper's browser, when the frontend forwarded it. */
   shopperAgent: string | null;
+  /** Whether the key lets staff be recognised on this frontend. */
+  staff: boolean;
   /** The signed-in shopper's token payload; null for a guest. */
   shopper: SessionPayload | null;
 }
@@ -104,8 +111,9 @@ function verify(token: string): SessionPayload | null {
   }
 }
 
-export function createSessionToken(payload: Omit<SessionPayload, "iat">): string {
-  return sign({ ...payload, iat: Math.floor(Date.now() / 1000) });
+/** `issuedAt` (seconds) keeps the age of an existing session; a new session starts now. */
+export function createSessionToken(payload: Omit<SessionPayload, "iat">, issuedAt = Math.floor(Date.now() / 1000)): string {
+  return sign({ ...payload, iat: issuedAt });
 }
 
 export function verifySessionToken(token: string): SessionPayload | null {

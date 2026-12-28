@@ -87,6 +87,7 @@ export const EXCLUDED_SITE_TABLES: Record<string, string> = {
   password_resets: "reset links are single-use and short-lived",
   webauthn_challenges: "passkey challenges expire within minutes",
   oauth_codes: "authorization codes expire within minutes",
+  frontend_handoffs: "sign-in handoffs for frontends are single-use and expire within minutes",
   saml_replay: "SAML request ids and assertion ids are single-use and expire within minutes",
   oauth_tokens: "access tokens are short-lived; clients refresh through their grant",
   job_queue: "queued work belongs to the running installation",

@@ -14,11 +14,14 @@ vi.mock("../../../../src/components/SessionProvider", () => ({
 
 const calls: { url: string; method: string; body: unknown }[] = [];
 let manageEnabled = false;
+/** A frontend client key in the list, when a test adds one. */
+let storefrontKey: Record<string, unknown> | null = null;
 
 beforeEach(() => {
   calls.length = 0;
   manageEnabled = false;
   disabledFeatures = [];
+  storefrontKey = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -43,6 +46,7 @@ beforeEach(() => {
                 lastUsedAt: null,
                 requestCount: 5,
               },
+              ...(storefrontKey ? [storefrontKey] : []),
             ],
           }),
           { status: 200 },
@@ -166,6 +170,35 @@ describe("ApiKeysPage", () => {
       frontendShoppers: true,
       frontendAccountUrl: "https://shop.example/account",
     });
+  });
+
+  it("turns recognising staff on for a frontend client key only after confirming, and off at once", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    storefrontKey = {
+      id: "k2", name: "Storefront", keyPrefix: "jfk_store", capabilities: ["content:read"], scope: {}, allowedIps: ["10.0.0.5"],
+      allowedOrigins: [], rateLimitPerMin: null, expiresAt: null, revokedAt: null, lastUsedAt: null, requestCount: 0,
+      frontendShoppers: true, frontendAccountUrl: "https://shop.example/account", frontendStaff: false,
+    };
+    const patches = () => calls.filter((c) => c.method === "PATCH");
+    render(<ApiKeysPage />);
+    /** Only the frontend client has the button, not the other key. */
+    const on = await screen.findByRole("button", { name: "apiKeys.frontendStaffOn" });
+    await user.click(on);
+    expect(confirm).toHaveBeenCalledWith("apiKeys.frontendStaffConfirm");
+    expect(patches()).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    storefrontKey = { ...storefrontKey, frontendStaff: true };
+    await user.click(on);
+    expect(patches()[0]).toMatchObject({ url: "/api/api-keys/k2", body: { frontendStaff: true } });
+    expect(await screen.findByText("apiKeys.frontendStaffBadge")).toBeInTheDocument();
+
+    confirm.mockClear();
+    await user.click(screen.getByRole("button", { name: "apiKeys.frontendStaffOff" }));
+    await waitFor(() => expect(patches()[1]?.body).toEqual({ frontendStaff: false }));
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   it("does not submit a frontend client key with more than content:read", async () => {

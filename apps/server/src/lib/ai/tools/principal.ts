@@ -59,6 +59,7 @@ export function syntheticKey(input: {
     mcpUserTools: false,
     frontendShoppers: false,
     frontendAccountUrl: null,
+    frontendStaff: false,
     expiresAt: null,
     revokedAt: null,
     lastUsedAt: null,

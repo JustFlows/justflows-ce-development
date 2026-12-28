@@ -71,10 +71,13 @@ export async function resolveSession(req: Request, res: Response): Promise<Sessi
     /**
      * A shopper token never acts for staff: an account that became staff
      * after it signed in through a frontend client is refused, not elevated.
+     * Only a staff token from the session handoff names staff.
      */
     if (session.fc) {
       const { isStaffAccount } = await import("./auth-surface.js");
-      if (await isStaffAccount(role, session.userId, session.siteId)) return null;
+      const staff = await isStaffAccount(role, session.userId, session.siteId);
+      /** The middleware already limits an `st` token to its key's setting and its routes. */
+      if (staff && !session.st) return null;
       return role !== session.role || user.email !== session.email
         ? { ...session, role, email: user.email, tv: currentVersion ?? session.tv ?? 0 }
         : session;

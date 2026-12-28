@@ -19,7 +19,9 @@ import { createSessionToken, verifySessionToken, type SessionPayload } from "./s
  * normal device session (so the shopper sees and revokes it like any other
  * device) and to the key that signed it in (`fc`). It is refused as a cookie,
  * refused with any other key, and refused for an account that is staff, so a
- * frontend client can never act with staff rights.
+ * frontend client can never act with staff rights. The one exception only
+ * identifies: when the key allows it, a token from the session handoff
+ * (frontend-handoff.ts) names a signed-in staff account on STAFF_TOKEN_ROUTES.
  */
 
 export const SHOPPER_TOKEN_PREFIX = "jfs_";
@@ -35,9 +37,28 @@ export const SHOPPER_AGENT_HEADER = "x-justflows-shopper-agent";
 export const SHOPPER_LOCALE_HEADER = "x-justflows-shopper-locale";
 export const FRONTEND_CLIENT_HEADERS: readonly string[] = [SHOPPER_TOKEN_HEADER, SHOPPER_IP_HEADER, SHOPPER_AGENT_HEADER, SHOPPER_LOCALE_HEADER];
 
-/** Issue a shopper token for a device session opened by frontend client `keyId`. */
-export function createShopperToken(payload: Omit<SessionPayload, "iat" | "fc">, keyId: string): string {
-  return `${SHOPPER_TOKEN_PREFIX}${createSessionToken({ ...payload, fc: keyId })}`;
+/**
+ * The only routes a staff token works on: who is signed in, and signing out.
+ * Everywhere else its request is a guest's, so no admin, management or plugin
+ * route ever runs with staff rights for a frontend.
+ */
+const STAFF_TOKEN_ROUTES: ReadonlySet<string> = new Set(["GET /api/auth/me", "POST /api/auth/logout"]);
+
+/**
+ * Whether a staff token may name its account on this request.
+ * @param method the request method
+ * @param url the request's original URL, whose query is ignored
+ */
+export function staffTokenAllowed(method: string, url: string): boolean {
+  return STAFF_TOKEN_ROUTES.has(`${method.toUpperCase()} ${url.split("?", 1)[0]}`);
+}
+
+/**
+ * Issue a shopper token for a device session of frontend client `keyId`.
+ * `issuedAt` (seconds) is the age of a session that already existed.
+ */
+export function createShopperToken(payload: Omit<SessionPayload, "iat" | "fc">, keyId: string, issuedAt?: number): string {
+  return `${SHOPPER_TOKEN_PREFIX}${createSessionToken({ ...payload, fc: keyId }, issuedAt)}`;
 }
 
 /**

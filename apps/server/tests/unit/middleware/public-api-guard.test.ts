@@ -62,7 +62,7 @@ beforeAll(async () => {
   app.use((req, _res, next) => {
     const connection = req.get("x-test-frontend-connection");
     if (connection) {
-      req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: "site-a", accountUrl: null, rateLimitPerMin: null, connectionIp: connection, shopperAgent: null, shopper: null };
+      req.frontendClient = { keyId: "key-1", name: "Storefront", siteId: "site-a", accountUrl: null, rateLimitPerMin: null, connectionIp: connection, shopperAgent: null, staff: false, shopper: null };
     }
     next();
   });

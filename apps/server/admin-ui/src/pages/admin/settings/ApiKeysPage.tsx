@@ -24,6 +24,7 @@ type ApiKey = {
   /** A frontend client: signs shoppers in from a headless frontend's server (docs/AUTH.md). */
   frontendShoppers?: boolean;
   frontendAccountUrl?: string | null;
+  frontendStaff?: boolean;
   expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -180,6 +181,20 @@ export default function ApiKeysPage() {
     try {
       const res = await json<{ key: string }>(`/api/api-keys/${id}/rotate`, { method: "POST" });
       setSecret(res.key);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("ui.apiKeysPage.requestFailed"));
+    }
+  }
+  /** Turn the session handoff for staff on or off for a frontend client key. */
+  async function setFrontendStaff(id: string, on: boolean) {
+    if (on && !confirm(t("apiKeys.frontendStaffConfirm"))) return;
+    try {
+      await json(`/api/api-keys/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ frontendStaff: on }),
+      });
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("ui.apiKeysPage.requestFailed"));
@@ -615,6 +630,7 @@ export default function ApiKeysPage() {
                       )}
                       {key.mcpUserTools && <span className="jf-badge">{t("ai.apps.userTools")}</span>}
                       {key.frontendShoppers && <span className="jf-badge">{t("apiKeys.frontendClientBadge")}</span>}
+                      {key.frontendStaff && <span className="jf-badge">{t("apiKeys.frontendStaffBadge")}</span>}
                     </td>
                     <td className="jf-td--mono">{key.keyPrefix}…</td>
                     <td>{key.capabilities.length}</td>
@@ -624,6 +640,18 @@ export default function ApiKeysPage() {
                       {key.revokedAt ? "—" : (key.expiresAt ?? t("apiKeys.never"))}
                     </td>
                     <td className="jf-td--actions">
+                      {key.frontendShoppers && (
+                        <>
+                          <button
+                            className="jf-btn jf-btn--sm"
+                            type="button"
+                            disabled={Boolean(key.revokedAt)}
+                            onClick={() => void setFrontendStaff(key.id, !key.frontendStaff)}
+                          >
+                            {t(key.frontendStaff ? "apiKeys.frontendStaffOff" : "apiKeys.frontendStaffOn")}
+                          </button>{" "}
+                        </>
+                      )}
                       <button
                         className="jf-btn jf-btn--sm"
                         type="button"
