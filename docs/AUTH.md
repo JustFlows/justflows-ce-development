@@ -439,9 +439,8 @@ Content-Type: application/json
 
 The answer is `{ ok, role, shopperToken, expiresAt }` and sets no cookie. The
 same checks as the member page apply: rate limits, closed sites, and the second
-factor (send `totp` with an authenticator or recovery code; the passkey
-ceremony is bound to the site's own pages, so it is not offered here). A staff
-account gets exactly the wrong-password answer, as on the member page.
+factor (send `totp` with an authenticator or recovery code, or a passkey as
+described below). A staff account gets exactly the wrong-password answer, as on the member page.
 
 **Act for the shopper.** On later calls the server sends the key plus
 `X-Justflows-Shopper: jfs_…`. The request then runs as that shopper wherever a
@@ -474,6 +473,36 @@ expires. A session ends at most 90 days after it began, however often it is
 renewed. Everything that ends a session ends a renewed one too. A staff token
 from the handoff below cannot be renewed; take over the session again instead.
 Sessions on this site itself, the admin included, are not renewed.
+
+**Passkeys** ([#438](https://github.com/JustFlows/justflows-ce/issues/438)).
+Shoppers can add passkeys on the frontend and sign in with them. The browser
+talks to the authenticator on the frontend's own page; the frontend's server
+relays the options and the answer with its key, to the same routes and under
+the same [rules](#passkeys) as this site's pages:
+
+- `POST /api/auth/passkeys/login/options`, then `/login/verify`: sign in
+  without a password. The answer is `{ ok, role, shopperToken, expiresAt }`.
+- `POST /api/auth/login` for an account with a passkey answers `401` with
+  `passkeyOptions`: post the email and password again with
+  `passkey: { ceremonyId, credential }`, or with `totp` for a code.
+- With the shopper token: `GET /api/auth/passkeys`, `POST …/register/options`
+  and `…/register/verify` to add one, `PATCH …/{id}` to rename it,
+  `POST …/{id}/revoke` to remove it, and
+  `POST /api/auth/recovery-codes/regenerate`.
+
+A passkey belongs to a web address. For a frontend client that is the address
+of the **account page** on its key (`https://shop.example/account` gives
+`shop.example`), never this host. A configured **RP ID** that covers that
+address is used instead, so `example.com` lets one passkey work on this site
+and on `shop.example.com`. A passkey made for one address does not work on
+another, so choose before shoppers add theirs. Extra origins count when they
+are within the same RP ID. A key without an account page answers `409` with
+`code: "passkeys_unavailable"`.
+
+A staff passkey gets the same refusal as an unknown one, and a staff token
+cannot manage passkeys. Refusals a frontend acts on carry a `code`:
+`password_incorrect`, `passkeys_off`, `passkey_limit`, `passkey_exists`,
+`passkey_expired`, `passkey_refused` and `passkey_required`.
 
 **Recognise someone who is already signed in** ([#435](https://github.com/JustFlows/justflows-ce/issues/435)).
 A person with a session on this site can be known on the frontend without

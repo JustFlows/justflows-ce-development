@@ -169,6 +169,25 @@ vi.mock("../../../../src/lib/plugins/plugin-runtime.js", () => ({
   getPluginLoader: () => null,
 }));
 
+/** The key of a separate frontend's server (#438), with the account page its passkeys belong to. */
+const frontendKey = vi.hoisted(() => ({ accountUrl: "https://shop.example/account" as string | null }));
+vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/auth/api-keys.js")>()),
+  verifyApiKey: async (token: string) => token === "jfk_storefront"
+    ? {
+        record: { id: "key-storefront", name: "Storefront", capabilities: ["content:read"], scope: {}, allowedIps: ["127.0.0.1", "::1", "::ffff:127.0.0.1"], allowedOrigins: [], rateLimitPerMin: null, frontendShoppers: true, frontendAccountUrl: frontendKey.accountUrl, frontendStaff: true, siteId: "22222222-2222-4222-8222-222222222222", revokedAt: null },
+        owner: { userId: "owner", siteId: "22222222-2222-4222-8222-222222222222", role: "administrator" },
+        rejection: null,
+      }
+    : null,
+  recordApiKeyUse: async () => {},
+}));
+vi.mock("../../../../src/lib/tenancy/quotas.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../src/lib/tenancy/quotas.js")>()),
+  enforceQuota: async () => null,
+}));
+const { frontendClientAuth } = await import("../../../../src/middleware/frontend-client.js");
+const { createShopperToken } = await import("../../../../src/lib/auth/frontend-shoppers.js");
 const { default: authRoutes } = await import("../../../../src/routes/auth/auth.js");
 const { csrfProtection } = await import("../../../../src/middleware/csrf.js");
 const { hashPassword } = await import("../../../../src/lib/auth/password.js");
@@ -180,6 +199,8 @@ type CborValue = Parameters<typeof encodeCbor>[0];
 let server: Server;
 let base: string;
 let rpId: string;
+/** The page the browser is on, which the authenticator signs. */
+let origin: string;
 
 class Jar {
   private jar = new Map<string, string>();
@@ -232,7 +253,7 @@ function authenticator() {
     length.writeUInt16BE(credentialId.length);
     return Buffer.concat([head, Buffer.alloc(16), length, credentialId, Buffer.from(cose)]);
   };
-  const client = (type: string, challenge: string) => Buffer.from(JSON.stringify({ type, challenge, origin: base }));
+  const client = (type: string, challenge: string) => Buffer.from(JSON.stringify({ type, challenge, origin }));
   return {
     id: b64(credentialId),
     create(options: Record<string, any>) {
@@ -258,12 +279,12 @@ beforeAll(async () => {
     next();
   });
   app.use(express.json());
+  app.use(frontendClientAuth);
   app.use("/api", csrfProtection);
   app.use("/api/auth", authRoutes);
   server = app.listen(0);
   await new Promise<void>((r) => server.once("listening", r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rpId = "127.0.0.1";
 });
 
 afterAll(() => {
@@ -272,6 +293,9 @@ afterAll(() => {
 
 beforeEach(async () => {
   resetRateLimits();
+  rpId = "127.0.0.1";
+  origin = base;
+  frontendKey.accountUrl = "https://shop.example/account";
   user = {
     id: "11111111-1111-4111-8111-111111111111",
     site_id: "22222222-2222-4222-8222-222222222222",
@@ -511,5 +535,136 @@ describe("revoking a passkey", () => {
     expect((await send("PATCH", `/api/auth/passkeys/${credentials[0]!.id}`, jar, { name: "Phone" })).status).toBe(200);
     expect(credentials[0]!.name).toBe("Phone");
     expect((await send("PATCH", "/api/auth/passkeys/33333333-3333-4333-8333-333333333333", jar, { name: "x" })).status).toBe(404);
+  });
+});
+
+describe("a separate frontend's shoppers (#438)", () => {
+  const PASSWORD = "correct-horse-battery";
+
+  /** A call from the frontend's server: its key, and the shopper's token when signed in. */
+  async function shop(method: string, path: string, token?: string, body?: unknown) {
+    const res = await fetch(`${base}/api/auth${path}`, {
+      method,
+      headers: { "content-type": "application/json", authorization: "Bearer jfk_storefront", "x-justflows-shopper-ip": "203.0.113.9", ...(token ? { "x-justflows-shopper": token } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, cookies: res.headers.getSetCookie?.() ?? [], body: (await res.json().catch(() => ({}))) as Record<string, any> };
+  }
+  const login = (extra: Record<string, unknown> = {}) => shop("POST", "/login", undefined, { email: user.email, password: PASSWORD, ...extra });
+
+  /** Signs the shopper in with their password and adds a passkey on the frontend's page. */
+  async function withPasskey() {
+    const token = (await login()).body.shopperToken as string;
+    const device = authenticator();
+    const options = await shop("POST", "/passkeys/register/options", token, { password: PASSWORD });
+    const added = await shop("POST", "/passkeys/register/verify", token, { ceremonyId: options.body.ceremonyId, credential: device.create(options.body), name: "Phone" });
+    return { token, device, options, added };
+  }
+
+  beforeEach(() => {
+    user.role = "subscriber";
+    rpId = "shop.example";
+    origin = "https://shop.example";
+  });
+
+  it("adds a passkey for the frontend's own address, never this host's", async () => {
+    const { token, options, added } = await withPasskey();
+    expect(options.body.publicKey.rp.id).toBe("shop.example");
+    expect(added.status).toBe(201);
+    expect(added.body.recoveryCodes).toHaveLength(10);
+    const listed = await shop("GET", "/passkeys", token);
+    expect(listed.body.passkeys).toMatchObject([{ name: "Phone" }]);
+
+    /** An answer made on another page, this host's included, is refused. */
+    origin = base;
+    const other = await shop("POST", "/passkeys/register/options", token, { password: PASSWORD });
+    const refused = await shop("POST", "/passkeys/register/verify", token, { ceremonyId: other.body.ceremonyId, credential: authenticator().create(other.body) });
+    expect(refused).toMatchObject({ status: 400, body: { code: "passkey_refused" } });
+    expect(credentials).toHaveLength(1);
+  });
+
+  it("uses a parent domain the site chose, so one passkey covers its subdomains", async () => {
+    passkeyPolicy = { rpId: "example" };
+    rpId = "example";
+    const { options, added } = await withPasskey();
+    expect(options.body.publicKey.rp.id).toBe("example");
+    expect(added.status).toBe(201);
+  });
+
+  it("signs in without a password and answers with a shopper token, once per challenge", async () => {
+    const { device } = await withPasskey();
+    const options = await shop("POST", "/passkeys/login/options", undefined, {});
+    expect(options.body.publicKey).toMatchObject({ rpId: "shop.example", allowCredentials: [], userVerification: "required" });
+    const answer = { ceremonyId: options.body.ceremonyId, credential: device.get(options.body) };
+    const signedIn = await shop("POST", "/passkeys/login/verify", undefined, answer);
+    expect(signedIn).toMatchObject({ status: 200, cookies: [], body: { ok: true, role: "subscriber" } });
+    expect(signedIn.body.redirectTo).toBeUndefined();
+    expect((await shop("GET", "/passkeys", signedIn.body.shopperToken)).status).toBe(200);
+    expect((await shop("POST", "/passkeys/login/verify", undefined, answer)).status).toBe(401);
+  });
+
+  it("cannot finish on this site a sign-in the frontend started, or the other way round", async () => {
+    const { device } = await withPasskey();
+    const jar = new Jar();
+    await get("/api/auth/csrf", jar);
+    const theirs = await shop("POST", "/passkeys/login/options", undefined, {});
+    expect((await post("/api/auth/passkeys/login/verify", jar, { ceremonyId: theirs.body.ceremonyId, credential: device.get(theirs.body) })).status).toBe(401);
+    const ours = await post("/api/auth/passkeys/login/options", jar, {});
+    expect((await shop("POST", "/passkeys/login/verify", undefined, { ceremonyId: ours.body.ceremonyId, credential: device.get(ours.body) })).status).toBe(401);
+  });
+
+  it("offers the passkey as the second factor after the password", async () => {
+    const { device } = await withPasskey();
+    const asked = await login();
+    expect(asked).toMatchObject({ status: 401, body: { totpRequired: true, totpAccepted: false, passkeyRequired: true } });
+    expect(asked.body.shopperToken).toBeUndefined();
+    const { passkeyOptions } = asked.body;
+    const done = await login({ passkey: { ceremonyId: passkeyOptions.ceremonyId, credential: device.get(passkeyOptions) } });
+    expect(done.status).toBe(200);
+    expect(done.body.shopperToken).toMatch(/^jfs_/);
+  });
+
+  it("refuses a staff passkey like an unknown one, even with the admin path", async () => {
+    const { device } = await withPasskey();
+    user.role = "administrator";
+    const options = await shop("POST", "/passkeys/login/options", undefined, {});
+    const staff = await shop("POST", "/passkeys/login/verify", undefined, { ceremonyId: options.body.ceremonyId, credential: device.get(options.body), adminPath: "/admin" });
+    const again = await shop("POST", "/passkeys/login/options", undefined, {});
+    const unknown = await shop("POST", "/passkeys/login/verify", undefined, { ceremonyId: again.body.ceremonyId, credential: authenticator().get(again.body) });
+    expect(staff.status).toBe(401);
+    expect(staff.body).toEqual(unknown.body);
+  });
+
+  it("gives a staff token from the session handoff no passkey access", async () => {
+    const { token } = await withPasskey();
+    expect((await shop("GET", "/passkeys", token)).status).toBe(200);
+    user.role = "administrator";
+    const staffToken = createShopperToken({ sid: sessions[0]!.id, userId: user.id, siteId: user.site_id, role: user.role, email: user.email, tv: 0, st: true }, "key-storefront");
+    for (const [method, path] of [["GET", "/passkeys"], ["POST", "/passkeys/register/options"], ["POST", "/recovery-codes/regenerate"]] as const) {
+      expect((await shop(method, path, staffToken, method === "POST" ? { password: PASSWORD } : undefined)).status, path).toBe(401);
+    }
+  });
+
+  it("renames and removes a passkey, and says why it cannot", async () => {
+    const { token } = await withPasskey();
+    const id = credentials[0]!.id;
+    expect((await shop("PATCH", `/passkeys/${id}`, token, { name: "Tablet" })).status).toBe(200);
+    expect(await shop("POST", `/passkeys/${id}/revoke`, token, { password: "wrong" })).toMatchObject({ status: 403, body: { code: "password_incorrect" } });
+    expect((await shop("POST", `/passkeys/${id}/revoke`, token, { password: PASSWORD })).status).toBe(200);
+    expect(credentials).toHaveLength(0);
+    expect((await login()).status).toBe(200);
+  });
+
+  it("has no passkeys when the key names no account page", async () => {
+    const { token, device } = await withPasskey();
+    frontendKey.accountUrl = null;
+    expect(await shop("GET", "/passkeys", token)).toMatchObject({ status: 409, body: { code: "passkeys_unavailable" } });
+    expect((await shop("POST", "/passkeys/login/options", undefined, {})).status).toBe(409);
+    const asked = await login();
+    expect(asked).toMatchObject({ status: 401, body: { totpRequired: true } });
+    expect(asked.body.passkeyOptions).toBeUndefined();
+    /** An answer is ignored, not checked: there is no address to check it for. */
+    const options = { publicKey: { challenge: "x" } };
+    expect((await login({ passkey: { ceremonyId: "0".repeat(64), credential: device.get(options) } })).status).toBe(401);
   });
 });

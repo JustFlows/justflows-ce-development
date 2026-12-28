@@ -72,7 +72,7 @@ function recordSignIn(req: Request, account: SignInAccount, detail: string): voi
 export async function finishFrontendSignIn(
   req: Request,
   account: SignInAccount,
-  method: "password" | "registration" = "password",
+  method: "password" | "passkey" | "registration" = "password",
 ): Promise<{ shopperToken: string; expiresAt: string } | null> {
   const client = req.frontendClient;
   if (!client) return null;

@@ -39,7 +39,26 @@ export const PasskeyAnswerSchema = z.object({
 });
 export type PasskeyAnswer = z.infer<typeof PasskeyAnswerSchema>;
 
+/**
+ * Whether this request can use passkeys at all. A frontend client needs the
+ * address of its account page, because that is what its passkeys belong to.
+ */
+export function passkeysAvailable(req: Request): boolean {
+  return !req.frontendClient || req.frontendClient.accountUrl !== null;
+}
+
+/**
+ * The web address a request's passkeys belong to. For a frontend client that is
+ * the origin of its account page, which an administrator set on the key: the
+ * shopper's browser is there, while the request itself comes from the
+ * frontend's server and names this host (#438).
+ */
 export function relyingPartyFor(req: Request, policy: PasskeyPolicy): RelyingParty {
+  if (req.frontendClient) {
+    if (!req.frontendClient.accountUrl) throw new Error("A frontend client without an account page cannot use passkeys");
+    const page = new URL(req.frontendClient.accountUrl);
+    return resolveRelyingParty(policy, { protocol: page.protocol.replace(":", ""), hostname: page.hostname, host: page.host });
+  }
   return resolveRelyingParty(policy, { protocol: req.protocol, hostname: req.hostname, host: req.host ?? req.hostname });
 }
 

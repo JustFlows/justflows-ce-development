@@ -14,7 +14,7 @@ import { auditContext, auditFromRequest, auditLog } from "../../lib/security/aud
 import { getAdminPathConfig } from "../../lib/admin/admin-path.js";
 import { knowsAdminPath, postAuthRedirect } from "../../lib/auth/auth-surface.js";
 import { revokeOtherDeviceSessions } from "../../lib/auth/device-sessions.js";
-import { finishSignIn } from "../../lib/auth/sign-in.js";
+import { finishFrontendSignIn, finishSignIn } from "../../lib/auth/sign-in.js";
 import { param } from "../../lib/http/params.js";
 import { getPasskeyPolicy, modeForRole } from "../../lib/auth/webauthn/passkey-policy.js";
 import {
@@ -32,6 +32,7 @@ import {
   claimForRequest,
   creationOptions,
   homeSiteOf,
+  passkeysAvailable,
   relyingPartyFor,
   requestOptions,
   verifyDiscoverablePasskey,
@@ -47,9 +48,19 @@ import { WebAuthnError, verifyRegistration, type RegistrationResponse } from "..
  * password: a borrowed session must not be able to plant a credential that
  * outlives a password change. Revoking one costs the password too, and by
  * default signs every other device out.
+ *
+ * A frontend client (#438) uses the same routes from its own server: its
+ * passkeys belong to the origin of its account page (relyingPartyFor), and a
+ * sign-in answers with a shopper token.
  */
 
 const router = Router();
+
+/** A frontend client without an account page has no address its passkeys could belong to. */
+router.use("/passkeys", (req, res, next) => {
+  if (passkeysAvailable(req)) { next(); return; }
+  res.status(409).json({ error: "Passkeys need an account page address on the frontend client key", code: "passkeys_unavailable" });
+});
 
 function limiter(limit: number) {
   return rateLimit({ windowMs: 15 * 60 * 1000, limit, standardHeaders: true, legacyHeaders: false });
@@ -86,7 +97,7 @@ async function confirmPassword(req: Request, res: Response, password: string | u
   if (!row || !password || !(await verifyPassword(password, row.password_hash))) {
     await slow();
     /** 403, not 401: the session is fine, and clients treat 401 as "signed out". */
-    res.status(403).json({ error: "Password is incorrect" });
+    res.status(403).json({ error: "Password is incorrect", code: "password_incorrect" });
     return null;
   }
   return row;
@@ -159,12 +170,12 @@ router.post("/passkeys/register/options", registerOptionsLimit, requireSession, 
     if (!row) return;
     const policy = await getPasskeyPolicy(session.siteId);
     if (modeForRole(policy, session.role) === "disallow") {
-      res.status(403).json({ error: "Passkeys are turned off for your role on this site" });
+      res.status(403).json({ error: "Passkeys are turned off for your role on this site", code: "passkeys_off" });
       return;
     }
     const existing = await listPasskeys(session.userId, row.site_id);
     if (existing.length >= MAX_PASSKEYS_PER_USER) {
-      res.status(409).json({ error: `You can register up to ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.` });
+      res.status(409).json({ error: `You can register up to ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.`, code: "passkey_limit" });
       return;
     }
     const rp = relyingPartyFor(req, policy);
@@ -194,12 +205,12 @@ router.post("/passkeys/register/verify", registerVerifyLimit, requireSession, as
   try {
     const policy = await getPasskeyPolicy(session.siteId);
     if (modeForRole(policy, session.role) === "disallow") {
-      res.status(403).json({ error: "Passkeys are turned off for your role on this site" });
+      res.status(403).json({ error: "Passkeys are turned off for your role on this site", code: "passkeys_off" });
       return;
     }
     const claim = await claimForRequest(req, policy, body.data.ceremonyId, session.siteId, "register");
     if (!claim || claim.claimed.userId !== session.userId) {
-      res.status(400).json({ error: "This request has expired. Start again." });
+      res.status(400).json({ error: "This request has expired. Start again.", code: "passkey_expired" });
       return;
     }
     const home = await homeSiteOf(session.userId);
@@ -218,20 +229,20 @@ router.post("/passkeys/register/verify", registerVerifyLimit, requireSession, as
     } catch (err) {
       if (err instanceof WebAuthnError) {
         auditFromRequest(req, "auth.passkey_registered", { outcome: "failure", detail: `${err.code}: ${err.message}`.slice(0, 200) });
-        res.status(400).json({ error: err.code === "aaguid" ? err.message : "The passkey could not be verified. Try again." });
+        res.status(400).json({ error: err.code === "aaguid" ? err.message : "The passkey could not be verified. Try again.", code: "passkey_refused" });
         return;
       }
       throw err;
     }
 
     if ((await countPasskeys(session.userId, home)) >= MAX_PASSKEYS_PER_USER) {
-      res.status(409).json({ error: `You can register up to ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.` });
+      res.status(409).json({ error: `You can register up to ${MAX_PASSKEYS_PER_USER} passkeys. Remove one first.`, code: "passkey_limit" });
       return;
     }
     const name = body.data.name || (verified.backupState ? "Synced passkey" : verified.transports.includes("internal") ? "This device" : "Security key");
     const id = await insertPasskey({ userId: session.userId, siteId: home, name, ...verified });
     if (!id) {
-      res.status(409).json({ error: "That passkey is already registered" });
+      res.status(409).json({ error: "That passkey is already registered", code: "passkey_exists" });
       return;
     }
 
@@ -296,13 +307,13 @@ router.post("/passkeys/:id/revoke", manageLimit, requireSession, async (req, res
     if (!target) { res.status(404).json({ error: "Passkey not found" }); return; }
     const policy = await getPasskeyPolicy(session.siteId);
     if (modeForRole(policy, session.role) === "require" && passkeys.length === 1) {
-      res.status(409).json({ error: "Your role must use a passkey. Add another passkey before removing this one." });
+      res.status(409).json({ error: "Your role must use a passkey. Add another passkey before removing this one.", code: "passkey_required" });
       return;
     }
     /** The MFA policy must not be weakened by removing the last factor. */
     const { getMfaPolicy, secondFactorsOf, forgetSecondFactors } = await import("../../lib/auth/mfa-policy.js");
     if ((await getMfaPolicy(session.siteId)).requiredRoles.includes(session.role) && passkeys.length === 1 && !(await secondFactorsOf(session.userId)).totp) {
-      res.status(409).json({ error: "Your role must use two-factor authentication. Turn on an authenticator app or add another passkey first." });
+      res.status(409).json({ error: "Your role must use two-factor authentication. Turn on an authenticator app or add another passkey first.", code: "passkey_required" });
       return;
     }
     forgetSecondFactors(session.userId);
@@ -433,18 +444,21 @@ router.post("/passkeys/login/verify", signInVerifyLimit, closedToMembers, async 
     /** Staff outside the hidden admin sign-in get the same refusal as an unknown passkey. */
     const adminPath = (await getAdminPathConfig()).path;
     const redirectTo = await postAuthRedirect(login.role, login.id, siteId);
-    if (redirectTo === adminPath && !knowsAdminPath(body.data.adminPath, adminPath)) {
-      await refuse("staff sign-in outside the admin path", actor);
+    if (redirectTo === adminPath && (req.frontendClient || !knowsAdminPath(body.data.adminPath, adminPath))) {
+      await refuse(req.frontendClient ? "staff sign-in through a frontend client" : "staff sign-in outside the admin path", actor);
       return;
     }
 
-    const opened = await finishSignIn(req, res, {
-      id: login.id,
-      site_id: siteId,
-      email: login.email,
-      role: login.role,
-      token_version: login.token_version,
-    }, "passkey");
+    const signedIn = { id: login.id, site_id: siteId, email: login.email, role: login.role, token_version: login.token_version };
+    if (req.frontendClient) {
+      const issued = await finishFrontendSignIn(req, signedIn, "passkey");
+      if (!issued) { res.status(503).json({ error: "Sign-in could not be completed. Try again." }); return; }
+      attempt.succeeded();
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ ok: true, role: login.role, ...issued });
+      return;
+    }
+    const opened = await finishSignIn(req, res, signedIn, "passkey");
     if (!opened) { res.status(503).json({ error: "Sign-in could not be completed. Try again." }); return; }
     attempt.succeeded();
     res.json({ ok: true, role: login.role, redirectTo });

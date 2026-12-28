@@ -41,7 +41,7 @@ async function isStaffRole(role: string, siteId: string): Promise<boolean> {
   const access = await getEffectiveAccess("", siteId, role);
   return holdsStaffCapability(access.capabilities);
 }
-import { PasskeyAnswerSchema, requestOptions, usablePasskeys, verifyPasskeyForAccount } from "../../lib/auth/webauthn/ceremonies.js";
+import { PasskeyAnswerSchema, passkeysAvailable, requestOptions, usablePasskeys, verifyPasskeyForAccount } from "../../lib/auth/webauthn/ceremonies.js";
 import passkeyRoutes from "./passkeys.js";
 import oidcRoutes, { identityRoutes } from "./oidc.js";
 import samlRoutes from "./saml.js";
@@ -199,9 +199,8 @@ async function passkeyEnrolmentPath(staff: boolean, adminPath: string, siteId: s
 router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
   /**
    * A frontend client (lib/auth/frontend-shoppers.ts) signs a shopper in from
-   * its own server: the same checks, a shopper token instead of a cookie,
-   * never a staff account, and no passkey ceremony, which is bound to this
-   * site's own pages.
+   * its own server: the same checks, a shopper token instead of a cookie, and
+   * never a staff account.
    */
   const frontend = req.frontendClient;
   /** Only failed attempts count toward the limits (#416); see lib/auth/login-limits.ts. */
@@ -362,10 +361,11 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
     const totpAccepted = totpState.enabled && !(factors.mode === "require" && passkeyAccepted);
     if (totpState.enabled || passkeyAccepted) {
       const supplied = body.data.totp?.trim() ?? "";
-      /** A frontend client's server cannot answer a passkey, so its answer is ignored. */
-      const answer = frontend ? undefined : body.data.passkey;
+      /** A frontend client without an account page cannot use passkeys (#438). */
+      const passkeyOffered = passkeyAccepted && passkeysAvailable(req);
+      const answer = passkeyOffered ? body.data.passkey : undefined;
       const challengeFactors = async (error: string) => {
-        const passkeyOptions = passkeyAccepted && !frontend
+        const passkeyOptions = passkeyOffered
           ? await requestOptions(req, factors.policy, {
               siteId: user.site_id,
               userId: user.id,
@@ -390,7 +390,7 @@ router.post("/login", loginRequestLimit, closedToMembers, async (req, res) => {
 
       let codeOk = false;
       let detail = "wrong second factor";
-      if (answer && passkeyAccepted) {
+      if (answer) {
         const check = await verifyPasskeyForAccount(req, {
           requestSiteId: user.site_id,
           homeSiteId: user.home_site_id,

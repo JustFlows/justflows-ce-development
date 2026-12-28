@@ -48,8 +48,12 @@ const SHOPPER_HEADERS = [
 const PASSWORD = { type: "string", minLength: MIN_PASSWORD_LENGTH, maxLength: MAX_PASSWORD_LENGTH } as const;
 const RESET_TOKEN = { type: "string", minLength: 16, maxLength: 512, description: "The token from the emailed link." } as const;
 
+const PASSKEY_ID = { name: "id", in: "path", required: true, schema: { type: "string" } } as const;
+const CONFIRM_PASSWORD = { type: "object", required: ["password"], properties: { password: { type: "string", minLength: 1, description: "The shopper's current password." } } } as const;
+const NO_ACCOUNT_PAGE = failure("`passkeys_unavailable`: the key has no account page address, which its passkeys belong to");
+
 /**
- * The sign-in, registration and password routes under `/api/auth`, as a
+ * The sign-in, registration, passkey and password routes under `/api/auth`, as a
  * headless frontend's server calls them with a frontend client key (see
  * docs/AUTH.md, "Headless frontends"). The same routes serve the site's own
  * pages with a session cookie; the fields only those pages use are left out.
@@ -98,6 +102,35 @@ export const AUTH_API_OPENAPI = {
           error: { type: "string" },
           totpRequired: { type: "boolean", const: true },
           totpAccepted: { type: "boolean", description: "Whether an authenticator code works; otherwise only a recovery code does." },
+          passkeyRequired: { type: "boolean", const: true, description: "The account has a passkey, which can be used instead of a code." },
+          passkeyOptions: ref("PasskeyOptions"),
+        },
+      },
+      PasskeyOptions: {
+        type: "object",
+        required: ["ceremonyId", "publicKey"],
+        properties: {
+          ceremonyId: { type: "string", description: "Send it back with the browser's answer. Works once, for five minutes." },
+          publicKey: { type: "object", additionalProperties: true, description: "The options for `navigator.credentials.create` or `.get`, as JSON with base64url bytes (`PublicKeyCredential.parseCreationOptionsFromJSON` / `parseRequestOptionsFromJSON`)." },
+        },
+      },
+      PasskeyAnswer: {
+        type: "object",
+        required: ["ceremonyId", "credential"],
+        properties: {
+          ceremonyId: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          credential: { type: "object", additionalProperties: true, description: "The browser's `PublicKeyCredential` as JSON (`toJSON()`)." },
+        },
+      },
+      Passkey: {
+        type: "object",
+        required: ["id", "name", "createdAt", "lastUsedAt", "synced"],
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          createdAt: { type: "string" },
+          lastUsedAt: { type: ["string", "null"] },
+          synced: { type: "boolean", description: "Whether a password manager or cloud account keeps it on several devices." },
         },
       },
       Captcha: {
@@ -123,7 +156,7 @@ export const AUTH_API_OPENAPI = {
     "/login": {
       post: {
         summary: "Sign a shopper in",
-        description: "Staff accounts get the same answer as a wrong password. The passkey second factor is not offered to a frontend client; send `totp` with an authenticator or recovery code.",
+        description: "Staff accounts get the same answer as a wrong password. An account with a second factor answers `totpRequired`: send the same request again with `totp`, or with `passkey` when `passkeyOptions` was given.",
         parameters: SHOPPER_HEADERS.slice(1),
         requestBody: {
           required: true,
@@ -134,6 +167,7 @@ export const AUTH_API_OPENAPI = {
               email: { type: "string", format: "email" },
               password: { type: "string", minLength: 1 },
               totp: { type: "string", maxLength: 64, description: "Authenticator or recovery code, when the account has two-factor sign-in." },
+              passkey: ref("PasskeyAnswer"),
             },
           }),
         },
@@ -237,6 +271,145 @@ export const AUTH_API_OPENAPI = {
           "200": { description: "The new token", ...json(ref("ShopperSignedIn")) },
           "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
           "429": failure("Too many requests"),
+        },
+      },
+    },
+    "/passkeys": {
+      get: {
+        summary: "The shopper's passkeys",
+        parameters: SHOPPER_HEADERS,
+        responses: {
+          "200": {
+            description: "The passkeys, and what the shopper may do with them",
+            ...json({
+              type: "object",
+              required: ["passkeys", "mode", "maxPasskeys", "recoveryCodesRemaining", "totpEnabled"],
+              properties: {
+                passkeys: { type: "array", items: ref("Passkey") },
+                mode: { type: "string", enum: ["allow", "require", "disallow"], description: "The site's passkey policy for this shopper's role." },
+                maxPasskeys: { type: "integer" },
+                recoveryCodesRemaining: { type: ["integer", "null"] },
+                totpEnabled: { type: "boolean" },
+              },
+            }),
+          },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "409": NO_ACCOUNT_PAGE,
+        },
+      },
+    },
+    "/passkeys/register/options": {
+      post: {
+        summary: "Start adding a passkey",
+        description: "Costs the shopper's current password. Give `publicKey` to `navigator.credentials.create` in the shopper's browser.",
+        parameters: SHOPPER_HEADERS,
+        requestBody: { required: true, ...json(CONFIRM_PASSWORD) },
+        responses: {
+          "200": { description: "The options for the browser", ...json(ref("PasskeyOptions")) },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "403": failure("`password_incorrect`, or `passkeys_off` for this role"),
+          "409": failure("`passkey_limit`, or `passkeys_unavailable`: the key has no account page"),
+          "429": failure("Too many attempts"),
+        },
+      },
+    },
+    "/passkeys/register/verify": {
+      post: {
+        summary: "Finish adding a passkey",
+        parameters: SHOPPER_HEADERS,
+        requestBody: {
+          required: true,
+          ...json({ allOf: [ref("PasskeyAnswer"), { type: "object", properties: { name: { type: "string", maxLength: 100 } } }] }),
+        },
+        responses: {
+          "201": {
+            description: "Added. The account's first second factor also creates recovery codes: show them now, they are never sent again.",
+            ...json({
+              type: "object",
+              required: ["ok", "id"],
+              properties: { ok: { type: "boolean", const: true }, id: { type: "string" }, recoveryCodes: { type: "array", items: { type: "string" } } },
+            }),
+          },
+          "400": failure("`passkey_expired` or `passkey_refused`"),
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "403": failure("`passkeys_off` for this role"),
+          "409": failure("`passkey_exists`, `passkey_limit` or `passkeys_unavailable`"),
+        },
+      },
+    },
+    "/passkeys/{id}": {
+      patch: {
+        summary: "Rename a passkey",
+        parameters: [PASSKEY_ID, ...SHOPPER_HEADERS],
+        requestBody: { required: true, ...json({ type: "object", required: ["name"], properties: { name: { type: "string", minLength: 1, maxLength: 100 } } }) },
+        responses: {
+          "200": { description: "Renamed", ...json(ref("Ok")) },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "404": failure("Not one of the shopper's passkeys"),
+        },
+      },
+    },
+    "/passkeys/{id}/revoke": {
+      post: {
+        summary: "Remove a passkey",
+        description: "Costs the shopper's current password. Signs their other devices out unless `signOutOthers` is false.",
+        parameters: [PASSKEY_ID, ...SHOPPER_HEADERS],
+        requestBody: {
+          required: true,
+          ...json({ ...CONFIRM_PASSWORD, properties: { ...CONFIRM_PASSWORD.properties, signOutOthers: { type: "boolean", default: true } } }),
+        },
+        responses: {
+          "200": { description: "Removed", ...json({ type: "object", required: ["ok", "signedOut"], properties: { ok: { type: "boolean" }, signedOut: { type: "integer", description: "Other sessions ended." } } }) },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "403": failure("`password_incorrect`"),
+          "404": failure("Not one of the shopper's passkeys"),
+          "409": failure("`passkey_required`: the role must keep a passkey or another second factor"),
+          "429": failure("Too many attempts"),
+        },
+      },
+    },
+    "/recovery-codes/regenerate": {
+      post: {
+        summary: "New recovery codes, replacing the unused ones",
+        parameters: SHOPPER_HEADERS,
+        requestBody: { required: true, ...json(CONFIRM_PASSWORD) },
+        responses: {
+          "200": {
+            description: "The new codes: show them now, they are never sent again",
+            ...json({ type: "object", required: ["ok", "recoveryCodes"], properties: { ok: { type: "boolean" }, recoveryCodes: { type: "array", items: { type: "string" } } } }),
+          },
+          "401": failure("No shopper token, a staff token, or `shopper_token_invalid`"),
+          "403": failure("`password_incorrect`"),
+          "409": failure("The account has no passkey or authenticator app"),
+          "429": failure("Too many attempts"),
+        },
+      },
+    },
+    "/passkeys/login/options": {
+      post: {
+        summary: "Start signing in with a passkey",
+        description: "Give `publicKey` to `navigator.credentials.get` in the shopper's browser. The passkey names the account, so no email is needed.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        responses: {
+          "200": { description: "The options for the browser", ...json(ref("PasskeyOptions")) },
+          "409": NO_ACCOUNT_PAGE,
+          "429": failure("Too many attempts"),
+        },
+      },
+    },
+    "/passkeys/login/verify": {
+      post: {
+        summary: "Sign a shopper in with a passkey",
+        description: "Every refusal is the same answer, a staff passkey included.",
+        parameters: SHOPPER_HEADERS.slice(1),
+        requestBody: { required: true, ...json(ref("PasskeyAnswer")) },
+        responses: {
+          "200": { description: "Signed in", ...json(ref("ShopperSignedIn")) },
+          "400": failure("Invalid request"),
+          "401": failure("The passkey could not sign the shopper in"),
+          "409": NO_ACCOUNT_PAGE,
+          "429": failure("Too many attempts"),
+          "503": failure("Sign-in could not be completed"),
         },
       },
     },

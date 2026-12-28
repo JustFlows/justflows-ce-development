@@ -15,7 +15,7 @@ describe("auth OpenAPI document", () => {
     expect(AUTH_API_OPENAPI.openapi).toBe("3.1.0");
     expect(AUTH_API_OPENAPI.servers).toEqual([{ url: "/api/auth" }]);
     expect(Object.keys(AUTH_API_OPENAPI.paths).sort()).toEqual(
-      ["/email/confirm", "/email/confirm/resend", "/frontend/handoff", "/frontend/renew", "/frontend/token", "/login", "/logout", "/me", "/openapi.json", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/register", "/registration"].sort(),
+      ["/email/confirm", "/email/confirm/resend", "/frontend/handoff", "/frontend/renew", "/frontend/token", "/login", "/logout", "/me", "/openapi.json", "/passkeys", "/passkeys/login/options", "/passkeys/login/verify", "/passkeys/register/options", "/passkeys/register/verify", "/passkeys/{id}", "/passkeys/{id}/revoke", "/password", "/password/forgot", "/password/reset", "/password/reset/verify", "/recovery-codes/regenerate", "/register", "/registration"].sort(),
     );
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].get).toBeDefined();
     expect(AUTH_API_OPENAPI.paths["/password/forgot"].post).toBeDefined();
@@ -39,6 +39,16 @@ describe("auth OpenAPI document", () => {
     const { post } = AUTH_API_OPENAPI.paths["/frontend/renew"];
     expect(post.responses["200"].content["application/json"].schema).toEqual({ $ref: "#/components/schemas/ShopperSignedIn" });
     expect(post.parameters.map((parameter) => parameter.name)).toContain("X-Justflows-Shopper");
+  });
+
+  it("documents passkeys for a frontend's shoppers (#438)", () => {
+    const { paths, components } = AUTH_API_OPENAPI;
+    expect(paths["/passkeys/login/verify"].post.responses["200"].content["application/json"].schema).toEqual({ $ref: "#/components/schemas/ShopperSignedIn" });
+    expect(paths["/passkeys/login/verify"].post.parameters.map((parameter) => parameter.name)).not.toContain("X-Justflows-Shopper");
+    const properties = (schema: unknown) => (schema as { properties: Record<string, unknown> }).properties;
+    expect(properties(paths["/passkeys/register/verify"].post.responses["201"].content["application/json"].schema).recoveryCodes).toBeDefined();
+    expect(properties(paths["/login"].post.requestBody.content["application/json"].schema).passkey).toEqual({ $ref: "#/components/schemas/PasskeyAnswer" });
+    expect(components.schemas.SecondFactorRequired.properties.passkeyOptions).toEqual({ $ref: "#/components/schemas/PasskeyOptions" });
   });
 
   it("requires the frontend client key everywhere but on itself", () => {

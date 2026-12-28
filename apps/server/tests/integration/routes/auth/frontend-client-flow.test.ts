@@ -197,6 +197,8 @@ const MANAGEMENT = "jfk_management";
 const keyState = vi.hoisted(() => ({
   allowedIps: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] as string[],
   rejection: null as string | null,
+  /** The account page set on the frontend keys. */
+  accountUrl: "https://shop.example/account" as string | null,
   /** Whether the storefront's key recognises staff (#435). */
   staff: false,
   used: [] as string[],
@@ -229,7 +231,7 @@ vi.mock("../../../../src/lib/auth/api-keys.js", async (importOriginal) => {
     allowedOrigins: [],
     rateLimitPerMin: null,
     frontendShoppers,
-    frontendAccountUrl: frontendShoppers ? "https://shop.example/account" : null,
+    frontendAccountUrl: frontendShoppers ? keyState.accountUrl : null,
     frontendStaff: frontendShoppers && keyState.staff,
     siteId: "22222222-2222-4222-8222-222222222222",
     revokedAt: null,
@@ -346,6 +348,7 @@ beforeEach(async () => {
   await frontendClientRefusalLimit.resetKey("127.0.0.1");
   passkeyState.enabled = false;
   passkeyState.checked = 0;
+  keyState.accountUrl = "https://shop.example/account";
   adminPath.path = "/admin";
   siteState.closed = false;
   keyState.allowedIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
@@ -562,7 +565,8 @@ describe("guests and the frontend client key", () => {
 });
 
 describe("second factors through a frontend client", () => {
-  it("never checks a passkey answer a frontend server sends", async () => {
+  it("never checks a passkey answer for a key without an account page (#438)", async () => {
+    keyState.accountUrl = null;
     passkeyState.enabled = true;
     const passkey = {
       ceremonyId: "a".repeat(64),
