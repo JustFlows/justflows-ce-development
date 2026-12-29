@@ -28,6 +28,7 @@ import { browserCacheMiddleware, staticMaxAgeMs } from "./middleware/browser-cac
 import { rateLimit } from "express-rate-limit";
 import { adminClientDir, adminClientIndex } from "./lib/admin/admin-ssr.js";
 import { adminAssetsStatic } from "./lib/admin/admin-assets.js";
+import { keepClientAddress } from "./middleware/client-address.js";
 import { requestContext } from "./middleware/request-context.js";
 import { rejectForeignSiteId, tenantContext, uploadsSiteGuard } from "./middleware/tenant-context.js";
 import { getPluginLoader, getRuntimeHooks } from "./lib/plugins/plugin-runtime.js";
@@ -78,6 +79,7 @@ export function createApp(): express.Application {
   app.set("trust proxy", trustProxy);
 
   app.disable("x-powered-by");
+  app.use(keepClientAddress);
   app.use(requestContext);
   app.use((_req, res, next) => {
     res.setHeader("X-Powered-By", "Justflows");

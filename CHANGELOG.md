@@ -17,6 +17,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Dropped requests no longer log a rate limiter error** ([#439](https://github.com/JustFlows/justflows-ce/issues/439)). When a browser dropped a request early, for example on a refresh, the server could log `ERR_INVALID_ARG_TYPE` because the client's address was gone by the time the rate limiter needed it. The address is now kept for the whole request.
 - **Uploading a plugin on a development server no longer ends in "Failed to fetch".** `pnpm dev` watched the files of installed plugins, so replacing a running plugin restarted the server before it could answer the upload, although the plugin was installed. The dev server now ignores `packages-installed/`. Production servers were not affected.
 - **Plugins can create a workspace in the database chosen for new workspaces** ([#434](https://github.com/JustFlows/justflows-ce/issues/434)). Only the public signup used the separate database chosen under **Platform**; a workspace made by a plugin ended up in the installation database. A plugin now asks for it with `databaseMode: "separate"` and no `database`, and never sees the connection. See [Multisite](docs/MULTISITE.md).
 
