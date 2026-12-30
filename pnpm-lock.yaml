@@ -585,8 +585,8 @@ importers:
         specifier: ^7.8.5
         version: 7.8.5
       tar:
-        specifier: ^8.0.4
-        version: 8.0.4
+        specifier: ^8.1.5
+        version: 8.2.3
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2951,8 +2951,8 @@ packages:
     resolution: {integrity: sha512-laJTa3Jb+VQpaC6DseHhF7dXVqHTfJPCRDaEbid/drOhgitgYku/letMUqOXFoWV0zIIUbjpdH2t+tYj4bQMRQ==}
     engines: {node: '>=8'}
 
-  tar@8.0.4:
-    resolution: {integrity: sha512-efl2GHJOnqAV5jVrxbM8T3KrLyCAdcwtqF7tJOEJAe1S8rUJSkGrPu6nSZLJP6/KE7U2hDpMcktnKLx3iPwcZQ==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   thread-stream@4.2.0:
@@ -5328,7 +5328,7 @@ snapshots:
     dependencies:
       min-indent: 1.0.1
 
-  tar@8.0.4: {}
+  tar@8.2.3: {}
 
   thread-stream@4.2.0:
     dependencies:

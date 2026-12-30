@@ -21,7 +21,7 @@
     "@justflows/core": "file:../core",
     "@justflows/sdk": "file:../sdk",
     "semver": "^7.8.5",
-    "tar": "^8.0.4",
+    "tar": "^8.1.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
