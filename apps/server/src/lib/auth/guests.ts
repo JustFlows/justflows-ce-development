@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../database/db.js";
 import { getGeneralSettings } from "../settings/general-settings.js";
+import { isUniqueViolation } from "../database/unique-violation.js";
 import { auditLog } from "../security/audit-log.js";
 import { sqlTimestamp as now } from "../database/sql-time.js";
 import { GUEST_PASSWORD_HASH, GUEST_PLACEHOLDER_DOMAIN, GUEST_ROLE, isPlaceholderEmail } from "./guest-role.js";
@@ -59,6 +60,9 @@ export interface GuestActor {
   userId: string;
   role: string;
 }
+
+/** How many usernames are tried for one guest. */
+const USERNAME_ATTEMPTS = 5;
 
 /** A username from the address or name, made unique with a random suffix: `jane.doe-3fa9c1`. */
 export function guestUsername(seed: string): string {
@@ -120,19 +124,24 @@ export async function ensureGuestUser(
   const id = randomUUID();
   const address = email ?? `${id}@${GUEST_PLACEHOLDER_DOMAIN}`;
   const displayName = name || (email ? email.split("@")[0]! : "Guest");
-  const username = guestUsername(email ? email.split("@")[0]! : displayName);
   const db = await getDb();
-  try {
-    await db.run(
-      `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at, first_name, last_name)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, siteId, address, username, displayName, GUEST_PASSWORD_HASH, GUEST_ROLE, now(), now(), real.firstName || null, real.lastName || null],
-    );
-  } catch (err) {
-    /** Two requests for the same email at once: the other one made it. */
-    const raced = email ? await findByEmail(siteId, email) : null;
-    if (raced) return { ok: true, user: raced, created: false };
-    throw err;
+  let username = "";
+  for (let attempt = 1; ; attempt += 1) {
+    username = guestUsername(email ? email.split("@")[0]! : displayName);
+    try {
+      await db.run(
+        `INSERT INTO users (id, site_id, email, username, display_name, password_hash, role, created_at, updated_at, first_name, last_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, siteId, address, username, displayName, GUEST_PASSWORD_HASH, GUEST_ROLE, now(), now(), real.firstName || null, real.lastName || null],
+      );
+      break;
+    } catch (err) {
+      /** Two requests for the same email at once: the other one made it. */
+      const raced = email ? await findByEmail(siteId, email) : null;
+      if (raced) return { ok: true, user: raced, created: false };
+      /** The email is free, so the username was taken: thousands of guests can share its first part (`info`). */
+      if (!isUniqueViolation(err) || attempt >= USERNAME_ATTEMPTS) throw err;
+    }
   }
   void auditLog({
     siteId,

@@ -17,6 +17,7 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A new guest account no longer fails when its generated username is taken** ([#440](https://github.com/JustFlows/justflows-ce/issues/440)). A guest's username is the first part of the email with a random ending. On a site with thousands of guests that share the same first part, such as `info@`, two could get the same ending, and the second account was not made. Justflows now tries another username.
 - **`tar` is updated to 8.2.3.** Version 8.0.4, used by the tests of `@justflows/installer`, has high advisories. Package extraction uses Justflows' own archive reader.
 - **Dropped requests no longer log a rate limiter error** ([#439](https://github.com/JustFlows/justflows-ce/issues/439)). When a browser dropped a request early, for example on a refresh, the server could log `ERR_INVALID_ARG_TYPE` because the client's address was gone by the time the rate limiter needed it. The address is now kept for the whole request.
 - **Uploading a plugin on a development server no longer ends in "Failed to fetch".** `pnpm dev` watched the files of installed plugins, so replacing a running plugin restarted the server before it could answer the upload, although the plugin was installed. The dev server now ignores `packages-installed/`. Production servers were not affected.

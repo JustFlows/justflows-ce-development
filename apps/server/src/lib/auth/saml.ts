@@ -5,6 +5,7 @@ import { SAML, ValidateInResponseTo, type CacheProvider, type Profile } from "@n
 import { generate as generateCertificate } from "selfsigned";
 import { z } from "zod";
 import { getDb } from "../database/db.js";
+import { isUniqueViolation } from "../database/unique-violation.js";
 import { sqlTimestamp } from "../database/sql-time.js";
 import { pinnedFetch } from "../security/pinned-fetch.js";
 import { decryptSecret, encryptSecret } from "../security/secret-box.js";
@@ -338,11 +339,6 @@ async function takeReplay(siteId: string, kind: string, token: string): Promise<
   const db = await getDb();
   await db.execute("DELETE FROM saml_replay WHERE site_id = ? AND kind = ? AND token = ?", [siteId, kind, token]);
   return value;
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const code = (error as { code?: string }).code;
-  return code === "23505" || code === "ER_DUP_ENTRY";
 }
 
 /** Record an assertion id once. A second attempt is a replay. */
