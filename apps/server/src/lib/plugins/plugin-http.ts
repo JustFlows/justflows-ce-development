@@ -5,7 +5,7 @@ import type { Request, Response, NextFunction } from "express";
 import type { PluginHttpMethod, PluginHttpRateLimit, PluginHttpRequest } from "@justflows/sdk";
 import { isProtectedHeaderName, SECURITY_HEADER_DEFS } from "../security/security-headers.js";
 import { resolveSession } from "../auth/auth-session.js";
-import { FRONTEND_CLIENT_HEADERS, frontendAccountUrl } from "../auth/frontend-shoppers.js";
+import { FRONTEND_CLIENT_HEADERS, frontendAccountUrl, frontendShopperLocale, SHOPPER_LOCALE_HEADER } from "../auth/frontend-shoppers.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { isInstallationRootRequest, sessionMatchesRequestSite } from "../tenancy/access.js";
 import { recordDiagnosticError } from "../runtime/diagnostics.js";
@@ -463,6 +463,9 @@ export async function dispatchPluginHttp(
       if (STRIPPED_REQUEST_HEADERS.has(key.toLowerCase())) continue;
       headers[key] = value;
     }
+    /** The language a frontend client sent for its shopper, as the client middleware checked it (#441). */
+    const shopperLocale = frontendShopperLocale();
+    if (shopperLocale) headers[SHOPPER_LOCALE_HEADER] = shopperLocale;
 
     // Same rule as the core auth middleware: a cookie only counts on the site it was issued for.
     const resolved = keyed.kind === "ok" ? null : await resolveSession(req, res).catch(() => null);

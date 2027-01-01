@@ -63,6 +63,7 @@ vi.mock("../../../src/lib/auth/api-keys.js", async (importOriginal) => ({
   },
 }));
 
+import { forwardedShopperLocale, runWithFrontendLinks } from "../../../src/lib/auth/frontend-shoppers.js";
 import { dispatchPluginHttp } from "../../../src/lib/plugins/plugin-http.js";
 import { currentDelegate } from "../../../src/lib/security/delegated-call.js";
 
@@ -90,6 +91,7 @@ beforeAll(async () => {
       body: {
         ok: true,
         authorization: req.headers["authorization"] ?? null,
+        shopperLocale: req.headers["x-justflows-shopper-locale"] ?? null,
         shopperHeaders: Object.keys(req.headers).filter((name) => name.startsWith("x-justflows-shopper")),
       },
     };
@@ -112,7 +114,8 @@ beforeAll(async () => {
         shopper: null,
       };
     }
-    next();
+    const locale = req.get("x-test-frontend-admitted") === "1" ? forwardedShopperLocale(req.get("x-justflows-shopper-locale")) : null;
+    runWithFrontendLinks(null, () => { next(); }, locale);
   });
   app.use(dispatchPluginHttp);
   server = app.listen(0, "127.0.0.1");
@@ -217,7 +220,7 @@ describe("management API keys on plugin routes", () => {
 });
 
 describe("frontend client keys on plugin routes", () => {
-  const frontendPut = (admitted: boolean) =>
+  const frontendPut = (admitted: boolean, locale = "") =>
     fetch(`${base}/ext/justflows.store/catalog/abc`, {
       method: "PUT",
       headers: {
@@ -225,6 +228,7 @@ describe("frontend client keys on plugin routes", () => {
         authorization: "Bearer jfk_good",
         "x-justflows-shopper": "jfs_token",
         "x-justflows-shopper-ip": "203.0.113.9",
+        ...(locale ? { "x-justflows-shopper-locale": locale } : {}),
         ...(admitted ? { "x-test-frontend-admitted": "1" } : {}),
       },
       body: "{}",
@@ -247,5 +251,16 @@ describe("frontend client keys on plugin routes", () => {
     expect(mocks.seen[0]?.role).not.toBe("api-key");
     expect(mocks.delegates).toEqual([undefined]);
     expect(mocks.used).toEqual([]);
+  });
+
+  it("gets the shopper's language, checked, and nobody else's header does (#441)", async () => {
+    mocks.key = key({ frontendShoppers: true, capabilities: ["content:read"] });
+    mocks.manageApi = false;
+    const language = async (res: Response) => ((await res.json()) as { shopperLocale: string | null }).shopperLocale;
+    expect(await language(await frontendPut(true, "nl-nl"))).toBe("nl-NL");
+    expect(await language(await frontendPut(true, "<script>"))).toBeNull();
+    expect(await language(await frontendPut(true))).toBeNull();
+    const anyone = await fetch(`${base}/ext/justflows.store/catalog`, { headers: { "x-justflows-shopper-locale": "nl-NL" } });
+    expect(await language(anyone)).toBeNull();
   });
 });

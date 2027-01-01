@@ -32,9 +32,12 @@ export const SHOPPER_IP_HEADER = "x-justflows-shopper-ip";
 /** The shopper's browser, recorded on the device session. */
 export const SHOPPER_AGENT_HEADER = "x-justflows-shopper-agent";
 
-/** Request headers that belong to the frontend client exchange and never reach plugin code. */
 /** The shopper's language as a BCP 47 tag, for the emails sent during the request and their links (#417). */
 export const SHOPPER_LOCALE_HEADER = "x-justflows-shopper-locale";
+/**
+ * Request headers that belong to the frontend client exchange and never reach plugin code as the
+ * caller sent them. Plugin routes do get the language of an admitted frontend client, once checked.
+ */
 export const FRONTEND_CLIENT_HEADERS: readonly string[] = [SHOPPER_TOKEN_HEADER, SHOPPER_IP_HEADER, SHOPPER_AGENT_HEADER, SHOPPER_LOCALE_HEADER];
 
 /**

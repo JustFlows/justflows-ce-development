@@ -599,7 +599,9 @@ Dutch texts, and other languages use the English defaults. Durations such as
 `locale=<tag>`, for example `<account page>?action=reset-password&token=…&locale=en-NL`,
 so the account page can open in the shopper's language even on a shared
 address. A header that is not a valid tag is ignored. Staff emails keep the
-site's language.
+site's language. Send it on plugin calls too, such as a checkout: plugin routes
+get it as `req.headers["x-justflows-shopper-locale"]`, only for a frontend
+client's request and only when it is a valid tag.
 
 **Names.** A frontend usually asks only for an email address and a password, so
 Justflows makes up a username. Emails sent during a frontend client's request
