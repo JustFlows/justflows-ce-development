@@ -783,6 +783,43 @@ router.post("/register", registerRequestLimit, closedToMembers, async (req, res)
   }
 });
 
+const ConfirmPasswordSchema = z.object({ password: z.string().min(1).max(1000) });
+
+/**
+ * Type your password again before a sensitive change in a plugin. Answers a short-lived proof the
+ * plugin's page sends along; the plugin itself only hears that the password was confirmed.
+ */
+router.post("/password/confirm", passwordRequestLimit, requireSession, async (req, res) => {
+  const session = req.session!;
+  res.setHeader("Cache-Control", "private, no-store");
+  /** Shared with changing the password, so this adds no extra guesses. */
+  if (!consumeRateLimit(`password:user:${session.userId}`, 10, 15 * 60 * 1000)) {
+    res.status(429).json({ error: "Too many attempts. Try again later." });
+    return;
+  }
+  const body = ConfirmPasswordSchema.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: "Invalid request" });
+    return;
+  }
+  try {
+    const db = await getDb();
+    const rows = await db.query<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ? AND site_id = ? LIMIT 1", [session.userId, session.siteId]);
+    if (!rows[0] || !(await verifyPassword(body.data.password, rows[0].password_hash))) {
+      await new Promise((r) => setTimeout(r, 300 + Math.random() * 200));
+      auditFromRequest(req, "auth.password_confirm_failed");
+      /** 403, not 401: the session is fine, and clients treat 401 as "signed out". */
+      res.status(403).json({ error: "Password is incorrect", code: "password_incorrect" });
+      return;
+    }
+    const { createPasswordConfirmation, PASSWORD_CONFIRMATION_TTL_SECONDS } = await import("../../lib/auth/password-confirmation.js");
+    res.json({ confirmation: createPasswordConfirmation(session), expiresIn: PASSWORD_CONFIRMATION_TTL_SECONDS });
+  } catch (err) {
+    console.error("Password confirmation error", err);
+    res.status(500).json({ error: "Server error" });
+  }
+});
+
 const ChangePasswordSchema = z.object({
   currentPassword: z.string().min(1),
   newPassword: PasswordSchema,

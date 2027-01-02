@@ -1308,6 +1308,17 @@ export interface PluginHttpRequest {
    */
   clientIp?: string;
   /**
+   * True when the signed-in person typed their password in the last five
+   * minutes, in this same session. Ask for it before a sensitive change: the
+   * admin page posts `{ password }` to `/api/auth/password/confirm` and sends
+   * the `confirmation` it gets as `X-Justflows-Password-Confirmation` with its
+   * own request. The host checks and removes that header, so the plugin never
+   * gets the password. Absent otherwise, for API keys, AI agents and calls
+   * from another plugin, and on older hosts (SDK 1.13.0): treat absent as not
+   * confirmed.
+   */
+  passwordConfirmed?: true;
+  /**
    * Set when a frontend client (a headless frontend calling server-side with
    * its client key) made the request: `accountUrl` is that frontend's account
    * page. Store it with anything that later sends this shopper an email, so

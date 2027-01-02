@@ -5,6 +5,7 @@ import type { Request, Response, NextFunction } from "express";
 import type { PluginHttpMethod, PluginHttpRateLimit, PluginHttpRequest } from "@justflows/sdk";
 import { isProtectedHeaderName, SECURITY_HEADER_DEFS } from "../security/security-headers.js";
 import { resolveSession } from "../auth/auth-session.js";
+import { PASSWORD_CONFIRMATION_HEADER, passwordConfirmed } from "../auth/password-confirmation.js";
 import { FRONTEND_CLIENT_HEADERS, frontendAccountUrl, frontendShopperLocale, SHOPPER_LOCALE_HEADER } from "../auth/frontend-shoppers.js";
 import { getTenantContext } from "../tenancy/context.js";
 import { isInstallationRootRequest, sessionMatchesRequestSite } from "../tenancy/access.js";
@@ -46,6 +47,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   "authorization",
   "proxy-authorization",
   "x-jf-plugin-caller",
+  PASSWORD_CONFIRMATION_HEADER,
   ...FRONTEND_CLIENT_HEADERS,
 ]);
 
@@ -526,6 +528,8 @@ export async function dispatchPluginHttp(
         : {}),
       headers,
       session,
+      /** Only the person's own session: a key never carries a confirmed password. */
+      ...(cookieSession && keyed.kind !== "ok" && passwordConfirmed(cookieSession, req.headers[PASSWORD_CONFIRMATION_HEADER]) ? { passwordConfirmed: true as const } : {}),
       ...(network && requestContext ? { site: { siteId: requestContext.siteId, tenantId: requestContext.tenantId, rootSite: requestContext.rootSite === true } } : {}),
     };
     /** A network route's handler works with the main site's storage. */

@@ -27,7 +27,7 @@ vi.mock("../../../src/lib/plugins/plugin-runtime.js", () => ({
 }));
 vi.mock("../../../src/lib/auth/auth-session.js", () => ({
   // A signed-in cookie session that must never win over a key.
-  resolveSession: async () => ({ userId: "cookie-user", siteId: "site-1", role: "editor", email: "e@example.com" }),
+  resolveSession: async () => ({ userId: "cookie-user", siteId: "site-1", role: "editor", email: "e@example.com", iat: 1_800_000_000, sid: "device-1" }),
 }));
 vi.mock("../../../src/lib/i18n/languages-db.js", () => ({ getActiveLocaleCodes: async () => ["en"], getDefaultLocale: async () => "en" }));
 vi.mock("../../../src/lib/tenancy/access.js", () => ({ sessionMatchesRequestSite: () => mocks.siteMatches }));
@@ -91,6 +91,8 @@ beforeAll(async () => {
       body: {
         ok: true,
         authorization: req.headers["authorization"] ?? null,
+        confirmed: req.passwordConfirmed ?? null,
+        proof: Object.keys(req.headers).some((name) => name.includes("confirmation")),
         shopperLocale: req.headers["x-justflows-shopper-locale"] ?? null,
         shopperHeaders: Object.keys(req.headers).filter((name) => name.startsWith("x-justflows-shopper")),
       },
@@ -195,6 +197,21 @@ describe("management API keys on plugin routes", () => {
     await put("jfk_good");
     await fetch(`${base}/ext/justflows.store/catalog`);
     expect(mocks.delegates).toEqual(["api-key", undefined]);
+  });
+
+  it("tells the plugin that the password was typed again, and never the proof or a key's claim (#442)", async () => {
+    process.env["APP_SECRET"] = "test-secret-that-is-at-least-32-characters-long";
+    const { createPasswordConfirmation } = await import("../../../src/lib/auth/password-confirmation.js");
+    const holder = { userId: "cookie-user", siteId: "site-1", iat: 1_800_000_000, sid: "device-1" };
+    const ask = async (confirmation: string | null, token: string | null = null) => {
+      const headers = { ...(confirmation === null ? {} : { "x-justflows-password-confirmation": confirmation }), ...(token ? { authorization: `Bearer ${token}` } : {}) };
+      const { confirmed, proof } = (await (await fetch(`${base}/ext/justflows.store/catalog`, { headers })).json()) as { confirmed: boolean | null; proof: boolean };
+      return [confirmed, proof];
+    };
+    expect(await ask(createPasswordConfirmation(holder))).toEqual([true, false]);
+    for (const value of [null, "true", createPasswordConfirmation({ ...holder, userId: "someone-else" }), createPasswordConfirmation({ ...holder, sid: "device-2" })]) expect(await ask(value)).toEqual([null, false]);
+    /** A key acts without its owner present, whatever it sends. */
+    expect(await ask(createPasswordConfirmation(holder), "jfk_good")).toEqual([null, false]);
   });
 
   it("keeps CSRF on cookie requests", async () => {

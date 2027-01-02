@@ -29,6 +29,7 @@ export const AUDIT_ACTIONS = [
   "auth.session_revoked",
   "auth.other_sessions_revoked",
   "auth.password_changed",
+  "auth.password_confirm_failed",
   "auth.password_reset",
   "auth.password_reset_requested",
   "auth.password_setup_sent",

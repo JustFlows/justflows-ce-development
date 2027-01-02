@@ -19,7 +19,7 @@ version, separate from the Justflows version. See
 | SDK    | Admin bridge | First Justflows release                                            |
 | ------ | ------------ | ------------------------------------------------------------------ |
 | —      | 0.4.0        | 1.5.0 (bridge: `busy`, `track` for the admin's global loader) |
-| 1.13.0 | —            | 1.6.0 (first and last name on accounts: `firstName` and `lastName` in `ctx.users`; `users.findMany`; `users.search` matches word by word) |
+| 1.13.0 | —            | 1.6.0 (first and last name on accounts: `firstName` and `lastName` in `ctx.users`; `users.findMany`; `users.search` matches word by word; `PluginHttpRequest.passwordConfirmed`: the password was typed again just now) |
 | 1.12.0 | —            | 1.5.0 (`PluginHttpResponse.page`: pages built from plugin data, rendered in the theme; `PluginHttpResponse.externalRedirect`: send a visitor to another website; `search.results`: plugin results in site search; `PluginDiagnosticCheck.allSites`: a health check run on every site; `ctx.outbound.fetch` reads up to 40 MB; `holds.restrict`, `unrestrict`, `restrictions` and `tenancy.current().restricted`: workspace restrictions; `PluginCallRequest.mainSite`: a plugin calls its own route on the main site; `UserCapabilityDefinition.member`: a capability for ordinary accounts that never makes an account staff; `site.publicRedirect`: send a site's visitors to another address; `PluginHttpRequest.clientIp`: the visitor address the host resolved) |
 | 1.11.0 | 0.3.1        | 1.5.0 (`users.ensureGuest`, `users.updateAccount`, `users:guests`, `email.received` `automated`, `databases.count`, `offset`, `contains`, `in`; bridge: frames shrink, `pagination`) |
 | 1.10.0 | —            | 1.3.0 (mailbox status and import)                                  |
@@ -166,6 +166,13 @@ See [Plugins](PLUGINS.md#sidebar-badges).
 optional (`DashboardPanelSchema`, `AdminActionSchema`, and the
 `PluginDashboardPanel` and `PluginAdminAction` types are exported). Hosts that
 do not know them ignore them. See [Plugins](PLUGINS.md#home-cards).
+
+### SDK 1.13.0 — asking for the password again
+
+Additive and optional. `PluginHttpRequest` gains `passwordConfirmed?: true`.
+Older hosts have no `/api/auth/password/confirm` and never set it, so a plugin
+that needs it refuses the change there instead of skipping the check. See
+[Plugins](PLUGINS.md#ask-for-the-password-again-sdk-1130).
 
 ### SDK 1.13.0 — first and last name on accounts
 

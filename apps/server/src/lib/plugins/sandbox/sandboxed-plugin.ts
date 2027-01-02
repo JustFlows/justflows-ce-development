@@ -133,6 +133,7 @@ export function wireRequest(req: PluginHttpRequest): Record<string, unknown> {
     ...(req.rawBody !== undefined ? { rawBody: req.rawBody } : {}),
     ...(req.trustedOrigin !== undefined ? { trustedOrigin: req.trustedOrigin } : {}),
     ...(req.clientIp !== undefined ? { clientIp: req.clientIp } : {}),
+    ...(req.passwordConfirmed === true ? { passwordConfirmed: true } : {}),
     ...(req.locale !== undefined ? { locale: req.locale } : {}),
   };
 }

@@ -1061,6 +1061,39 @@ the shopper address a frontend client sent. Key per-visitor limits and
 de-duplication on it, never on `x-forwarded-for` from `req.headers`, which any
 client can set. It is absent on older hosts and when the host could not tell.
 
+### Ask for the password again (SDK 1.13.0)
+
+A signed-in session is not enough for some changes, such as where money is paid
+out. Ask for the password first. Your plugin never gets it: the page sends it to
+Justflows and passes on the proof.
+
+```js
+const headers = { "content-type": "application/json", "x-csrf-token": csrf };
+const answer = await fetch("/api/auth/password/confirm", { method: "POST", headers, body: JSON.stringify({ password }) });
+if (!answer.ok) throw new Error("Password is incorrect");
+const { confirmation } = await answer.json();
+await fetch("/api/acme/payout-account", {
+  method: "POST",
+  headers: { ...headers, "x-justflows-password-confirmation": confirmation },
+  body: JSON.stringify(change),
+});
+```
+
+```ts
+ctx.http.post("payout-account", async (req) => {
+  if (!req.passwordConfirmed) return { status: 403, body: { error: "Confirm your password." } };
+  // ...
+});
+```
+
+Check it in the route, not only on the page. A proof works for five minutes, in
+the same session, and ends when the password changes. Your route never sees the
+header. `passwordConfirmed` is absent for API keys, AI agents, calls from
+another plugin and older hosts: treat absent as not confirmed. A wrong password
+answers 403 with `code: "password_incorrect"`, and ten attempts in fifteen
+minutes answer 429. Someone who signs in without a password, for example with
+single sign-on, first sets one with **Forgot password**.
+
 ### Emails to a headless frontend's shoppers (SDK 1.12.0)
 
 When a frontend client (an API key a headless frontend's server uses, see

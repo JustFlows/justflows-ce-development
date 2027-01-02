@@ -310,6 +310,21 @@ describe("sign-in without a second factor", () => {
   });
 });
 
+describe("typing the password again before a sensitive change (#442)", () => {
+  it("answers a proof for the right password only, and limits the attempts", async () => {
+    const jar = new Jar();
+    expect((await post("/api/auth/password/confirm", { password: "correct-horse-battery" }, jar)).status).not.toBe(200);
+    await signIn(jar);
+    const right = await post("/api/auth/password/confirm", { password: "correct-horse-battery" }, jar);
+    expect(right).toEqual({ status: 200, body: { confirmation: expect.stringMatching(/^\d{10}\.[A-Za-z0-9_-]{43}$/), expiresIn: 300 } });
+    expect(await post("/api/auth/password/confirm", {}, jar)).toMatchObject({ status: 400 });
+    expect(await post("/api/auth/password/confirm", { password: "wrong" }, jar)).toEqual({ status: 403, body: { error: "Password is incorrect", code: "password_incorrect" } });
+    let last = 0;
+    for (let i = 0; i < 10; i += 1) last = (await post("/api/auth/password/confirm", { password: "correct-horse-battery" }, jar)).status;
+    expect(last).toBe(429);
+  });
+});
+
 describe("two-factor enrolment", () => {
   it("does not take effect until a code is proven", async () => {
     const jar = new Jar();
